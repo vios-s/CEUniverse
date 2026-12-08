@@ -1,0 +1,36 @@
+id: _example
+name: Unified Concept Editing (Example Template)
+paper:
+  arxiv: "2308.14761"
+  venue: "WACV 2024"
+  tables_used: ["Table 1", "Table 2", "Table 4"]
+family: closed_form
+mechanism: Closed-form cross-attention K/V projection editing in float64 normal equations
+backbones:
+  sd14: primary
+  flux1_dev: planned
+accepts:
+  multi_erase: true
+  preserve: true
+  anchor: true
+output_kind: delta
+hparam_defaults:
+  erase_scale: 1.0
+  preserve_scale: 0.1
+  lamb: 0.5
+  technique: replace
+  with_to_k: true
+presets:
+  nudity:
+    erase_scale: 1.0
+    preserve_scale: 0.1
+    lamb: 0.5
+original:
+  code_url: "https://github.com/rohitgandikota/unified-concept-editing"
+  commit: null
+  licence: "MIT"
+  checkpoints: []
+ported_from:
+  - "reference/scripts/uce_rebuild.py"
+cost_card: {}
+status: planned

@@ -1,0 +1,130 @@
+# MIT License — Copyright (c) 2026 CEUniverse authors
+"""Typed pydantic v2 schemas for RunSpec, MethodEntry, and Done manifests."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+class _StrictModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class BackboneRef(_StrictModel):
+    id: str
+    path: Path
+    component_sha256: dict[str, str] = Field(default_factory=dict)
+    dtype: Literal["float32", "float16", "bfloat16"] = "float32"
+
+
+class PromptFile(_StrictModel):
+    path: Path
+    sha256: str
+
+
+class RunSpec(_StrictModel):
+    schema_version: str = "1.0"
+    method: str
+    backbone: BackboneRef
+    erase: list[str]
+    anchor: str | list[str] = ""
+    preserve: list[str] = Field(default_factory=list)
+    prompt_files: list[PromptFile] = Field(default_factory=list)
+    preset: str | None = None
+    hparams: dict[str, Any] = Field(default_factory=dict)
+    seed: int = 0
+    device: Literal["auto", "cpu", "cuda"] = "auto"
+    out_dir: Path
+
+    @field_validator("method")
+    @classmethod
+    def _non_empty_method(cls, v: str) -> str:
+        s = v.strip()
+        if not s:
+            raise ValueError("method must be non-empty")
+        return s
+
+    @field_validator("erase")
+    @classmethod
+    def _validate_erase(cls, v: list[str]) -> list[str]:
+        if not v:
+            raise ValueError("erase must contain at least one prompt")
+        cleaned = [item.strip() for item in v]
+        if any(not item for item in cleaned):
+            raise ValueError("erase prompts must be non-empty strings")
+        return v
+
+
+class PaperMeta(_StrictModel):
+    arxiv: str
+    venue: str
+    tables_used: list[str] = Field(default_factory=list)
+
+
+class OriginalSource(_StrictModel):
+    code_url: str | None = None
+    commit: str | None = None
+    licence: str
+    checkpoints: list[str] = Field(default_factory=list)
+
+
+class MethodEntry(_StrictModel):
+    id: str
+    name: str
+    paper: PaperMeta
+    family: Literal["closed_form", "finetune", "text_encoder", "gated_adapter", "inference_hook"]
+    mechanism: str
+    backbones: dict[str, str]
+    accepts: dict[str, bool]
+    output_kind: Literal["delta", "lora", "text_encoder", "hook_config"]
+    hparam_defaults: dict[str, Any] = Field(default_factory=dict)
+    presets: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    original: OriginalSource
+    ported_from: list[str] = Field(default_factory=list)
+    cost_card: dict[str, Any] = Field(default_factory=dict)
+    status: Literal[
+        "planned",
+        "implemented",
+        "selftest-pass",
+        "equivalence-pass",
+        "repro-pass",
+        "repro-fail",
+    ]
+
+
+class OutputFileInfo(_StrictModel):
+    bytes: int
+    sha256: str
+
+
+class Done(_StrictModel):
+    schema_version: str = "1.0"
+    method: str
+    spec: dict[str, Any]
+    spec_sha256: str
+    seeds: dict[str, Any]
+    git_sha: str | None
+    git_dirty_diff_sha256: str | None
+    versions: dict[str, Any]
+    base_component_sha256s: dict[str, str]
+    output_files: dict[str, OutputFileInfo]
+    device: str
+    gpu_product: str | None
+    gpu_count: int
+    driver_version: str | None = None
+    host: str
+    pod_uid: str | None
+    seconds: dict[str, float]
+    peak_vram_gb: float
+    metrics: dict[str, Any] = Field(default_factory=dict)
+    status: Literal["ok", "failed"]
+    error: str | None = None
+
+
+def load_run_spec(path: str | Path) -> RunSpec:
+    """Load and validate a RunSpec JSON file."""
+    data = json.loads(Path(path).read_text())
+    return RunSpec.model_validate(data)

@@ -1,0 +1,39 @@
+# MIT License — Copyright (c) 2026 CEUniverse authors
+"""Shared offline pytest fixtures using tiny random-init models."""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import pytest
+import torch
+
+from ceu.backbones.base import load_backbone
+from ceu.backbones.tiny import save_tiny_sd
+from ceu.spec import BackboneRef
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _offline_env(tmp_path_factory: pytest.TempPathFactory) -> None:
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    os.environ["TRANSFORMERS_OFFLINE"] = "1"
+    os.environ["HF_HOME"] = str(tmp_path_factory.mktemp("hf_home"))
+    torch.set_num_threads(4)
+
+
+@pytest.fixture(scope="session")
+def tiny_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    d = tmp_path_factory.mktemp("tiny_sd")
+    return save_tiny_sd(d / "sd14_tiny", seed=0)
+
+
+@pytest.fixture(scope="session")
+def tiny_bb(tiny_dir: Path):
+    ref = BackboneRef(id="tiny-sd", path=tiny_dir, dtype="float32")
+    return load_backbone(ref, device="cpu")
+
+
+@pytest.fixture()
+def fresh_tiny_bb(tiny_dir: Path):
+    ref = BackboneRef(id="tiny-sd", path=tiny_dir, dtype="float32")
+    return load_backbone(ref, device="cpu")

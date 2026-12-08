@@ -1,0 +1,12 @@
+.venv
+.venv/
+.uv-python/
+*.egg-info/
+outputs/
+assets/
+*.safetensors
+*.ckpt
+*.bin
+__pycache__/
+.pytest_cache/
+*.partial/
