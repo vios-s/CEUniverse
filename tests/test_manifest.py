@@ -25,7 +25,7 @@ def test_git_info_non_git_and_repo(tmp_path: Path) -> None:
 
     repo_root = Path(__file__).resolve().parents[1]
     inside = git_info(repo_root)
-    assert inside["sha"] is None  # no commits yet
+    assert isinstance(inside["sha"], str) and len(inside["sha"]) == 40
     assert inside["dirty"] is True
     assert inside["dirty_diff_sha256"] is not None
 

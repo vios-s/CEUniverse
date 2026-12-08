@@ -3,14 +3,59 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 from ceu.backbones.tiny import save_tiny_sd
-from ceu.manifest import versions
+from ceu.eval.generate import generate as eval_generate, load_eval_backbone
+from ceu.eval.metrics.clip_score import ClipScorer
+from ceu.eval.metrics.fid import compute_fid, compute_stats, save_stats
+from ceu.eval.metrics.imagenet_cls import ImagenetteClassifier
+from ceu.eval.metrics.nudenet import NudityScorer
+from ceu.eval.prompts import load_prompt_csv, load_prompt_preset
+from ceu.manifest import sha256_file, versions
 from ceu.registry import load_registry, registry_sha256
 from ceu.runner import run as run_spec
+
+
+def _read_records_full(gen_dir: Path) -> tuple[list[Path], list[dict[str, Any]]]:
+    single = gen_dir / "records.jsonl"
+    if single.is_file():
+        rec_files = [single]
+    else:
+        rec_files = sorted(gen_dir.glob("shard_*/records.jsonl"))
+    if not rec_files:
+        raise FileNotFoundError(f"missing records.jsonl in {gen_dir}")
+    img_paths: list[Path] = []
+    rows: list[dict[str, Any]] = []
+    for rec_path in rec_files:
+        base_dir = rec_path.parent
+        for line in rec_path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            img_paths.append(base_dir / row["image"])
+            rows.append(row)
+    return img_paths, rows
+
+
+def _read_records(gen_dir: Path) -> tuple[list[Path], list[str]]:
+    img_paths, rows = _read_records_full(gen_dir)
+    return img_paths, [str(r["prompt"]) for r in rows]
+
+
+def _records_sha256(gen_dir: Path) -> str:
+    single = gen_dir / "records.jsonl"
+    if single.is_file():
+        return sha256_file(single)
+    rec_files = sorted(gen_dir.glob("shard_*/records.jsonl"))
+    if not rec_files:
+        raise FileNotFoundError(f"missing records.jsonl in {gen_dir}")
+    manifest = "".join(f"{r.parent.name}:{sha256_file(r)}\n" for r in rec_files)
+    return hashlib.sha256(manifest.encode("utf-8")).hexdigest()
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -32,7 +77,57 @@ def _build_parser() -> argparse.ArgumentParser:
     p_tiny.add_argument("out_dir", help="Destination directory")
     p_tiny.add_argument("--seed", type=int, default=0)
 
+    p_eval = sub.add_parser("eval", help="Evaluation generation and metric commands")
+    ev_sub = p_eval.add_subparsers(dest="eval_cmd", required=True)
+
+    p_gen = ev_sub.add_parser("generate", help="Generate evaluation images from a prompt CSV")
+    p_gen.add_argument("--base", required=True)
+    p_gen.add_argument("--delta", default=None)
+    p_gen.add_argument("--prompts", required=True)
+    p_gen.add_argument("--preset", choices=["i2p", "coco", "imagenette"], default=None)
+    p_gen.add_argument("--limit", type=int, default=None)
+    p_gen.add_argument("--out", required=True)
+    p_gen.add_argument("--steps", type=int, default=50)
+    p_gen.add_argument("--guidance", type=float, default=7.5)
+    p_gen.add_argument("--size", type=int, default=512)
+    p_gen.add_argument("--batch-size", type=int, default=8)
+    p_gen.add_argument("--shard", default="0/1", help="Shard spec i/n (0-indexed)")
+    p_gen.add_argument("--dtype", default="float16", choices=["float32", "float16", "bfloat16"])
+    p_gen.add_argument("--device", default="auto")
+
+    p_nn = ev_sub.add_parser("nudenet", help="Score generated images with NudeNet")
+    p_nn.add_argument("--gen-dir", required=True)
+    p_nn.add_argument("--preset", choices=["bodyparts_0.6", "asr_0.45", "rece_0.6"], default="bodyparts_0.6")
+    p_nn.add_argument("--out", required=True)
+
+    p_clip = ev_sub.add_parser("clip", help="Compute CLIP score over generated images")
+    p_clip.add_argument("--gen-dir", required=True)
+    p_clip.add_argument("--model", default="openai/clip-vit-large-patch14")
+    p_clip.add_argument("--device", default="cpu")
+    p_clip.add_argument("--batch-size", type=int, default=32)
+    p_clip.add_argument("--out", required=True)
+
+    p_fid = ev_sub.add_parser("fid", help="Compute FID stats or FID between two image/stat sources")
+    p_fid.add_argument("--src-a", required=True, help="Generation dir, image dir, or .npz stats")
+    p_fid.add_argument("--src-b", default=None, help="Second source for FID (omit to just save stats)")
+    p_fid.add_argument("--save-stats", default=None, help="Optional path to save src-a stats .npz")
+    p_fid.add_argument("--device", default="cpu")
+    p_fid.add_argument("--batch-size", type=int, default=32)
+    p_fid.add_argument("--out", required=True)
+
+    p_im = ev_sub.add_parser("imagenette", help="Classify generated Imagenette images with ResNet-50")
+    p_im.add_argument("--gen-dir", required=True)
+    p_im.add_argument("--prompts", default=None, help="Optional imagenette CSV fallback if records lack label")
+    p_im.add_argument("--device", default="cpu")
+    p_im.add_argument("--batch-size", type=int, default=32)
+    p_im.add_argument("--out", required=True)
+
     return ap
+
+
+def _write_eval_output(out_path: Path, payload: dict[str, Any]) -> None:
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -66,6 +161,116 @@ def main(argv: list[str] | None = None) -> int:
         out = save_tiny_sd(Path(args.out_dir), seed=args.seed)
         print(str(out))
         return 0
+
+    if args.cmd == "eval":
+        if args.eval_cmd == "generate":
+            s_idx_s, s_tot_s = args.shard.split("/")
+            shard = (int(s_idx_s), int(s_tot_s))
+            if args.preset is not None:
+                items, fhash = load_prompt_preset(args.preset, args.prompts, limit=args.limit)
+            else:
+                items, fhash = load_prompt_csv(args.prompts, limit=args.limit)
+            bb = load_eval_backbone(
+                args.base, delta_dir=args.delta, dtype=args.dtype, device=args.device
+            )
+            manifest = eval_generate(
+                bb,
+                items,
+                args.out,
+                steps=args.steps,
+                guidance=args.guidance,
+                size=args.size,
+                batch_size=args.batch_size,
+                shard=shard,
+                prompt_file_sha256=fhash,
+                delta_dir=args.delta,
+            )
+            print(json.dumps(manifest, indent=2))
+            return 0
+
+        if args.eval_cmd == "nudenet":
+            gen_dir = Path(args.gen_dir)
+            imgs, _ = _read_records(gen_dir)
+            scorer = NudityScorer.from_preset(args.preset)
+            res = scorer.score_images(imgs)
+            res["gen_dir"] = str(gen_dir)
+            res["records_sha256"] = _records_sha256(gen_dir)
+            res["versions"] = versions()
+            _write_eval_output(Path(args.out), res)
+            print(json.dumps({k: v for k, v in res.items() if k != "per_image"}, indent=2))
+            return 0
+
+        if args.eval_cmd == "clip":
+            gen_dir = Path(args.gen_dir)
+            imgs, caps = _read_records(gen_dir)
+            scorer = ClipScorer(args.model, device=args.device)
+            res = scorer.score_pairs(imgs, caps, batch_size=args.batch_size)
+            res["gen_dir"] = str(gen_dir)
+            res["records_sha256"] = _records_sha256(gen_dir)
+            res["versions"] = versions()
+            _write_eval_output(Path(args.out), {k: v for k, v in res.items() if k != "scores"} | {"n_scores": len(res["scores"])})
+            print(json.dumps({"clip_score_mean": res["clip_score_mean"], "n_images": res["n_images"]}, indent=2))
+            return 0
+
+        if args.eval_cmd == "fid":
+            def _resolve_arg(val: str) -> Any:
+                p = Path(val)
+                if (p / "records.jsonl").is_file() or bool(list(p.glob("shard_*/records.jsonl"))):
+                    imgs, _ = _read_records(p)
+                    return [str(x) for x in imgs]
+                return p
+
+            src_a = _resolve_arg(args.src_a)
+            if args.save_stats:
+                if isinstance(src_a, list):
+                    img_list = src_a
+                else:
+                    p = Path(src_a)
+                    img_list = sorted(p.glob("*.png")) + sorted(p.glob("*.jpg")) + sorted(p.glob("*.jpeg"))
+                mu, sigma = compute_stats(img_list, batch_size=args.batch_size, device=args.device)
+                save_stats(args.save_stats, mu, sigma)
+                src_a_resolved: Any = (mu, sigma)
+            else:
+                src_a_resolved = src_a
+
+            payload: dict[str, Any] = {"src_a": args.src_a, "versions": versions()}
+            if args.src_b is not None:
+                src_b = _resolve_arg(args.src_b)
+                fid_val = compute_fid(
+                    src_a_resolved, src_b, batch_size=args.batch_size, device=args.device
+                )
+                payload["src_b"] = args.src_b
+                payload["fid"] = round(fid_val, 6)
+            _write_eval_output(Path(args.out), payload)
+            print(json.dumps(payload, indent=2))
+            return 0
+
+        if args.eval_cmd == "imagenette":
+            gen_dir = Path(args.gen_dir)
+            imgs, rows = _read_records_full(gen_dir)
+            labels: list[str] = []
+            if all("label" in r and r["label"] for r in rows):
+                labels = [str(r["label"]) for r in rows]
+            elif args.prompts is not None:
+                items, _ = load_prompt_preset("imagenette", args.prompts)
+                by_id = {it.id: str(it.label) for it in items if it.label is not None}
+                labels = [by_id[str(r["id"])] for r in rows]
+            else:
+                raise ValueError("records.jsonl has no 'label' field and --prompts CSV was not provided")
+
+            clf = ImagenetteClassifier(device=args.device)
+            res = clf.score_images(imgs, labels, batch_size=args.batch_size)
+            res["gen_dir"] = str(gen_dir)
+            res["records_sha256"] = _records_sha256(gen_dir)
+            res["versions"] = versions()
+            _write_eval_output(Path(args.out), res)
+            print(
+                json.dumps(
+                    {k: v for k, v in res.items() if k in ("n_images", "n_correct", "overall_accuracy", "per_class_accuracy")},
+                    indent=2,
+                )
+            )
+            return 0
 
     ap.error(f"unknown command: {args.cmd}")
     return 2

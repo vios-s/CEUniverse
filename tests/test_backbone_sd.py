@@ -141,3 +141,10 @@ def test_sample_determinism(tiny_bb) -> None:
     assert np.array_equal(np.array(imgs_a[0]), np.array(imgs_b[0]))
     assert np.array_equal(np.array(imgs_a[1]), np.array(imgs_b[1]))
     assert not np.array_equal(np.array(imgs_a[0]), np.array(imgs_c[0]))
+
+    imgs_batched = tiny_bb.sample(
+        ["a cat", "a dog"], seeds=[10, 20], steps=2, guidance_scale=3.0, size=16, batch_size=2
+    )
+    for u, b in zip(imgs_a, imgs_batched):
+        diff = int(np.abs(np.array(u, dtype=np.int16) - np.array(b, dtype=np.int16)).max())
+        assert diff <= 2

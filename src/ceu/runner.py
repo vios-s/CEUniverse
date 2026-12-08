@@ -112,9 +112,18 @@ def run(
         with timer.phase("edit_or_train"):
             preset_vals: dict[str, Any] = {}
             if spec.preset is not None:
-                if presets is None or spec.preset not in presets:
+                resolved_presets = presets
+                if resolved_presets is None:
+                    from ceu.registry import load_registry
+
+                    reg_dir = repo_root / "methods"
+                    if reg_dir.is_dir():
+                        reg = load_registry(reg_dir)
+                        if spec.method in reg:
+                            resolved_presets = reg[spec.method].presets
+                if resolved_presets is None or spec.preset not in resolved_presets:
                     raise ValueError(f"unknown preset {spec.preset!r} for method {spec.method!r}")
-                preset_vals = presets[spec.preset]
+                preset_vals = resolved_presets[spec.preset]
             hparams = module.HParams(**{**preset_vals, **spec.hparams})
             logger.info("Running method %s with hparams=%s", spec.method, hparams.model_dump())
             result = module.run(backbone, spec, hparams, logger) or {}

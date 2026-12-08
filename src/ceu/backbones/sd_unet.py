@@ -344,6 +344,7 @@ class SDUNetBackbone:
         guidance_scale: float = 7.5,
         size: int = 512,
         negative_prompt: list[str] | None = None,
+        batch_size: int = 1,
     ) -> list[Image.Image]:
         if self.vae is None:
             raise RuntimeError("sample() requires a VAE component")
@@ -351,6 +352,8 @@ class SDUNetBackbone:
             raise ValueError("prompts and seeds must have equal length")
         if negative_prompt is not None and len(negative_prompt) != len(prompts):
             raise ValueError("negative_prompt must match prompts length")
+        if batch_size < 1:
+            raise ValueError("batch_size must be >= 1")
 
         pipe = StableDiffusionPipeline(
             vae=self.vae,
@@ -365,19 +368,23 @@ class SDUNetBackbone:
         pipe.set_progress_bar_config(disable=True)
 
         images: list[Image.Image] = []
-        for idx, (prompt, seed) in enumerate(zip(prompts, seeds)):
-            gen = torch.Generator("cpu").manual_seed(seed)
-            neg = negative_prompt[idx] if negative_prompt is not None else None
+        for start in range(0, len(prompts), batch_size):
+            end = start + batch_size
+            chunk_prompts = prompts[start:end]
+            chunk_seeds = seeds[start:end]
+            gens = [torch.Generator("cpu").manual_seed(s) for s in chunk_seeds]
+            gen_arg: torch.Generator | list[torch.Generator] = gens[0] if len(gens) == 1 else gens
+            neg_arg = negative_prompt[start:end] if negative_prompt is not None else None
             out = pipe(
-                prompt,
-                negative_prompt=neg,
+                chunk_prompts,
+                negative_prompt=neg_arg,
                 num_inference_steps=steps,
                 guidance_scale=guidance_scale,
                 height=size,
                 width=size,
-                generator=gen,
+                generator=gen_arg,
             )
-            images.append(out.images[0])
+            images.extend(out.images)
         return images
 
     def _all_param_map(self) -> dict[str, nn.Parameter]:

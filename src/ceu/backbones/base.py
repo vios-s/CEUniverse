@@ -87,6 +87,7 @@ class Backbone(Protocol):
         guidance_scale: float = 7.5,
         size: int = 512,
         negative_prompt: list[str] | None = None,
+        batch_size: int = 1,
     ) -> list[Image.Image]: ...
 
     def save_delta(self, path: str | Path, edited_names: list[str] | None = None) -> None: ...
