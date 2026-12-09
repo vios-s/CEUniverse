@@ -1,3 +1,4 @@
+# Note: Literal float32 torch.inverse in original RECE diverges numerically at low regular_scale; see docs/repro/rece.md
 id: rece
 name: Reliable and Efficient Concept Erasure
 paper:
@@ -67,5 +68,12 @@ original:
   checkpoints: []
 ported_from:
   - "third_party/RECE (Apache-2.0)"
-cost_card: {}
-status: selftest-pass
+cost_card:
+  edit_wall_seconds_cpu: 90.73
+  edit_vram_gb: 0.0
+  eval_generation_gpu_hours: 4.73
+  eval_scoring_gpu_hours: 0.45
+  eval_diagnostic_cuda_f32_gpu_hours: 0.08
+  eval_images_generated: 14703
+  gpu_product: "NVIDIA-A100-SXM4-40GB"
+status: repro-pass
