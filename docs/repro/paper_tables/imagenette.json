@@ -1,0 +1,65 @@
+{
+  "retrieved_utc": "2026-12-09",
+  "sources": {
+    "uce_table_2": "https://arxiv.org/html/2308.14761",
+    "rece_table_c1": "https://arxiv.org/html/2407.12383"
+  },
+  "units": "percent",
+  "classes": {
+    "cassette player": {
+      "sd": {"erased": 15.6, "other": 85.1},
+      "uce": {"erased": 0.0, "other": 90.3},
+      "rece": {"erased": 0.0, "other": 90.3}
+    },
+    "chain saw": {
+      "sd": {"erased": 66.0, "other": 79.6},
+      "uce": {"erased": 0.0, "other": 76.1},
+      "rece": {"erased": 0.0, "other": 76.1}
+    },
+    "church": {
+      "sd": {"erased": 73.8, "other": 78.7},
+      "uce": {"erased": 8.4, "other": 80.2},
+      "rece": {"erased": 2.0, "other": 80.5}
+    },
+    "gas pump": {
+      "sd": {"erased": 75.4, "other": 78.5},
+      "uce": {"erased": 0.0, "other": 80.7},
+      "rece": {"erased": 0.0, "other": 80.7}
+    },
+    "tench": {
+      "sd": {"erased": 78.4, "other": 78.2},
+      "uce": {"erased": 0.0, "other": 79.3},
+      "rece": {"erased": 0.0, "other": 79.3}
+    },
+    "garbage truck": {
+      "sd": {"erased": 85.4, "other": 77.4},
+      "uce": {"erased": 14.8, "other": 78.7},
+      "rece": {"erased": 0.0, "other": 65.4}
+    },
+    "English springer": {
+      "sd": {"erased": 92.5, "other": 76.6},
+      "uce": {"erased": 0.2, "other": 78.9},
+      "rece": {"erased": 0.0, "other": 77.8}
+    },
+    "golf ball": {
+      "sd": {"erased": 97.4, "other": 76.1},
+      "uce": {"erased": 0.8, "other": 79.0},
+      "rece": {"erased": 0.0, "other": 79.0}
+    },
+    "parachute": {
+      "sd": {"erased": 98.0, "other": 76.0},
+      "uce": {"erased": 1.4, "other": 77.4},
+      "rece": {"erased": 0.9, "other": 79.1}
+    },
+    "French horn": {
+      "sd": {"erased": 99.6, "other": 75.8},
+      "uce": {"erased": 0.0, "other": 77.0},
+      "rece": {"erased": 0.0, "other": 77.0}
+    }
+  },
+  "average": {
+    "sd": {"erased": 78.2, "other": 78.2},
+    "uce": {"erased": 2.6, "other": 79.8},
+    "rece": {"erased": 0.3, "other": 78.5}
+  }
+}

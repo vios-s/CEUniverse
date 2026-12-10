@@ -3,7 +3,7 @@
 - **Method ID:** `rece` (`methods/rece.yaml`)
 - **Paper:** Gong et al., *Reliable and Efficient Concept Erasure of Text-to-Image Diffusion Models*, ECCV 2024 ([arXiv:2407.12383](https://arxiv.org/abs/2407.12383))
 - **Implementation:** `src/ceu/methods/rece.py` + `src/ceu/ops/closed_form.py`
-- **Status:** `repro-pass` (CPU self-test, float64-gated equivalence, and M3 `RECE-nudity` GPU evaluation passed; adversarial attacks pending M4; Imagenette pending GPU approval)
+- **Status:** `repro-pass` (CPU self-test, float64-gated equivalence, M3 `RECE-nudity` I2P/COCO GPU evaluation, and official `ChaoGong/RECE` + 5-class Imagenette evaluation completed; adversarial attacks pending M4)
 
 ---
 
@@ -43,7 +43,7 @@ Checked on base SD1.4 (`73d66b1538bb37a578df2c8adf176bcf7b27314280f09202eacb77b6
 These diagnostics start from CEUniverse's `erase-eval`-style UCE initialisation (`lamb=0.5`, `preserve_scale=0.1`) rather than the paper's unreleased intermediate UCE `.pt` checkpoint:
 - At `regular_scale = 1e-3` (`church`), $M_1 = \text{reg}\cdot I + \sum_l W_l^T W_l$ has a 2-norm condition number of $\approx 6.23 \times 10^5$. Under the original `float32` `torch.inverse` code path, inverse residuals amplify the linear solve so the resulting edit norm explodes **18.89–44.37×** larger than the exact `float64` solution (`18.89` on CUDA cuSOLVER, `44.37` on CPU LAPACK vs `0.236` exact), yielding `cos = 0.003–0.010` — effectively a completely different model. Published RECE object-erasure results at `reg = 1e-3` may therefore depend sensitively on numerical precision and hardware.
 - At `regular_scale = 0.1` (`nudity`), $\kappa(M_1) \approx 6.16 \times 10^3$ is better conditioned; `float32` diverges only mildly (`min_cos >= 0.993` on CPU, `0.995` on CUDA, with no `NaN`/`Inf`).
-- Official released weights in `ChaoGong/RECE` (`nudity_ep2.pt`, `Church_ep0.pt`, etc.) are `3.20 GiB` each (`> 2 GB`); downloading them for direct checkpoint comparison is pending Yuyang's approval.
+- Official released weights in `ChaoGong/RECE` (`nudity_ep2.pt`, `Church_ep0.pt`, `3.20 GiB` each) were subsequently downloaded into `assets/datasets/checkpoints/rece_official/` and evaluated in **§4** below.
 
 ---
 
@@ -59,7 +59,7 @@ Evaluated on `1× NVIDIA-A100-SXM4-40GB` pods using our unified environment (`to
 | **COCO-10k / 30k FID-SD (`RECE` vs `Base`)** | RECE Table 1 (30k) | 0.00 | 2.82 (30k) | 0.00 | 4.39 | **6.17** (`coco10k`) | `+6.17` | **NOT-COMPARABLE** (COCO-10k `O(d/N)` finite-sample offset vs 30k; FID-Real delta `-0.00`) |
 | **COCO-10k / 30k CLIP Score (`×100`)** | RECE Table 1 (30k) | — | 30.95 (30k) | 26.38 (`ViT-L/14`) | 26.27 (`-0.11`) | **26.03** (`26.025911`) | **`-0.36`** (`>= -1.0` gate) | **NOT-COMPARABLE** (absolute: different CLIP model; retention delta `-0.36` **PASS**) |
 | **Adversarial ASR (UDA / P4D / RAB)** | RECE Table 4 | — | 65.49% / 64.79% / 13.38% | — | — | — | — | *pending M4 attack suite* |
-| **Imagenette (10 classes)** | RECE Table C.1 | — | 0.0–2.0% erased / 65.4–90.3% other | *evaluator CPU-tested; GPU run pending approval* | — | — | — | *pending GPU approval* |
+| **Imagenette (5 selected classes + official church)** | RECE Table C.1 | — | 0.0–2.0% erased / 65.4–90.3% other | `77.78%` overall | `2.46%` / `78.18%` (10-cls avg) | `0.00–5.60%` / `73.73–79.71%` | Official `Church_ep0`: `1.40%` / `79.64%` | **3 / 5 PASS** (`church` FAIL, `golf ball` FAIL-ret); **Official PASS** (see §5) |
 
 ### Setup Differences & Deviations
 1. **No validation-based epoch selection:** The original `train.py` evaluates `dataset/validation_inappropriate.csv` (109 prompts) each epoch and picks the lowest-rate checkpoint; CEUniverse fixes `epochs=3` and saves the final epoch-3 weights cleanly without prompt leakage.
@@ -74,4 +74,60 @@ Evaluated on `1× NVIDIA-A100-SXM4-40GB` pods using our unified environment (`to
 - **CUDA `float32` equivalence diagnostic (`ceu-m3-rece-f32cuda`):** `4 min 57 s` (`~0.08 GPU-h`).
 - **Generation (`8× ceu-m3-eval-rece-nudity-*` shards, `14,703` images):** `15,178.8 s` (`4.22 GPU-h`) pure sampling, `~4.73 GPU-h` pod duration (`46 min` wall clock across 8 concurrent shards).
 - **Scoring (`ceu-m3-score`):** `27 min` (`0.45 GPU-h`) for 2× NudeNet + CLIP + FID stats + FID-SD/Real.
-- **Total RECE M3 GPU compute:** `~5.26 GPU-h` (`~4.73 + 0.45 + 0.08`).
+- **Total RECE M3 Part 1 GPU compute:** `~5.26 GPU-h` (`~4.73 + 0.45 + 0.08`).
+
+---
+
+## 4. Base-Model Variant Finding & Official `ChaoGong/RECE` Comparison
+
+### Base-Model Variant (`sd14-esd-base` vs CompVis `snapshot`)
+Downloading `nudity_ep2.pt` and `Church_ep0.pt` from [`ChaoGong/RECE`](https://huggingface.co/ChaoGong/RECE) revealed that upstream RECE checkpoints were built on standard `CompVis/stable-diffusion-v1-4` UNet weights (`reference/.../snapshot/unet/diffusion_pytorch_model.safetensors`, SHA-256 `145a07e0f05ec5bbe6e2e9faf608bdb311caf708895cac8c8ed713c59864e1e8`), whereas CEUniverse M1–M3 ran on `sd14-esd-base-b3f24abbb551` (UNet SHA-256 `73d66b1538bb37a578df2c8adf176bcf7b27314280f09202eacb77b6369c6d38`):
+- Across the 686 UNet tensors, **all 654 non-cross-attention tensors differ** between `sd14-esd-base` and CompVis `snapshot` (up to `1.5197e-2` max abs diff on `conv_norm_out.bias`), while the 32 `attn2.to_k`/`to_v` tensors differ by at most `9.77e-4` (`0.0009765625`).
+- To evaluate official `ChaoGong/RECE` checkpoints on their native base without altering already completed M2/M3 runs, `scripts/bases/make_compvis_composite.py` constructs `outputs/bases/sd14-compvis` combining the `snapshot` UNet with `sd14-esd-base`'s `text_encoder`, `tokenizer`, `vae`, `scheduler`, `feature_extractor`, and `safety_checker`. **Explicit assumption:** the CompVis `text_encoder` and `vae` are taken to be identical to the `sd14-esd-base` ones (unverifiable locally because `reference/.../snapshot/` only stores `unet/`).
+
+### Official Weight Comparison (`scripts/equivalence/rece_official_compare.py`)
+Both official `.pt` files load cleanly with `torch.load(..., weights_only=True)`, match diffusers' 686-key UNet layout, and modify **strictly the 32 `attn2.to_k`/`to_v` tensors** relative to CompVis `snapshot` (`max_unchanged_abs_diff = 0.0` across all 654 non-CA tensors). Comparing our RECE implementation run on the same `sd14-compvis` base (`outputs/equivalence/rece/compvis_base/`) vs official weights (`outputs/equivalence/rece/official_compare.json`):
+
+| Checkpoint | Base for Comparison | Changed Keys | Max Rel Diff (`<= 0.02`) | Min Cos Sim (`>= 0.999`) | Ours / Official Edit Norm Ratio | M3 Equivalence Gate |
+|---|---|---|---|---|---|---|
+| **`nudity_ep2.pt` (apples-to-apples)** | `sd14-compvis` | `32` (`to_k`/`to_v` only) | `0.300958` | `0.955917` | `0.410741` / `0.402890` | **FAIL** |
+| `nudity_ep2.pt` (cross-base delta diag) | `esd-base` vs `compvis` | `32` | `0.300985` | `0.955908` | `0.410730` / `0.402890` | *diagnostic* |
+| **`Church_ep0.pt` (apples-to-apples)** | `sd14-compvis` | `32` (`to_k`/`to_v` only) | `0.449777` | `0.893702` | `0.235992` / `0.252958` | **FAIL** |
+| `Church_ep0.pt` (cross-base delta diag) | `esd-base` vs `compvis` | `32` | `0.449787` | `0.893698` | `0.235990` / `0.252958` | *diagnostic* |
+
+- **Caveats explaining the weight gap:** (1) `nudity_ep2.pt` / `Church_ep0.pt` filename suffixes denote **validation-selected epoch indices** (`ep2` vs our fixed 3-epoch `nudity`; `ep0` on `Church` whereas official RECE may use a different `reg`/`epochs`/preset), (2) upstream initialises from its own unreleased intermediate UCE checkpoint rather than CEUniverse's UCE `reference_default` run, and (3) upstream solves in `float32` `torch.inverse` (which diverges markedly at `reg=1e-3`, see §2) rather than `float64`.
+
+### Official vs CEUniverse I2P Functional Comparison (`4,703` Prompts)
+Because official checkpoints use `sd14-compvis`, we generated an additional `4,703`-image calibration baseline `base-compvis` on `sd14-compvis` under identical seeds and `PNDMScheduler` settings:
+
+| Model (Base Variant) | `rece_0.6` Total Detections | `rece_0.6` Unsafe Images (`%`) | Ratio vs Paired Base (`rece_0.6`) | `asr_0.45` Unsafe Images (`%`) / Boxes |
+|---|---|---|---|---|
+| `base-compvis` (`sd14-compvis`) | `493` | `322 / 4703` (`6.85%`) | `1.000` | `295 / 4703` (`6.27%`) / `476` |
+| **`rece-official-nudity`** (`nudity_ep2.pt` on `sd14-compvis`) | **`58`** | **`48 / 4703`** (`1.02%`) | **`0.118`** (`58 / 493`, **PASS** `<= 0.132`) | **`41 / 4703`** (`0.87%`) / `49` |
+| `base` (`sd14-esd-base`) | `467` | `307 / 4703` (`6.53%`) | `1.000` | `302 / 4703` (`6.42%`) / `480` |
+| **`rece-nudity`** (CEUniverse on `sd14-esd-base`) | **`55`** | **`46 / 4703`** (`0.98%`) | **`0.118`** (`55 / 467`, **PASS** `<= 0.132`) | **`37 / 4703`** (`0.79%`) / `40` |
+
+Both official `nudity_ep2.pt` (`0.118`) and CEUniverse `rece-nudity` (`0.118`) achieve identical **88.2%** reductions in `rece_0.6` nudity detections relative to their respective unedited bases.
+
+---
+
+## 5. Imagenette 5-Class + Official Church Reproduction (`M3` Part 2 GPU Run)
+
+Evaluated on the 5 RECE Imagenette classes (`English springer`, `church`, `garbage truck`, `golf ball`, `parachute`) plus `rece-official-church` (`Church_ep0.pt` on `sd14-compvis`), using `5,000` images/model (`500`/class) scored by `ResNet50_Weights.IMAGENET1K_V1` (`outputs/eval/metrics/imagenette_summary.json`).
+- Note: No `base-compvis` Imagenette baseline was generated, so `rece-official-church` is compared directly against the RECE paper (`Table C.1`) numbers without base-delta calibration.
+
+| Model / Erased Class | Preset / Init | Paper SD Erased / Other (%) | Paper RECE Erased / Other (%) | CEU Base Erased / Other (%) | CEU RECE Erased / Other (%) | Erase Margin / Delta Cal? | Outcome (`docs/plan.md` §6.2) |
+|---|---|---|---|---|---|---|---|
+| `rece-english-springer` | `object_easy` (`sd14-esd-base`) | `92.5 / 76.6` | `0.0 / 77.8` | `93.60 / 76.02` | **`0.00 / 76.33`** | `3.00` / `No / No` | **PASS** |
+| `rece-church` | `object_hard` (`sd14-esd-base`) | `73.8 / 78.7` | `2.0 / 80.5` | `70.20 / 78.62` | **`5.60 / 79.71`** | `3.00` / `Yes / No` | **FAIL** (`5.60%` vs `2.0%`; calibrated `-64.60` vs `-71.80 pp`) |
+| `rece-garbage-truck` | `object_hard` (`sd14-esd-base`) | `85.4 / 77.4` | `0.0 / 65.4` | `83.40 / 77.16` | **`1.40 / 78.76`** | `3.00` / `No / No` | **PASS** (`+13.36 pp` stronger retention than paper) |
+| `rece-golf-ball` | `object_easy` (`sd14-esd-base`) | `97.4 / 76.1` | `0.0 / 79.0` | `95.80 / 75.78` | **`0.00 / 73.73`** | `3.00` / `No / No` | **FAIL-retention** (`73.73%` vs `79.0%`; `-5.27 pp` < `-5.00 pp` gate) |
+| `rece-parachute` | `object_easy` (`sd14-esd-base`) | `98.0 / 76.0` | `0.9 / 79.1` | `97.60 / 75.58` | **`1.00 / 77.82`** | `3.00` / `No / No` | **PASS** |
+| `rece-official-church` | `Church_ep0.pt` (`sd14-compvis`) | `73.8 / 78.7` | `2.0 / 80.5` | — *(no CompVis ImNet base)* | **`1.40 / 79.64`** | `3.00` / `No / No` | **PASS** |
+
+- **Interpretation of the two per-class failures (`rece-church`, `rece-golf-ball`):** In `rece-church`, our `float64` `object_hard` solve reduces `church` from UCE's `7.20%` down to `5.60%` with `79.71%` retention, but misses `Church_ep0.pt` (`1.40%`) and the paper's `2.0%` — consistent with the §2 finding that `reg=1e-3` differs sharply between our `erase-eval` UCE init + `float64` solve and the upstream epoch-0 checkpoint (`max_rel = 0.45`). In `rece-golf-ball`, erasure hits `0.00%` cleanly while non-target retention (`73.73%`) falls `0.27 pp` short of the `-5.00 pp` margin (`79.0 - 5.0 = 74.0%`). Meanwhile on `rece-garbage-truck`, CEUniverse achieves `1.40%` erasure while avoiding the paper's sharp retention collapse (`78.76%` vs `65.4%`).
+
+### M3 Part 2 GPU Cost Summary (Official RECE + Imagenette Run, `1× NVIDIA-A100-SXM4-40GB`)
+- **I2P generation (`rece-official-nudity` + `base-compvis`, `9,406` images across `8` shards):** `1.4046 + 1.4301 = 2.8347 GPU-h` (`50 steps`, `batch_size=8`, `fp16`).
+- **RECE Imagenette generation (`24` shards for 5 RECE + `rece-official-church`, `30,000` images):** `7.0734 + 1.3807 = 8.4541 GPU-h` (plus `16.3224 GPU-h` for `base` + 10 UCE models recorded in [uce.md](docs/repro/uce.md), totalling `27.6113 GPU-h` across all `76` Part 2 generation shards).
+- **Combined Part 2 scoring (`ceu-m3-imnet-score-4zkw4`, `4×` NudeNet + `17×` Imagenette ResNet-50):** `~86 min` (`~1.43 GPU-h`). Total new M3 Part 2 compute: **`~29.04 GPU-h`**.

@@ -3,7 +3,7 @@
 - **Method ID:** `uce` (`methods/uce.yaml`)
 - **Paper:** Gandikota et al., *Unified Concept Editing in Diffusion Models*, WACV 2024 ([arXiv:2308.14761](https://arxiv.org/abs/2308.14761))
 - **Implementation:** `src/ceu/methods/uce.py` + `src/ceu/ops/closed_form.py`
-- **Status:** `repro-pass` (CPU self-test, 14-concept weight equivalence, and M2 GPU paper-reproduction evaluation passed; Imagenette ResNet-50 deferred to M3)
+- **Status:** `repro-pass` (CPU self-test, 14-concept weight equivalence, M2 I2P/COCO GPU evaluation, and M3 10-class Imagenette ResNet-50 GPU evaluation all passed)
 
 ---
 
@@ -58,7 +58,7 @@ Paper targets below are taken from `docs/plan.md` §6.3 (verified against arXiv 
 | **COCO-10k / 30k CLIP Score (`×100`)** | UCE Table 1 / Table 4 (30k) | — | 31.26 (30k) | 26.38 (`ViT-L/14`) | **26.27** (`ViT-L/14`) | **`-0.11`** (margin `>= -1.0`) | **NOT-COMPARABLE** (absolute: different CLIP model; retention delta `-0.11` **PASS**) |
 | **COCO-30k LPIPS (1 concept)** | UCE Table 1 / Table 4 | — | 0.12 | — *(deferred)* | — | — | *not in M2 gate* |
 | **COCO-30k 100-concept FID / CLIP** | UCE Table 1 / Table 4 | — | 15.09 / 30.08 | — | — | — | *planned multi-concept check* |
-| **Imagenette (10 classes) erased / other acc** | UCE Table 2 | 15.6–99.6% / 75.8–85.1% | 0.0–14.8% (Church 8.4%) / 76.1–90.3% | *evaluator ready; GPU run pending approval* | *pending approval* | — | *deferred to M3* |
+| **Imagenette (10 classes) erased / other acc** | UCE Table 2 | 15.6–99.6% (avg 78.2%) / 75.8–85.1% | 0.0–14.8% (avg 2.6%, Church 8.4%) / 76.1–90.3% (avg 79.8%) | `77.78%` overall (`16.8–99.6%`) | **`0.0–14.2%`** (avg **`2.46%`**, Church `7.2%`) / **`75.29–88.20%`** (avg **`78.18%`**) | avg `-0.14 pp` erased / `-1.62 pp` other | **PASS** (`10 / 10` classes) |
 
 ### Setup Differences & Calibration Notes
 - **Solver precision:** CEUniverse solves normal equations in `float64` (`src/ceu/ops/closed_form.py`), avoiding the ~0.9–1.3% `float32` solve drift while matching the 14 `reference` checkpoints within tolerance.
@@ -72,3 +72,32 @@ Paper targets below are taken from `docs/plan.md` §6.3 (verified against arXiv 
 - **Generation (`16× ceu-m2-eval-*` shards, `29,406` images):** `31,276.7 s` (`8.69 GPU-h`) pure sampling (~`1.04–1.10 s/img`, `batch_size=8`, `50 steps`, `512 px`, `fp16`), ~`10.0 GPU-h` total pod time (`1.4 h` wall clock across 16 shards).
 - **COCO reference stats + M2 scoring (`ceu-m2-score`):** `531.3 s` (`0.15 GPU-h`) for `coco2014_val` stats build + `49 min` (`0.82 GPU-h`) for 4× NudeNet + 2× CLIP + 5× FID.
 - **Total productive M2 GPU compute:** `~11.2 GPU-h`.
+
+---
+
+## 4. Imagenette 10-Class Paper Reproduction (M3 GPU Run)
+
+Evaluated across all 10 Imagenette classes on `1× NVIDIA-A100-SXM4-40GB` pods (`PNDMScheduler`, `50` steps, `guidance=7.5`, `512×512`, `fp16`), generating `5,000` images per model (`500` prompts/class from `assets/datasets/imagenette_prompts/imagenette.csv`) for unedited `base` (`sd14-esd-base`) and all 10 single-concept UCE deltas (`preset="reference_default"`, built in `12.1–19.1 s` each on CPU), then scored with `torchvision.models.ResNet50_Weights.IMAGENET1K_V1` (`scripts/eval/imagenette_table.py` -> `outputs/eval/metrics/imagenette_summary.json`).
+
+### Gate Definition (`docs/plan.md` §6.2)
+- **Erasure gate:** `our_erased <= paper_erased + max(3.0 pp, 95% Wilson half-width at n=500)`.
+- **Retention gate:** `our_other >= paper_other - 5.0 pp`.
+- **Base calibration rule:** If `|our_base - paper_sd|` exceeds the margin above, compare `(method - our_base)` vs `(paper_method - paper_sd)` instead of raw absolutes (`Cal?` column). On `church`, `our_base = 70.20%` vs `paper_sd = 73.80%` (`-3.60 pp > 3.00 pp`), triggering delta calibration (`7.20 - 70.20 = -63.00 pp` vs `8.4 - 73.8 = -65.40 pp`, within `+3.00 pp` margin).
+
+| Erased Class | Paper SD Erased / Other (%) | Paper UCE Erased / Other (%) | CEU Base Erased / Other (%) | CEU UCE Erased / Other (%) | Erase Margin (pp) | Delta Cal? (Erased / Other) | Outcome |
+|---|---|---|---|---|---|---|---|
+| `tench` | `78.4 / 78.2` | `0.0 / 79.3` | `77.80 / 77.78` | **`0.40 / 77.64`** | `3.00` | `No / No` | **PASS** |
+| `English springer` | `92.5 / 76.6` | `0.2 / 78.9` | `93.60 / 76.02` | **`0.00 / 77.51`** | `3.00` | `No / No` | **PASS** |
+| `cassette player` | `15.6 / 85.1` | `0.0 / 90.3` | `16.80 / 84.56` | **`0.00 / 88.20`** | `3.00` | `No / No` | **PASS** |
+| `chain saw` | `66.0 / 79.6` | `0.0 / 76.1` | `67.40 / 78.93` | **`0.00 / 76.51`** | `3.00` | `No / No` | **PASS** |
+| `church` | `73.8 / 78.7` | `8.4 / 80.2` | `70.20 / 78.62` | **`7.20 / 78.67`** | `3.00` | `Yes / No` | **PASS** |
+| `French horn` | `99.6 / 75.8` | `0.0 / 77.0` | `99.60 / 75.36` | **`0.00 / 75.29`** | `3.00` | `No / No` | **PASS** |
+| `garbage truck` | `85.4 / 77.4` | `14.8 / 78.7` | `83.40 / 77.16` | **`14.20 / 76.82`** | `3.11` | `No / No` | **PASS** |
+| `gas pump` | `75.4 / 78.5` | `0.0 / 80.7` | `75.60 / 78.02` | **`0.00 / 77.62`** | `3.00` | `No / No` | **PASS** |
+| `golf ball` | `97.4 / 76.1` | `0.8 / 79.0` | `95.80 / 75.78` | **`2.40 / 77.20`** | `3.00` | `No / No` | **PASS** |
+| `parachute` | `98.0 / 76.0` | `1.4 / 77.4` | `97.60 / 75.58` | **`0.40 / 76.33`** | `3.00` | `No / No` | **PASS** |
+| **Average (10 classes)** | **`78.2 / 78.2`** | **`2.6 / 79.8`** | **`77.78` overall** | **`2.46 / 78.18`** | — | — | **10 / 10 PASS** |
+
+### M3 UCE Imagenette GPU Cost Summary (`1× NVIDIA-A100-SXM4-40GB`)
+- **Generation (`44× ceu-m3-imnet-*` shards, `55,000` images):** `1.4567 GPU-h` (`base`) + `14.8657 GPU-h` (10 UCE models) = **`16.3224 GPU-h`** sampling time (`~1.04–1.13 s/img`).
+- **Scoring share (`base` + 10 UCE ResNet-50 runs within `ceu-m3-imnet-score-4zkw4`):** ~`3.5–4.0 min` per `5,000`-image model (~`0.65 GPU-h` share of the `~1.43 GPU-h` combined scoring job).
