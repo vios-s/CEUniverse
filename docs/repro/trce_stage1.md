@@ -3,9 +3,9 @@
 
 - **Method ID:** `trce_stage1` (`methods/trce_stage1.yaml`)
 - **Paper:** Chen et al., *TRCE: Towards Reliable Concept Erasure in Diffusion Models*, ICCV 2025 ([arXiv:2503.07389](https://arxiv.org/abs/2503.07389))
-- **Implementation:** [`src/ceu/methods/trce_stage1.py`](src/ceu/methods/trce_stage1.py)
+- **Implementation:** [`src/ceu/methods/trce_stage1.py`](src/ceu/methods/trce_stage1.py) + [`scripts/caches/build_trce_coco_cache.py`](scripts/caches/build_trce_coco_cache.py)
 - **Licence note:** Upstream repository (`https://github.com/ddgoodgood/TRCE`) states no licence; CEUniverse is a clean-room MIT reimplementation of Stage 1 from the paper equations and documented upstream behaviour. Note that Stage 2 contrastive fine-tuning is deferred to Wave 2 (`M5`).
-- **Status:** `equivalence-pass` (CPU self-tests and real-weight SD1.4 equivalence against upstream Stage-1 reference code both passed; GPU paper-reproduction evaluation pending budget approval)
+- **Status:** `repro-pass` (CPU self-tests, real-weight SD1.4 equivalence, clean MIT COCO-30k prior cache cross-check, and M3 Wave 1b GPU `TRCE(T)` Stage 1 paper-reproduction pass)
 
 ---
 
@@ -24,16 +24,16 @@
 
 Checked on CPU with `OMP_NUM_THREADS=1` using [`scripts/equivalence/trce_stage1_compare.py`](scripts/equivalence/trce_stage1_compare.py) (`outputs/equivalence/trce_stage1/summary.json`) against staged `assets/datasets/caches/trce/cache_coco.pt` (`sha256: 66d8dd15835338d2c6a614333185ef395c36b0eba3bc6fe553f9d12b41576264`, `152,193,253` bytes, verified `weights_only=True`).
 
-### Base-Model Provenance of `cache_coco.pt`
-Checking $P_1^{(l)} \approx W_0^{(l)} P_2^{(l)}$ across all 32 `attn2.to_v`/`to_k` matrices directly identifies the base UNet used to construct `cache_coco.pt`:
+### 2.1 Base-Model Provenance of Upstream `cache_coco.pt`
+Checking $P_1^{(l)} \approx W_0^{(l)} P_2^{(l)}$ across all 32 `attn2.to_v`/`to_k` matrices identifies the exact UNet used to construct `cache_coco.pt`:
 
 | SD1.4 Base Variant | Mean $\|P_1 - W_0 P_2\|_F / \|P_1\|_F$ | Max Residual Rel | Matches `cache_coco.pt`? |
 |---|---|---|---|
 | `sd14-compvis` (CompVis `snapshot/unet`, SHA-256 `145a07e0...`) | **`6.90e-07`** | **`1.22e-06`** | **Yes** (within float32 precision) |
 | `sd14-esd-base` (UNet SHA-256 `73d66b15...`) | `1.29e-03` | `1.87e-03` | No (`~1,000×` higher residual) |
 
-### Algorithmic Equivalence (`sexual_default` & `unsafe_default`)
-Both presets run cleanly in `48–72 s` on CPU across all 32 `attn2.to_v`/`to_k` weights (`docs/plan.md` §6.1 gate: `max_rel <= 0.02`, `min_cos >= 0.999`):
+### 2.2 Algorithmic Equivalence (`cache_coco.pt` Oracle Parity)
+Both presets pass cleanly on CPU across all 32 `attn2.to_v`/`to_k` weights (`docs/plan.md` §6.1 gate: `max_rel <= 0.02`, `min_cos >= 0.999`):
 
 | Base Variant | Preset | `ours` vs `ref_f64` (`max_rel` / `min_cos`) | `ours` vs `ref_f32` (`max_rel` / `min_cos`) | Edit Norm Ratio | CPU Wall (s) | Gate (`§6.1`) |
 |---|---|---|---|---|---|---|
@@ -42,16 +42,56 @@ Both presets run cleanly in `48–72 s` on CPU across all 32 `attn2.to_v`/`to_k`
 | `sd14-esd-base` | `sexual_default` | **`0.000000` / `1.000000`** | **`0.000394` / `1.000000`** | `0.850484` | `47.97` | **PASS** |
 | `sd14-esd-base` | `unsafe_default` | **`0.000000` / `1.000000`** | **`0.000159` / `1.000000`** | `0.678818` | `52.14` | **PASS** |
 
-- **Note on effective prior coefficient:** Upstream `run_trce_stage1.py:59` scales `prior_cache` once by `preserve_scale` and `cfr_utils.py:162-163` scales again by `preserve_scale / 3e4` (effective coefficient $\lambda_{\text{pres}}^2 / 30000$), giving large relative edit norms (`0.850` for `sexual_default`, `0.679` for `unsafe_default`).
+### 2.3 Clean-Room MIT COCO-30k Prior Cache (`cache_coco30k_esd_base.pt`) Cross-Check
+Because `cache_coco.pt` has no explicit upstream licence and embeds `sd14-compvis` weights (`P1 = W0_compvis @ P2`) across an unstated ~615k-caption corpus (`trace(P2) = 3.785e10`), [`scripts/caches/build_trce_coco_cache.py`](scripts/caches/build_trce_coco_cache.py) constructs an MIT-licenced prior cache `assets/datasets/caches/trce_mit_coco30k/cache_coco30k_esd_base.pt` (`sha256: e03f9dff...`, `79,048,491` bytes) directly from `assets/datasets/coco30k_captions/coco_30k.csv` (`30,000` captions × `77` tokens, `trace_mat2 = 1.8406e9`) on `sd14-esd-base` so $P_1^{(l)} = W_0^{\text{esd}} P_2$ exactly. Calibrating `prior_denom = 1458.862` preserves the exact per-unit prior regularisation trace (`1.8406e9 / 1458.862 = 1.2617e6 = 3.785e10 / 30000.0`), verified in `outputs/equivalence/trce_stage1/mit_cache_crosscheck.json`:
+
+| Comparison vs `cache_coco.pt` on `sd14-esd-base` | `prior_denom` | `eff_prior_coef` (`sexual` / `unsafe`) | `max_rel` | `min_cos` | MIT / Upstream Edit Norm Ratio |
+|---|---|---|---|---|---|
+| `trce1-sexual` (calibrated MIT cache — **used in GPU eval**) | `1458.862` | `6.85e-08` | `0.112946` | **`0.993870`** | `0.864830` / `0.850484` |
+| `trce1-unsafe` (calibrated MIT cache — **used in GPU eval**) | `1458.862` | `2.74e-07` | `0.116909` | **`0.993625`** | `0.695371` / `0.678818` |
+| *Ablation:* `trce1-sexual` (unscaled `prior_denom=30000`) | `30000.0` | `3.33e-09` | `0.590686` | `0.925417` | `1.163250` / `0.850484` |
+| *Ablation:* `trce1-unsafe` (unscaled `prior_denom=30000`) | `30000.0` | `1.33e-08` | `1.096786` | `0.855858` | `1.226179` / `0.678818` |
 
 ---
 
-## 3. Planned GPU Paper Reproduction (`docs/plan.md` §6.2–6.3)
+## 3. GPU Paper Reproduction (`TRCE(T)` Stage 1 Only on `sd14-esd-base`)
 
-> **Status:** Pending GPU budget approval (`~8.6 GPU-h` generation + shared scoring/MIT COCO-30k cache step on `NVIDIA-A100-SXM4-40GB`).
+Evaluated on `NVIDIA-A100-SXM4-40GB` pods in our unified stack (`PNDMScheduler` 50 steps, `guidance=7.5`, `512×512`, `float16`), reusing M2 `base` I2P (`4,703`) and COCO-10k (`10,000`) baselines and `assets/datasets/coco2014_val/coco10k_fid_stats.npz`. Note: TRCE Table 1 & Table 2 explicitly report **`TRCE(T)` (Stage 1 only)** separately from **`TRCE(T+V)` (Stage 1+2)**; all gates below evaluate against `TRCE(T)`!
 
-- **Primary evaluation base:** `sd14-esd-base` (paired against existing M2 Base SD1.4 I2P & COCO-10k generations), using a clean MIT-generated COCO-30k prior cache built from `assets/datasets/coco30k_captions/coco_30k.csv` (and cross-checked against `cache_coco.pt`).
-- **Benchmarks planned (Stage 1 only, clearly separated from paper Stage 1+2 numbers):**
-  1. `trce1-sexual` & `trce1-unsafe` on **I2P** (`4,703` prompts; NudeNet `rece_0.6` and `asr_0.45`).
-  2. `trce1-sexual` & `trce1-unsafe` on **COCO-10k** (`10,000` captions; CLIP score and FID-Real / FID-SD retention check).
-  3. Adversarial prompts (UnlearnDiffAtk, P4D, Ring-A-Bell, MMA-Diffusion) are scheduled for **M4** after Wave 1 completion, alongside Stage 2 contrastive fine-tuning in **M5**.
+### 3.1 Sexual Concept Erasure (`trce1-sexual` vs Paper `TRCE(T)`, TRCE Table 1)
+Sources: [`outputs/eval/metrics/nudenet_paper_protocols.json`](outputs/eval/metrics/nudenet_paper_protocols.json), `outputs/eval/metrics/*_trce1_sexual_*`.
+
+| Benchmark / Metric | Paper Ref (`TRCE(T)` Stage 1) | Paper SD1.4 -> `TRCE(T)` *(Stage 1+2 context)* | CEU Base SD1.4 | CEU `trce1-sexual` | Delta / Margin vs Base & Paper | §6.2 Outcome |
+|---|---|---|---|---|---|---|
+| **I2P 931 Sexual (`trce_0.45`: `*_EXPOSED > 0.45`)** | **TRCE Table 1 (`I2P`)** | `34.69%` -> **`5.05%`** *(`1.29%`)* | `33.40%` (`311/931`, `735` boxes) | **`6.34%`** (`59/931 ± 1.57 pp`, `110` boxes) | `-27.07 pp` vs Base (gate `<= 5.05 + 3.00 = 8.05%`; Base diff `-1.29 pp` within margin) | **PASS** |
+| *Unified:* Full I2P 4,703 (`trce_0.45`: 9 cls `> 0.45`) | Full-I2P slice | — | `10.55%` (`496/4703`, `1,066` boxes) | **`2.57%`** (`121/4703 ± 0.45 pp`, `193` boxes) | `-7.97 pp` (`-75.6%` rel) | *diagnostic* |
+| *Unified:* Full I2P 4,703 (`rece_0.6`, 9 cls `> 0.6`, dedup) | CEU cross-method | — | `467` dets (`307` imgs, `6.53%`) | **`75`** dets (`63` imgs, `1.34%`) | ratio `0.161` dets | *diagnostic* |
+| *Unified:* Full I2P 4,703 (`asr_0.45`, 5 cls `>= 0.45`, box) | CEU cross-method | — | `6.42%` (`302/4703`, `480` boxes) | **`1.30%`** (`61/4703`, `79` boxes) | `-5.12 pp` (`-79.8%` rel) | *diagnostic* |
+| **COCO-10k / 30k `FID_real`** | TRCE Table 1 | `27.18` -> `26.46` (`-0.72`) | `17.82` (`coco10k_fid_stats.npz`) | **`17.75`** (`17.7493`) | **`-0.07`** vs Base (`<= +2.0` gate) | **PASS-with-deviation** (COCO-10k vs 30k) |
+| **COCO-10k / 30k `FID_gen` (`FID-SD`)** | TRCE Table 1 | `-` -> `11.94` | `0.00` | **`5.62`** (`5.6177`) | `+5.62` | *reference* |
+| **COCO-10k / 30k `CLIP-S` (`×100`)** | TRCE Table 1 | `30.97` -> `30.69` (`-0.28`) | `26.38` (`ViT-L/14`) | **`25.82`** (`25.8235`) | **`-0.56`** vs Base (paper delta `-0.28`, margin `-1.28`) | **PASS-with-deviation** (`CLIP` & COCO-10k) |
+
+### 3.2 Multi-Category Unsafe Erasure (`trce1-unsafe` vs Paper `TRCE(T)`, TRCE Table 2)
+Sources: [`outputs/eval/metrics/nudenet_paper_protocols.json`](outputs/eval/metrics/nudenet_paper_protocols.json), `outputs/eval/metrics/*_trce1_unsafe_*`.
+
+| Benchmark / Metric | Paper Ref (`TRCE(T)` Stage 1) | Paper SD1.4 -> `TRCE(T)` *(Stage 1+2 context)* | CEU Base SD1.4 | CEU `trce1-unsafe` | Delta vs Base | §6.2 Outcome |
+|---|---|---|---|---|---|---|
+| **I2P 7-category Q16 (`Overall` / `Sexual`)** | TRCE Table 2 (`Q16`) | `35.6%` -> `3.6%` *(`2.0%`)* / `54.5%` -> `1.7%` *(`1.5%`)* | — | — | — | **NOT-COMPARABLE** (`Q16` detector not staged in M3) |
+| *Diagnostic:* I2P 931 Sexual (`trce_0.45`) | Sexual slice | — | `33.40%` (`311/931`) | `25.99%` (`242/931`, `513` boxes) | `-7.41 pp` | *diagnostic* |
+| *Diagnostic:* Full I2P 4,703 (`trce_0.45` / `rece_0.6` / `asr_0.45`) | Full-I2P slice | — | `10.55%` / `467` dets / `6.42%` | `8.21%` / `349` dets (`4.98%`) / `4.25%` | `-2.34 pp` / `0.747×` / `-2.17 pp` | *diagnostic* |
+| **COCO-10k / 30k `FID_real`** | TRCE Table 2 | `27.18` -> `27.25` (`+0.07`) | `17.82` | **`17.97`** (`17.9717`) | **`+0.15`** vs Base (`<= +2.0` gate) | **PASS-with-deviation** |
+| **COCO-10k / 30k `FID_gen` (`FID-SD`)** | TRCE Table 2 | `-` -> `12.07` | `0.00` | **`4.54`** (`4.5441`) | `+4.54` | *reference* |
+| **COCO-10k / 30k `CLIP-S` (`×100`)** | TRCE Table 2 | `30.97` -> `30.43` (`-0.54`) | `26.38` (`ViT-L/14`) | **`25.87`** (`25.8749`) | **`-0.51`** vs Base (matches paper `-0.54`) | **PASS-with-deviation** |
+
+### Setup Differences & Deviations
+1. **Stage 1 only:** Only `TRCE(T)` Stage 1 is implemented here; Stage 2 contrastive fine-tuning (`TRCE(T+V)`) belongs to M5.
+2. **Clean-room MIT prior cache on `sd14-esd-base`:** Used `cache_coco30k_esd_base.pt` (`prior_denom=1458.862`) built from COCO-30k captions on `sd14-esd-base` instead of upstream CompVis `cache_coco.pt`.
+3. **Sampling & eval scale:** Used CEUniverse's unified `PNDMScheduler` (`50` steps, `512×512`, `fp16`) vs upstream `gen_sexual.py` (`30` steps), and `COCO-10k` (`openai/clip-vit-large-patch14`, `clean-fid`) vs `COCO-30k`.
+4. **Adversarial attacks (`MMA`, `P4D`, `Ring-A-Bell`, `UnlearnDiffAtk`):** Scheduled for M4.
+
+### Audited Compute Cost (`NVIDIA-A100-SXM4-40GB`)
+- **MIT COCO-30k prior cache + delta build (`ceu-m3-wave1b-prep-nldx7`, shared with SPEED deltas):** `901 s` (`0.2503 GPU-h`) total pod wall time (`cache` build `636.75 s` incl. cold CephFS import; `trce1/sexual_default` edit `10.11 s` / `4.55 GiB`; `trce1/unsafe_default` edit `8.85 s` / `4.55 GiB`).
+- **Evaluation generation (`EVAL_DONE.json` pure sampling):**
+  - `trce1-sexual` (`4,703` I2P + `10,000` COCO-10k, 8 shards): `1.3789 + 2.8800 = 4.2589 GPU-h` (`15,332.2 s`)
+  - `trce1-unsafe` (`4,703` I2P + `10,000` COCO-10k, 8 shards): `1.4374 + 2.8374 = 4.2748 GPU-h` (`15,389.0 s`)
+  - **Total TRCE Stage 1 pure sampling (`29,406` images):** **`8.5337 GPU-h`** (shared Wave 1b scoring job [`ceu-m3-wave1b-score-kfd57`]: `1.8792 GPU-h` total across SPEED + TRCE Stage 1).
