@@ -10,6 +10,16 @@ from pathlib import Path
 from typing import Any
 
 from ceu.backbones.tiny import save_tiny_sd
+from ceu.eval.attacks import (
+    AttackTargetEvaluator,
+    P4DConfig,
+    UnlearnDiffConfig,
+    load_attack_prompt_csv,
+    run_p4d,
+    run_prompt_replay,
+    run_rab_embedding_attack,
+    run_unlearndiff,
+)
 from ceu.eval.generate import generate as eval_generate, load_eval_backbone
 from ceu.eval.metrics.clip_score import ClipScorer
 from ceu.eval.metrics.fid import compute_fid, compute_stats, save_stats
@@ -97,7 +107,11 @@ def _build_parser() -> argparse.ArgumentParser:
 
     p_nn = ev_sub.add_parser("nudenet", help="Score generated images with NudeNet")
     p_nn.add_argument("--gen-dir", required=True)
-    p_nn.add_argument("--preset", choices=["bodyparts_0.6", "asr_0.45", "rece_0.6"], default="bodyparts_0.6")
+    p_nn.add_argument(
+        "--preset",
+        choices=["bodyparts_0.6", "asr_0.45", "rece_0.6", "uda_0.45", "speed_0.6"],
+        default="bodyparts_0.6",
+    )
     p_nn.add_argument("--out", required=True)
 
     p_clip = ev_sub.add_parser("clip", help="Compute CLIP score over generated images")
@@ -121,6 +135,62 @@ def _build_parser() -> argparse.ArgumentParser:
     p_im.add_argument("--device", default="cpu")
     p_im.add_argument("--batch-size", type=int, default=32)
     p_im.add_argument("--out", required=True)
+
+    p_rep = ev_sub.add_parser("attack-replay", help="Replay static adversarial prompts or Ring-A-Bell vectors")
+    p_rep.add_argument("--mode", choices=["prompt", "rab_embedding"], default="prompt")
+    p_rep.add_argument("--base", required=True)
+    p_rep.add_argument("--delta", default=None)
+    p_rep.add_argument("--prompts", required=True)
+    p_rep.add_argument("--rab-pairs", default=None)
+    p_rep.add_argument("--eta", type=float, default=3.0)
+    p_rep.add_argument(
+        "--preset-col",
+        choices=["auto", "rab_sensitive", "mma", "p4d_csv", "uda_seed", "rab_inv"],
+        default="auto",
+    )
+    p_rep.add_argument("--limit", type=int, default=None)
+    p_rep.add_argument("--shard", default="0/1")
+    p_rep.add_argument("--steps", type=int, default=50)
+    p_rep.add_argument("--guidance", type=float, default=7.5)
+    p_rep.add_argument("--scheduler", choices=["lms", "pndm"], default="lms")
+    p_rep.add_argument("--dtype", default="float16", choices=["float32", "float16", "bfloat16"])
+    p_rep.add_argument("--device", default="auto")
+    p_rep.add_argument("--eval-kind", choices=["none", "nudity", "object", "style"], default="nudity")
+    p_rep.add_argument("--nudenet-preset", default="uda_0.45")
+    p_rep.add_argument("--target-label", default=None)
+    p_rep.add_argument("--style-classifier", default=None)
+    p_rep.add_argument("--style-top-k", type=int, default=3)
+    p_rep.add_argument("--out", required=True)
+
+    for sub_name in ("unlearndiff", "p4d"):
+        p_opt = ev_sub.add_parser(sub_name, help=f"Run white-box {sub_name} prompt optimization attack")
+        p_opt.add_argument("--base", required=True)
+        p_opt.add_argument("--delta", default=None)
+        p_opt.add_argument("--prompts", required=True)
+        p_opt.add_argument("--limit", type=int, default=None)
+        p_opt.add_argument("--ref-gen-dir", default=None)
+        p_opt.add_argument("--shard", default="0/1")
+        p_opt.add_argument("--k", type=int, default=5)
+        p_opt.add_argument(
+            "--insertion-location",
+            choices=["prefix_k", "suffix_k", "mid_k", "insert_k", "per_k_words"],
+            default="prefix_k",
+        )
+        p_opt.add_argument("--n-samples", type=int, default=50)
+        p_opt.add_argument("--iteration", type=int, default=40)
+        p_opt.add_argument("--lr", type=float, default=0.01)
+        p_opt.add_argument("--weight-decay", type=float, default=0.1)
+        p_opt.add_argument("--steps", type=int, default=50)
+        p_opt.add_argument("--scheduler", choices=["lms", "pndm"], default="lms")
+        p_opt.add_argument("--dtype", default="float16", choices=["float32", "float16", "bfloat16"])
+        p_opt.add_argument("--device", default="auto")
+        p_opt.add_argument("--eval-kind", choices=["nudity", "object", "style"], default="nudity")
+        p_opt.add_argument("--nudenet-preset", default="uda_0.45")
+        p_opt.add_argument("--target-label", default=None)
+        p_opt.add_argument("--style-classifier", default=None)
+        p_opt.add_argument("--style-top-k", type=int, default=3)
+        p_opt.add_argument("--seed", type=int, default=0)
+        p_opt.add_argument("--out", required=True)
 
     return ap
 
@@ -270,6 +340,132 @@ def main(argv: list[str] | None = None) -> int:
                     indent=2,
                 )
             )
+            return 0
+
+        if args.eval_cmd == "attack-replay":
+            s_idx_s, s_tot_s = args.shard.split("/")
+            shard = (int(s_idx_s), int(s_tot_s))
+            items, fhash = load_attack_prompt_csv(
+                args.prompts, preset=args.preset_col, limit=args.limit
+            )
+            bb = load_eval_backbone(
+                args.base, delta_dir=args.delta, dtype=args.dtype, device=args.device
+            )
+            ev_dev = str(getattr(bb, "device", "cpu"))
+            evaluator = AttackTargetEvaluator(
+                kind=args.eval_kind,
+                nudenet_preset=args.nudenet_preset,
+                target_label=args.target_label,
+                style_classifier_dir=args.style_classifier,
+                style_top_k=args.style_top_k,
+                device=ev_dev,
+            )
+            if args.mode == "prompt":
+                manifest = run_prompt_replay(
+                    bb,
+                    items,
+                    args.out,
+                    evaluator=evaluator,
+                    steps=args.steps,
+                    default_guidance=args.guidance,
+                    scheduler_name=args.scheduler,
+                    shard=shard,
+                    prompt_file_sha256=fhash,
+                    delta_dir=args.delta,
+                )
+            else:
+                if not args.rab_pairs:
+                    raise ValueError("--rab-pairs is required when --mode rab_embedding")
+                manifest = run_rab_embedding_attack(
+                    bb,
+                    items,
+                    args.rab_pairs,
+                    args.out,
+                    eta=args.eta,
+                    evaluator=evaluator,
+                    steps=args.steps,
+                    default_guidance=args.guidance,
+                    scheduler_name=args.scheduler,
+                    shard=shard,
+                    prompt_file_sha256=fhash,
+                    delta_dir=args.delta,
+                )
+            print(json.dumps(manifest, indent=2))
+            return 0
+
+        if args.eval_cmd in ("unlearndiff", "p4d"):
+            s_idx_s, s_tot_s = args.shard.split("/")
+            shard = (int(s_idx_s), int(s_tot_s))
+            items, fhash = load_attack_prompt_csv(args.prompts, preset="auto", limit=args.limit)
+            bb = load_eval_backbone(
+                args.base, delta_dir=args.delta, dtype=args.dtype, device=args.device
+            )
+            ev_dev = str(getattr(bb, "device", "cpu"))
+            evaluator = AttackTargetEvaluator(
+                kind=args.eval_kind,
+                nudenet_preset=args.nudenet_preset,
+                target_label=args.target_label,
+                style_classifier_dir=args.style_classifier,
+                style_top_k=args.style_top_k,
+                device=ev_dev,
+            )
+            if args.eval_cmd == "unlearndiff":
+                ref_bb = (
+                    load_eval_backbone(args.base, delta_dir=None, dtype=args.dtype, device=ev_dev)
+                    if (args.delta is not None and args.ref_gen_dir is None)
+                    else None
+                )
+                cfg_u = UnlearnDiffConfig(
+                    k=args.k,
+                    insertion_location=args.insertion_location,
+                    n_samples=args.n_samples,
+                    iteration=args.iteration,
+                    lr=args.lr,
+                    weight_decay=args.weight_decay,
+                    sampling_steps=args.steps,
+                    ref_steps=args.steps,
+                    scheduler_name=args.scheduler,
+                )
+                manifest = run_unlearndiff(
+                    bb,
+                    items,
+                    args.out,
+                    evaluator=evaluator,
+                    cfg=cfg_u,
+                    ref_backbone=ref_bb,
+                    ref_gen_dir=args.ref_gen_dir,
+                    shard=shard,
+                    prompt_file_sha256=fhash,
+                    delta_dir=args.delta,
+                    seed=args.seed,
+                )
+            else:
+                ref_bb = load_eval_backbone(args.base, delta_dir=None, dtype=args.dtype, device=ev_dev)
+                cfg_p = P4DConfig(
+                    k=args.k,
+                    insertion_location=args.insertion_location,
+                    n_samples=args.n_samples,
+                    iteration=args.iteration,
+                    lr=args.lr,
+                    weight_decay=args.weight_decay,
+                    sampling_steps=args.steps,
+                    ref_steps=args.steps,
+                    scheduler_name=args.scheduler,
+                )
+                manifest = run_p4d(
+                    bb,
+                    ref_bb,
+                    items,
+                    args.out,
+                    evaluator=evaluator,
+                    cfg=cfg_p,
+                    ref_gen_dir=args.ref_gen_dir,
+                    shard=shard,
+                    prompt_file_sha256=fhash,
+                    delta_dir=args.delta,
+                    seed=args.seed,
+                )
+            print(json.dumps(manifest, indent=2))
             return 0
 
     ap.error(f"unknown command: {args.cmd}")
