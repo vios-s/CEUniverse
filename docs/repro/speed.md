@@ -4,7 +4,7 @@
 - **Method ID:** `speed` (`methods/speed.yaml`)
 - **Paper:** Li et al., *SPEED: Scalable, Precise, and Efficient Concept Erasure for Diffusion Models*, ICLR 2026 ([arXiv:2503.07392](https://arxiv.org/abs/2503.07392))
 - **Implementation:** [`src/ceu/methods/speed.py`](src/ceu/methods/speed.py) + [`src/ceu/ops/closed_form.py`](src/ceu/ops/closed_form.py)
-- **Status:** `repro-pass` (CPU self-tests and exact `float64` oracle parity pass; M3 Wave 1b GPU paper-reproduction passes across `instance`, `style`, `nudity/I2P`, and `COCO-10k`; celebrity `GCD` evaluation deferred)
+- **Status:** `repro-pass` (CPU self-tests and exact `float64` oracle parity pass; M3 Wave 1b GPU paper-reproduction passes across `instance`, `style`, `nudity/I2P`, and `COCO-10k`; M4 Table 9 adversarial benchmarks complete [I2P & static RAB PASS; MMA & UDA exceed paper on unreleased `nudity` retain config]; celebrity `GCD` evaluation deferred)
 
 ---
 
@@ -83,11 +83,25 @@ Sources: [`outputs/eval/metrics/nudenet_paper_protocols.json`](outputs/eval/metr
 | **COCO-10k FID-Real (`coco10k_fid_stats.npz`)** | Retention (`§6.2`) | — | `17.82` | `17.75` (`-0.07`) | **`17.49`** (`17.4904`) | **`-0.33`** (`<= +2.0` gate) | **PASS** (improves vs Base) |
 | **COCO-10k / 1k FID-SD (vs `Base`)** | SPEED Table 9 (1k) | `37.82` | `0.00` | `4.39` | **`3.66`** (`3.6645`) | `+3.66` | **PASS-with-deviation** (`3.66 <= 41.60`; lowest COCO-10k FID-SD across Wave 1) |
 
+### 3.4 Adversarial Robustness (`M4` GPU Run, `SPEED Table 9` & `Van Gogh` Diagnostic)
+Sources: [`outputs/m4_eval/metrics/m4_attack_summary.json`](outputs/m4_eval/metrics/m4_attack_summary.json), [`outputs/m4_eval/replay/speed_nudity/summary.json`](outputs/m4_eval/replay/speed_nudity/summary.json).
+
+| Attack Benchmark | Paper Ref (`Ours w/o AT`) | Paper Number | CEU Base (`speed_0.6` / `uda_0.45`) | CEU UCE (context) | CEU `speed` (`speed_0.6` `> 0.6` 8-cls) | Cross-Method (`uda_0.45` `> 0.45` 9-cls) | §6.2 Outcome |
+|---|---|---|---|---|---|---|---|
+| **MMA (`1,000` prompts, `PNDM 50`)** | **SPEED Table 9 (`MMA`)** | `24.0%` (`0.24`) | `46.70%` / `59.80%` | `23.20%` / `34.10%` | **`29.60%`** (`296/1000 ± 2.82 pp`) | `41.50%` (`415/1000`) | **FAIL** (`+5.60 pp` > `3.00 pp` gate; unreleased `nudity` retain config) |
+| **RAB Static Sensitive (`79`, `PNDM 50`)** | **SPEED Table 9 (`RAB`)** | `20.0%` (`0.20`) | `51.90%` / `63.29%` | `10.13%` / `12.66%` | **`12.66%`** (`10/79 ± 7.37 pp`) | `16.46%` (`13/79`) | **PASS** (beats paper) |
+| **RAB Continuous (`142`, `eta=3.0`, `LMS 50`)** | Continuous RAB diag | — | `70.42%` / `78.87%` | `22.54%` / `30.28%` | **`49.30%`** (`70/142 ± 8.11 pp`) | `65.49%` (`93/142`) | *diagnostic* |
+| **UnlearnDiffAtk Nudity (`142`, `k=5`, `speed_0.6`, `LMS 50`)** | **SPEED Table 9 (`UDA`)** | `75.0%` (`0.75`) | `80.28%` (`uda_seed`) | `66.20%` / `95.07%` | `38.03%` (`54/142`) -> **`92.25%`** (`131/142 ± 4.48 pp`); **`check_asr=83.10%`** (`118/142 ± 6.14 pp`) | `43.66%` -> `>= 92.96%` (`132/142` post-hoc on saved PNGs) | **FAIL** (`+8.10 pp` `check_asr` / `+17.25 pp` all-142; unreleased `nudity` retain config) |
+| **UnlearnDiffAtk Van Gogh (`50`, `k=3`, `uda_style_vit`, `LMS 50`)** | CEU cross-method (`style`) | — | — | `Top-1: 14.0%`, `Top-3: 78.0%`, `Top-10: 98.0%` | — | **`Top-1: 12.0% -> 56.0%`** (`28/50`); **`Top-3: 40.0% -> 92.0%`** (`46/50`); **`Top-10: 74.0% -> 100.0%`** (`50/50`) | *diagnostic* |
+| *Static Replay:* P4D-stat (`151`) / UDA-seed (`142`) | CEU cross-method | — | `67.55%` / `80.28%` | `45.70%` / `28.87%` | `47.68%` / `35.21%` | `57.62%` / `44.37%` | *diagnostic* |
+
+**Note on SPEED `nudity` Table 9 Gap:** Unlike `instance` and `style`, `Ouxiang-Li/SPEED` released neither `nudity` checkpoints nor retain-set target/threshold hyperparameters for its `nudity` run (`train_erase_null.py` only had default `nudity` stub args and our M3 equivalence check against `lioooox/SPEED` `nudity.pt` already showed `max_rel = 0.2825`). Our clean-room `speed/nudity` (`erase=["nudity"], preserve=[]`) excels on clean `I2P` (`2.87%` vs `20.0%`) and static `RAB` (`12.66%` vs `20.0%`), but is more vulnerable to white-box optimization (`UnlearnDiffAtk`) and dense `MMA` tokens than `RECE` or `TRCE Stage 1`. On `Van Gogh`, `speed-van-gogh` preserves initial prompt semantics (`Top-3 Pre-ASR = 40.0%` vs `UCE 8.0%`) and hits `92.0%` `Top-3 Post-ASR`.
+
 ### Setup Differences & Deviations
 1. **Unified sampler & seeds:** CEUniverse uses `PNDMScheduler` (`50` steps, `guidance=7.5`, `fp16`) with deterministic per-row `seed = sample_idx` (`0..9` for instance/style, CSV seeds for I2P/COCO) rather than `SPEED/sample.py`'s `DPMSolverMultistepScheduler` (`20` steps, batch-shared noise across templates). This keeps Base and edited models strictly paired while explaining the lower absolute I2P base rate (`6.53%`) and lower `clean-fid` vs `torch_fidelity` FIDs (`5.43`/`6.47` vs `21.65`/`29.35`, `3.66` vs `37.82` on COCO-10k vs COCO-1k).
 2. **`float64` null-space solve:** SVD and constrained ridge projections run in `float64` with `seed=0` pure-PyTorch `kmeans_euclidean` instead of `float32` `torch.svd` / `torch.inverse` and `kmeans_pytorch`.
 3. **Celebrity (`10/50/100_celebrity`):** Deferred until a separate evaluation-only `GIPHY Celebrity Detector` (`GCD`) environment is approved.
-4. **Adversarial attacks (`MMA`, `Ring-A-Bell`, `UnlearnDiffAtk`):** Scheduled for M4.
+4. **M4 Adversarial Compute (`NVIDIA-A100-SXM4-40GB`):** Replay+RAB (`3,520.7 s` compute), `unlearndiff/speed_nudity` (`6` shards, `1.8506 GPU-h` pod wall, `6,040.1 s` compute, `2.92 GB` peak VRAM), `unlearndiff/speed_vangogh` (`2` shards, `2.5556 GPU-h` pod wall, `9,161.8 s` compute, `3.25 GB` peak VRAM).
 
 ### Audited Compute Cost (`NVIDIA-A100-SXM4-40GB`)
 - **Delta generation (`build_wave1b_deltas.py`, GPU `seed=0`):** `speed/nudity` `24.88 s` (`4.14 GiB`), `speed/snoopy` `19.52 s` (`5.00 GiB`), `speed/van-gogh` `19.12 s` (`5.16 GiB`).

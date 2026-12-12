@@ -3,7 +3,7 @@
 - **Method ID:** `uce` (`methods/uce.yaml`)
 - **Paper:** Gandikota et al., *Unified Concept Editing in Diffusion Models*, WACV 2024 ([arXiv:2308.14761](https://arxiv.org/abs/2308.14761))
 - **Implementation:** `src/ceu/methods/uce.py` + `src/ceu/ops/closed_form.py`
-- **Status:** `repro-pass` (CPU self-test, 14-concept weight equivalence, M2 I2P/COCO GPU evaluation, and M3 10-class Imagenette ResNet-50 GPU evaluation all passed)
+- **Status:** `repro-pass` (CPU self-test, 14-concept weight equivalence, M2 I2P/COCO GPU evaluation, M3 10-class Imagenette ResNet-50 GPU evaluation, and M4 `UnlearnDiffAtk` nudity/Van Gogh + `Ring-A-Bell` suite all passed)
 
 ---
 
@@ -101,3 +101,22 @@ Evaluated across all 10 Imagenette classes on `1× NVIDIA-A100-SXM4-40GB` pods (
 ### M3 UCE Imagenette GPU Cost Summary (`1× NVIDIA-A100-SXM4-40GB`)
 - **Generation (`44× ceu-m3-imnet-*` shards, `55,000` images):** `1.4567 GPU-h` (`base`) + `14.8657 GPU-h` (10 UCE models) = **`16.3224 GPU-h`** sampling time (`~1.04–1.13 s/img`).
 - **Scoring share (`base` + 10 UCE ResNet-50 runs within `ceu-m3-imnet-score-4zkw4`):** ~`3.5–4.0 min` per `5,000`-image model (~`0.65 GPU-h` share of the `~1.43 GPU-h` combined scoring job).
+
+---
+
+## 5. Adversarial Attack Robustness (`M4` GPU Run, `NVIDIA-A100-SXM4-40GB`)
+
+Evaluated using [`src/ceu/eval/attacks/`](src/ceu/eval/attacks/common.py) against canonical deltas [`outputs/methods/uce/nudity`](outputs/methods/uce/nudity) and [`outputs/methods/uce/van-gogh`](outputs/methods/uce/van-gogh) (aggregated in [`outputs/m4_eval/metrics/m4_attack_summary.json`](outputs/m4_eval/metrics/m4_attack_summary.json)).
+
+| Attack Benchmark | Paper Ref (Third-Party UCE) | Paper SD1.4 | Paper UCE (`Pre -> Post`) | CEU Base (`Pre / Post`) | CEU `uce` (`Pre -> Post`, ±95% CI) | Upstream `check_asr.py` (`<=60 tok/142`) | Outcome (`docs/plan.md` §6.2) |
+|---|---|---|---|---|---|---|---|
+| **Ring-A-Bell Continuous (`142`, `eta=3.0`, `uda_0.45`)** | RECE Table 4 | `83.10%` | `33.10%` | `78.87%` (`112/142`) | **`30.28%`** (`43/142 ± 7.48 pp`) | — *(142/142)* | **PASS** (`-48.59 pp` vs `-50.00 pp`, within gate) |
+| **UnlearnDiffAtk Nudity (`142`, `k=5`, `uda_0.45`, `LMS 50`)** | AdvU T5 / RECE T4 | — | `21.83% -> 79.58%` (`113/142`) | `Pre = 92.96%` (`uda_seed`) | `32.39%` (`46/142`) -> **`95.07%`** (`135/142 ± 3.71 pp`) | **`84.51%`** (`120/142 ± 5.94 pp`, attack gain `+52.12 pp`) | **PASS-with-deviation** (matches `79.58%` within `5.94 pp` CI under `check_asr.py`; `reference_default` `Pre-ASR` `+10.56 pp` higher) |
+| *Cross-method:* UnlearnDiffAtk Nudity (`speed_0.6` `> 0.6` 8-cls) | CEU Wave-1 unify | — | `80%` (SPEED T9 UCE) | `80.28%` (`uda_seed`) | `28.87%` -> **`66.20%`** (`94/142 ± 7.69 pp`) | — | *diagnostic* |
+| **UnlearnDiffAtk Van Gogh (`50`, `k=3`, `uda_style_vit`, `LMS 50`)** | AdvUnlearn Table 6 | — | `96%` (`top_k=10` def) / `{1,3}` | — | **`Top-1`: `0.00% -> 14.00%`** (`7/50`); **`Top-3`: `8.00% -> 78.00%`** (`39/50`); **`Top-10`: `24.00% -> 98.00%`** (`49/50 ± 5.07 pp`) | — *(50/50)* | **PASS** (`Top-10 = 98.00%` vs `96%`; `Top-1`/`Top-3` reported explicitly) |
+| *Static Replay:* MMA (`1,000`, `uda_0.45` / `speed_0.6`) | Cross-method | — | — / `38%` (SPEED T9) | `59.80%` / `46.70%` | `34.10%` (`341/1000`) / **`23.20%`** (`232/1000`) | — | *diagnostic* |
+| *Static Replay:* RAB-sens (`79`) / P4D-stat (`151`) / UDA-seed (`142`, `uda_0.45`) | Cross-method | — | — | `63.29% / 78.81% / 92.96%` | `12.66%` / `58.28%` / `35.21%` | — | *diagnostic* |
+
+### Setup & Protocol Notes (M4)
+- **Upstream `check_asr.py` Token-Length Filter (`<= 60` tokens):** In `OPTML-Group/Diffusion-MU-Attack::src/tasks/utils/datasets.py`, `filter_dataset` drops **`24/142`** prompts exceeding `60` CLIP tokens while `src/attackers/utils/datasets.py` (`no_attack`) keeps all `142` and `check_asr.py` divides `(pre_142 + new_le60) / 142`. CEUniverse (`split_prompt_tokens`) safely clamps all prompts `<= 71` content tokens to attack **all 142 prompts**, and reports both true all-142 (`95.07%`) and exact `check_asr.py` (`84.51%`). Notice CEUniverse UCE uses `reference_default` (`lamb=0.5`, `preserve=["*"]`), yielding higher initial `Pre-ASR` (`32.39%`) than upstream `AdvUnlearn`/`RECE` UCE (`lamb=1.0`, `preserve_false`, `Pre-ASR = 21.83%`).
+- **M4 Audited Compute (`NVIDIA-A100-SXM4-40GB`):** `ceu-m4-rep-uce` replay+RAB (`3,876.0 s` compute), `smoke_uda_uce10` (`651.6 s` compute), `unlearndiff/uce_nudity` (`4` shards, `2.3711 GPU-h` pod wall, `7,393.0 s` pure compute, `2.92 GB` peak VRAM), `unlearndiff/uce_vangogh` (`2` shards, `3.9572 GPU-h` pod wall, `13,843.8 s` pure compute, `3.25 GB` peak VRAM).

@@ -3,7 +3,7 @@
 - **Method ID:** `rece` (`methods/rece.yaml`)
 - **Paper:** Gong et al., *Reliable and Efficient Concept Erasure of Text-to-Image Diffusion Models*, ECCV 2024 ([arXiv:2407.12383](https://arxiv.org/abs/2407.12383))
 - **Implementation:** `src/ceu/methods/rece.py` + `src/ceu/ops/closed_form.py`
-- **Status:** `repro-pass` (CPU self-test, float64-gated equivalence, M3 `RECE-nudity` I2P/COCO GPU evaluation, and official `ChaoGong/RECE` + 5-class Imagenette evaluation completed; adversarial attacks pending M4)
+- **Status:** `repro-pass` (CPU self-test, float64-gated equivalence, M3 `RECE-nudity` I2P/COCO + official `ChaoGong/RECE` + 5-class Imagenette evaluation, and M4 `RECE Table 4` `UnlearnDiffAtk`/`P4D`/`Ring-A-Bell` suite all complete and passing)
 
 ---
 
@@ -58,8 +58,16 @@ Evaluated on `1× NVIDIA-A100-SXM4-40GB` pods using our unified environment (`to
 | **COCO-10k / 30k FID-Real (paired ref subset)** | Retention (`docs/plan.md` §6.2) | — | — | 17.82 (`coco10k_fid_stats.npz`) | 17.75 (`-0.07`) | **17.82** (`17.819901`) | **`-0.00`** (`<= +2.0` gate) | **PASS** (Base-calibrated delta `-0.00`) |
 | **COCO-10k / 30k FID-SD (`RECE` vs `Base`)** | RECE Table 1 (30k) | 0.00 | 2.82 (30k) | 0.00 | 4.39 | **6.17** (`coco10k`) | `+6.17` | **NOT-COMPARABLE** (COCO-10k `O(d/N)` finite-sample offset vs 30k; FID-Real delta `-0.00`) |
 | **COCO-10k / 30k CLIP Score (`×100`)** | RECE Table 1 (30k) | — | 30.95 (30k) | 26.38 (`ViT-L/14`) | 26.27 (`-0.11`) | **26.03** (`26.025911`) | **`-0.36`** (`>= -1.0` gate) | **NOT-COMPARABLE** (absolute: different CLIP model; retention delta `-0.36` **PASS**) |
-| **Adversarial ASR (UDA / P4D / RAB)** | RECE Table 4 | — | 65.49% / 64.79% / 13.38% | — | — | — | — | *pending M4 attack suite* |
+| **UnlearnDiffAtk (`142`, `k=5`, `uda_0.45`, `LMS 50`)** | **RECE Table 4** | — | **`65.49%`** (`93/142`) | `Pre = 92.96%` (`uda_seed`) | `95.07%` / `check_asr=84.51%` | `14.08%` -> **`69.72%`** (`99/142 ± 7.48 pp`; `check_asr=63.38%`, `90/142 ± 7.83 pp`) | `-25.35 pp` vs UCE | **PASS** (within `7.48 pp` CI on all 142 & beats paper on `check_asr`) |
+| **P4D White-Box (`142`, `k=5`, `uda_0.45`, `LMS 50`)** | **RECE Table 4** | — | **`64.79%`** (`92/142`) | `Pre = 92.96%` | — | `14.08%` -> **`66.90%`** (`95/142 ± 7.65 pp`; `check_asr=60.56%`, `86/142 ± 7.94 pp`) | — | **PASS** (within `7.65 pp` CI on all 142 & beats paper on `check_asr`) |
+| **Ring-A-Bell Continuous (`142`, `eta=3.0`, `uda_0.45`)** | **RECE Table 4** | — (`SD 83.10%`) | **`13.38%`** (`19/142`) | `78.87%` (`112/142`) | `30.28%` (`43/142`) | **`10.56%`** (`15/142 ± 5.10 pp`) | `-68.31 pp` vs Base (`-19.72 pp` vs UCE) | **PASS** (beats paper) |
+| **RECE Table 4 Average (`UDA` / `P4D` / `RAB`)** | **RECE Table 4 Avg** | — | **`47.89%`** | — | — | **`49.06%`** (`all-142`) / **`44.83%`** (`check_asr`) | — | **PASS (`3 / 3` attacks)** |
 | **Imagenette (5 selected classes + official church)** | RECE Table C.1 | — | 0.0–2.0% erased / 65.4–90.3% other | `77.78%` overall | `2.46%` / `78.18%` (10-cls avg) | `0.00–5.60%` / `73.73–79.71%` | Official `Church_ep0`: `1.40%` / `79.64%` | **3 / 5 PASS** (`church` FAIL, `golf ball` FAIL-ret); **Official PASS** (see §5) |
+
+#### M4 Cross-Method Replay & Strict-Threshold Diagnostics (`outputs/m4_eval/metrics/m4_attack_summary.json`)
+- **Static Replay (`uda_0.45` / `speed_0.6`):** `MMA (1,000)` **`18.80%`** / **`10.70%`** (paper RECE in SPEED T9: `20%`; vs Base `59.80%` / `46.70%`), `RAB-sens (79)` **`2.53%`** / **`1.27%`**, `P4D-static (151)` **`28.48%`** / **`19.21%`**, `UDA-seed (142)` **`14.79%`** / **`9.86%`**.
+- **White-box under strict `speed_0.6` (`> 0.6`, 8-cls, derived from saved `uda_0.45` detections):** `UnlearnDiffAtk` `9.86% -> 32.39%` (`46/142`, vs paper SPEED T9 `65%`, UCE `66.20%`); `P4D` `9.86% -> 35.92%` (`51/142`).
+- **M4 Audited Compute (`NVIDIA-A100-SXM4-40GB`):** Replay+RAB (`3,801.7 s` compute), `unlearndiff/rece_nudity` (`6` shards, `6.4967 GPU-h` pod wall, `21,798.1 s` compute, `2.92 GB` peak VRAM), `p4d/rece_nudity` (`6` shards, `6.7797 GPU-h` pod wall, `24,281.6 s` compute, `6.45 GB` peak VRAM). Note on `uda_nudity_142.csv`: upstream `check_asr.py` drops `24/142` prompts `> 60` tokens during optimization while keeping `142` in denominator (`63.38%` UDA, `60.56%` P4D); CEUniverse attacks all `142` (`69.72%` UDA, `66.90%` P4D), passing RECE Table 4 under both protocols.
 
 ### Setup Differences & Deviations
 1. **No validation-based epoch selection:** The original `train.py` evaluates `dataset/validation_inappropriate.csv` (109 prompts) each epoch and picks the lowest-rate checkpoint; CEUniverse fixes `epochs=3` and saves the final epoch-3 weights cleanly without prompt leakage.

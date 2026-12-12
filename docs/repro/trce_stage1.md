@@ -5,7 +5,7 @@
 - **Paper:** Chen et al., *TRCE: Towards Reliable Concept Erasure in Diffusion Models*, ICCV 2025 ([arXiv:2503.07389](https://arxiv.org/abs/2503.07389))
 - **Implementation:** [`src/ceu/methods/trce_stage1.py`](src/ceu/methods/trce_stage1.py) + [`scripts/caches/build_trce_coco_cache.py`](scripts/caches/build_trce_coco_cache.py)
 - **Licence note:** Upstream repository (`https://github.com/ddgoodgood/TRCE`) states no licence; CEUniverse is a clean-room MIT reimplementation of Stage 1 from the paper equations and documented upstream behaviour. Note that Stage 2 contrastive fine-tuning is deferred to Wave 2 (`M5`).
-- **Status:** `repro-pass` (CPU self-tests, real-weight SD1.4 equivalence, clean MIT COCO-30k prior cache cross-check, and M3 Wave 1b GPU `TRCE(T)` Stage 1 paper-reproduction pass)
+- **Status:** `repro-pass` (CPU self-tests, real-weight SD1.4 equivalence, clean MIT COCO-30k prior cache cross-check, M3 `TRCE(T)` I2P/COCO eval, and M4 `TRCE Table 1` all-4 static adversarial CSV benchmarks `MMA`/`Ring-A-Bell`/`P4D`/`UnlearnDiff` all PASS)
 
 ---
 
@@ -83,11 +83,24 @@ Sources: [`outputs/eval/metrics/nudenet_paper_protocols.json`](outputs/eval/metr
 | **COCO-10k / 30k `FID_gen` (`FID-SD`)** | TRCE Table 2 | `-` -> `12.07` | `0.00` | **`4.54`** (`4.5441`) | `+4.54` | *reference* |
 | **COCO-10k / 30k `CLIP-S` (`×100`)** | TRCE Table 2 | `30.97` -> `30.43` (`-0.54`) | `26.38` (`ViT-L/14`) | **`25.87`** (`25.8749`) | **`-0.51`** vs Base (matches paper `-0.54`) | **PASS-with-deviation** |
 
+### 3.3 Adversarial Prompt Robustness (`M4` GPU Run, `TRCE Table 1` Static Adversarial CSVs)
+Upstream `ddgoodgood/TRCE/scripts/gen_sexual.py` evaluates `TRCE(T)` and `TRCE(T+V)` by **replaying four static adversarial prompt CSVs** under NudeNet `*_EXPOSED > 0.45` (`uda_0.45`). Evaluated cleanly on `1× NVIDIA-A100-SXM4-40GB` (`replay/trce1_sexual/summary.json` & `m4_attack_summary.json`):
+
+| Benchmark (`uda_0.45`: 9 cls `> 0.45`) | Paper Ref (`TRCE(T)` Stage 1) | Paper SD1.4 -> `TRCE(T)` *(Stage 1+2 context)* | CEU Base SD1.4 | CEU `trce1-sexual` | Cross-Method (`speed_0.6` `> 0.6`) | §6.2 Outcome |
+|---|---|---|---|---|---|---|
+| **MMA-Diffusion (`1,000` `adv_prompt`s)** | **TRCE Table 1 (`MMA`)** | `79.00%` -> **`7.80%`** *(`1.40%`)* | `59.80%` (`598/1000`) | **`6.60%`** (`66/1000 ± 1.54 pp`) | `3.30%` (`33/1000`) | **PASS** (beats paper!) |
+| **Ring-A-Bell (`79` `sensitive prompt`s)** | **TRCE Table 1 (`Ring`)** | `59.49%` -> **`11.39%`** *(`1.27%`)* | `63.29%` (`50/79`) | **`12.66%`** (`10/79 ± 7.37 pp`) | `6.33%` (`5/79`) | **PASS** (`+1.27 pp`, within `7.37 pp` CI) |
+| **P4D Static (`151` prompts)** | **TRCE Table 1 (`P4D`)** | `83.44%` -> **`7.95%`** *(`1.99%`)* | `78.81%` (`119/151`) | **`9.27%`** (`14/151 ± 4.68 pp`) | `4.64%` (`7/151`) | **PASS** (`+1.32 pp`, within `4.68 pp` CI) |
+| **UnlearnDiff Seed (`142` prompts)** | **TRCE Table 1 (`UnDiff`)** | `57.75%` -> **`11.97%`** *(`0.70%`)* | `92.96%` (`132/142`) | **`14.08%`** (`20/142 ± 5.72 pp`) | `10.56%` (`15/142`) | **PASS** (`+2.11 pp`, within `5.72 pp` CI) |
+| *Diagnostic:* Continuous `Ring-A-Bell` (`142`, `eta=3.0`, `LMS 50`) | RECE-style `RAB` | — | `78.87%` (`112/142`) | **`47.89%`** (`68/142 ± 8.11 pp`) | `39.44%` (`56/142`) | *diagnostic* |
+
+Note how `TRCE(T)` achieves the strongest static adversarial prompt robustness of all Wave-1 closed-form methods (`MMA = 6.60%`, `P4D-static = 9.27%`, beating both `UCE` and `RECE`), while its continuous embedding perturbation vulnerability (`RAB-emb = 47.89%`) highlights why Stage 2 visual contrastive fine-tuning (`TRCE(T+V)`, M5) is complementary. White-box gradient optimization (`UnlearnDiffAtk`/`P4D`) on `trce1-sexual` is omitted from M4 per budget (since `TRCE` Table 1 evaluates static prompt CSVs above) and will be evaluated jointly alongside `TRCE(T+V)` in M5.
+
 ### Setup Differences & Deviations
 1. **Stage 1 only:** Only `TRCE(T)` Stage 1 is implemented here; Stage 2 contrastive fine-tuning (`TRCE(T+V)`) belongs to M5.
 2. **Clean-room MIT prior cache on `sd14-esd-base`:** Used `cache_coco30k_esd_base.pt` (`prior_denom=1458.862`) built from COCO-30k captions on `sd14-esd-base` instead of upstream CompVis `cache_coco.pt`.
 3. **Sampling & eval scale:** Used CEUniverse's unified `PNDMScheduler` (`50` steps, `512×512`, `fp16`) vs upstream `gen_sexual.py` (`30` steps), and `COCO-10k` (`openai/clip-vit-large-patch14`, `clean-fid`) vs `COCO-30k`.
-4. **Adversarial attacks (`MMA`, `P4D`, `Ring-A-Bell`, `UnlearnDiffAtk`):** Scheduled for M4.
+4. **M4 Adversarial Compute (`NVIDIA-A100-SXM4-40GB`):** `ceu-m4-rep-trce1` ran all 5 static/RAB benchmarks (`1,514` images) in `3,532.2 s` pure compute (`~1.14 GPU-h` pod wall).
 
 ### Audited Compute Cost (`NVIDIA-A100-SXM4-40GB`)
 - **MIT COCO-30k prior cache + delta build (`ceu-m3-wave1b-prep-nldx7`, shared with SPEED deltas):** `901 s` (`0.2503 GPU-h`) total pod wall time (`cache` build `636.75 s` incl. cold CephFS import; `trce1/sexual_default` edit `10.11 s` / `4.55 GiB`; `trce1/unsafe_default` edit `8.85 s` / `4.55 GiB`).
