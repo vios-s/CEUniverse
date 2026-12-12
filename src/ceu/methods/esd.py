@@ -1,0 +1,252 @@
+# MIT License — Copyright (c) 2026 CEUniverse authors
+# Clean-room implementation of Erased Stable Diffusion (Gandikota et al., ICCV 2023,
+# arXiv:2303.07345; MIT reference: rohitgandikota/erasing & reference/scripts/esd_train.py).
+"""ESD-x (cross-attention) and ESD-u (non-cross-attention) denoiser fine-tuning."""
+from __future__ import annotations
+
+import logging
+import random
+from typing import Any, Literal
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from diffusers import DDIMScheduler
+from pydantic import BaseModel, ConfigDict, Field
+
+from ceu.ops.params import (
+    TrainParamSelector,
+    clone_frozen_unet,
+    configure_trainable_params,
+    snapshot_parameters_cpu,
+    summarize_parameter_edits,
+)
+from ceu.ops.targets import (
+    make_esd_ddim_scheduler,
+    negative_guidance_target,
+    partial_ddim_rollout,
+    resolve_esd_timestep,
+)
+from ceu.spec import RunSpec
+
+CAPS: dict[str, bool] = {"multi_erase": True, "preserve": False, "anchor": True}
+
+
+class HParams(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    variant: Literal["esd-x", "esd-u"] = "esd-x"
+    iterations: int = Field(default=1000, ge=1)
+    lr: float = Field(default=1e-5, gt=0.0)
+    negative_guidance: float = 1.0
+    start_guidance: float = 3.0
+    sampling_steps: int = Field(default=50, ge=1)
+    timestep_mode: Literal["ddim_exact", "ddpm_bin"] = "ddim_exact"
+    gradient_checkpointing: bool = False
+    max_grad_norm: float | None = None
+    foreach: bool = False
+
+
+def _resolve_anchors(spec: RunSpec) -> list[str]:
+    if isinstance(spec.anchor, str):
+        return [spec.anchor] * len(spec.erase)
+    if len(spec.anchor) == 0:
+        return [""] * len(spec.erase)
+    if len(spec.anchor) == 1:
+        return [spec.anchor[0]] * len(spec.erase)
+    if len(spec.anchor) == len(spec.erase):
+        return list(spec.anchor)
+    raise ValueError(
+        f"anchor list length ({len(spec.anchor)}) must be 0, 1, or match erase length ({len(spec.erase)})"
+    )
+
+
+def esd_train_step(
+    student: nn.Module,
+    teacher: nn.Module,
+    scheduler: DDIMScheduler,
+    *,
+    uncond_tokens: torch.Tensor,
+    erase_token: torch.Tensor,
+    anchor_token: torch.Tensor,
+    latents_z_T: torch.Tensor,
+    stop_index: int,
+    start_guidance: float = 3.0,
+    negative_guidance: float = 1.0,
+    timestep_mode: Literal["ddim_exact", "ddpm_bin"] = "ddim_exact",
+    num_train_timesteps: int = 1000,
+    rng: random.Random | None = None,
+    precomputed_timestep: torch.Tensor | None = None,
+) -> tuple[torch.Tensor, int]:
+    """Compute a single ESD MSE loss tensor from initial noise z_T and DDIM stop_index."""
+    timestep = (
+        precomputed_timestep.to(device=latents_z_T.device, dtype=torch.long)
+        if precomputed_timestep is not None
+        else resolve_esd_timestep(
+            scheduler,
+            stop_index,
+            mode=timestep_mode,
+            num_train_timesteps=num_train_timesteps,
+            rng=rng,
+            device=latents_z_T.device,
+        )
+    )
+
+    with torch.no_grad():
+        latents = partial_ddim_rollout(
+            student,
+            scheduler,
+            latents_z_T,
+            uncond_tokens,
+            erase_token,
+            stop_index,
+            guidance_scale=start_guidance,
+        )
+        teacher_in = scheduler.scale_model_input(latents.repeat(2, 1, 1, 1), timestep)
+        teacher_cond = torch.cat([anchor_token, erase_token], dim=0)
+        pred_anchor, pred_erase = teacher(
+            teacher_in, timestep, encoder_hidden_states=teacher_cond
+        ).sample.chunk(2)
+        target = negative_guidance_target(pred_anchor, pred_erase, eta=negative_guidance)
+
+    student_in = scheduler.scale_model_input(latents, timestep)
+    pred_student = student(student_in, timestep, encoder_hidden_states=erase_token).sample
+    loss = F.mse_loss(pred_student.float(), target.float())
+    return loss, int(timestep.item())
+
+
+def run(
+    backbone: Any,
+    spec: RunSpec,
+    hparams: HParams,
+    log: logging.Logger,
+    *,
+    step_schedule: list[tuple[int, torch.Tensor, int]] | None = None,
+) -> dict[str, Any]:
+    """Fine-tune UNet parameters with ESD-x or ESD-u objective."""
+    erase_prompts = list(spec.erase)
+    anchor_prompts = _resolve_anchors(spec)
+    selector: TrainParamSelector = "xattn" if hparams.variant == "esd-x" else "noxattn"
+
+    orig_unet_dtype = backbone.unet.dtype
+    if orig_unet_dtype != torch.float32:
+        backbone.unet.to(dtype=torch.float32)
+
+    teacher = clone_frozen_unet(backbone)
+    selected_keys, params = configure_trainable_params(backbone, selector)
+    before_cpu = snapshot_parameters_cpu(backbone)
+    student = backbone.unet
+    if hparams.gradient_checkpointing:
+        student.enable_gradient_checkpointing()
+
+    # Encode all unique conditioning prompts once while text_encoder stays frozen.
+    unique_prompts = list(dict.fromkeys([""] + erase_prompts + anchor_prompts))
+    cond_all = backbone.encode(unique_prompts, grad=False).tokens.to(
+        device=backbone.device, dtype=torch.float32
+    )
+    tok_map = {txt: cond_all[i : i + 1].detach() for i, txt in enumerate(unique_prompts)}
+    uncond_tok = tok_map[""]
+
+    scheduler = make_esd_ddim_scheduler(
+        backbone.scheduler.config,
+        sampling_steps=hparams.sampling_steps,
+        device=backbone.device,
+    )
+    num_train_t = int(getattr(backbone.scheduler.config, "num_train_timesteps", 1000))
+    if str(getattr(scheduler.config, "prediction_type", "epsilon")) != "epsilon":
+        raise ValueError(f"ESD currently expects epsilon prediction_type, got {scheduler.config.prediction_type}")
+
+    optimizer = torch.optim.Adam(
+        params, lr=hparams.lr, betas=(0.9, 0.999), eps=1e-8, foreach=hparams.foreach
+    )
+
+    rng = random.Random(spec.seed)
+    lat_gen = torch.Generator("cpu").manual_seed(spec.seed)
+    in_ch = int(student.config.in_channels)
+    hw = int(student.config.sample_size)
+
+    losses: list[float] = []
+    grad_norms: list[float] = []
+    n_steps = len(step_schedule) if step_schedule is not None else int(hparams.iterations)
+
+    try:
+        for step_idx in range(n_steps):
+            scheduler.set_timesteps(hparams.sampling_steps, device=backbone.device)
+            if step_schedule is not None:
+                stop_idx, z_T_raw, c_idx = step_schedule[step_idx]
+                z_T = z_T_raw.to(device=backbone.device, dtype=torch.float32) * scheduler.init_noise_sigma
+            else:
+                c_idx = 0 if len(erase_prompts) == 1 else rng.randrange(len(erase_prompts))
+                stop_idx = rng.randrange(len(scheduler.timesteps))
+                z_T = (
+                    torch.randn((1, in_ch, hw, hw), generator=lat_gen, dtype=torch.float32)
+                    .to(backbone.device)
+                    * scheduler.init_noise_sigma
+                )
+
+            optimizer.zero_grad(set_to_none=True)
+            loss, t_val = esd_train_step(
+                student,
+                teacher,
+                scheduler,
+                uncond_tokens=uncond_tok,
+                erase_token=tok_map[erase_prompts[c_idx]],
+                anchor_token=tok_map[anchor_prompts[c_idx]],
+                latents_z_T=z_T,
+                stop_index=stop_idx,
+                start_guidance=hparams.start_guidance,
+                negative_guidance=hparams.negative_guidance,
+                timestep_mode=hparams.timestep_mode,
+                num_train_timesteps=num_train_t,
+                rng=rng,
+            )
+            if not torch.isfinite(loss):
+                raise RuntimeError(f"non-finite ESD training loss at step {step_idx + 1}: {loss.item()}")
+
+            loss.backward()
+            clip_max = float(hparams.max_grad_norm) if hparams.max_grad_norm is not None else float("inf")
+            grad_norm = torch.nn.utils.clip_grad_norm_(params, clip_max, error_if_nonfinite=True)
+            gnorm_val = float(grad_norm.item())
+            if gnorm_val == 0.0 and erase_prompts[c_idx] != anchor_prompts[c_idx]:
+                raise RuntimeError(f"zero gradient norm encountered at step {step_idx + 1}")
+            optimizer.step()
+
+            loss_val = float(loss.detach().item())
+            losses.append(loss_val)
+            grad_norms.append(gnorm_val)
+            if step_idx == 0 or (step_idx + 1) % 100 == 0 or step_idx + 1 == n_steps:
+                log.info(
+                    "ESD (%s) step %d/%d t=%d loss=%.6f grad_norm=%.4f",
+                    hparams.variant,
+                    step_idx + 1,
+                    n_steps,
+                    t_val,
+                    loss_val,
+                    gnorm_val,
+                )
+    finally:
+        if hparams.gradient_checkpointing:
+            student.disable_gradient_checkpointing()
+        student.eval()
+        student.requires_grad_(False)
+        del teacher
+
+    edit_summary = summarize_parameter_edits(before_cpu, backbone, selected_keys)
+    if orig_unet_dtype != torch.float32:
+        student.to(dtype=orig_unet_dtype)
+
+    n_params_trainable = sum(p.numel() for p in params)
+    return {
+        "edited": selected_keys,
+        "metrics": {
+            "variant": hparams.variant,
+            "selector": selector,
+            "n_steps": n_steps,
+            "n_trainable_params": n_params_trainable,
+            "loss_first": round(losses[0], 8) if losses else 0.0,
+            "loss_last": round(losses[-1], 8) if losses else 0.0,
+            "loss_mean": round(sum(losses) / len(losses), 8) if losses else 0.0,
+            "grad_norm_last": round(grad_norms[-1], 6) if grad_norms else 0.0,
+            **edit_summary,
+        },
+    }

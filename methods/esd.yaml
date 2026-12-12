@@ -1,0 +1,108 @@
+id: esd
+name: Erased Stable Diffusion
+paper:
+  arxiv: "2303.07345"
+  venue: "ICCV 2023"
+  tables_used: ["Table 1", "Table 2", "Table C.1", "Table E.1"]
+family: finetune
+mechanism: Negative-guidance DDIM trajectory student-teacher UNet fine-tuning (ESD-x cross-attention / ESD-u non-cross-attention)
+backbones:
+  sd14: primary
+  flux1_dev: planned
+accepts:
+  multi_erase: true
+  preserve: false
+  anchor: true
+output_kind: delta
+hparam_defaults:
+  variant: esd-x
+  iterations: 1000
+  lr: 1.0e-5
+  negative_guidance: 1.0
+  start_guidance: 3.0
+  sampling_steps: 50
+  timestep_mode: ddim_exact
+  gradient_checkpointing: false
+  max_grad_norm: null
+  foreach: false
+presets:
+  esd_x_1:
+    variant: esd-x
+    iterations: 1000
+    lr: 1.0e-5
+    negative_guidance: 1.0
+    start_guidance: 3.0
+    sampling_steps: 50
+    timestep_mode: ddim_exact
+  esd_x_3:
+    variant: esd-x
+    iterations: 1000
+    lr: 1.0e-5
+    negative_guidance: 3.0
+    start_guidance: 3.0
+    sampling_steps: 50
+    timestep_mode: ddim_exact
+  esd_u_1:
+    variant: esd-u
+    iterations: 1000
+    lr: 1.0e-5
+    negative_guidance: 1.0
+    start_guidance: 3.0
+    sampling_steps: 50
+    timestep_mode: ddim_exact
+  esd_u_3:
+    variant: esd-u
+    iterations: 1000
+    lr: 1.0e-5
+    negative_guidance: 3.0
+    start_guidance: 3.0
+    sampling_steps: 50
+    timestep_mode: ddim_exact
+  reference_esd_x_200:
+    variant: esd-x
+    iterations: 200
+    lr: 1.0e-5
+    negative_guidance: 1.0
+    start_guidance: 3.0
+    sampling_steps: 50
+    timestep_mode: ddim_exact
+    gradient_checkpointing: true
+  reference_esd_x_500:
+    variant: esd-x
+    iterations: 500
+    lr: 1.0e-5
+    negative_guidance: 1.0
+    start_guidance: 3.0
+    sampling_steps: 50
+    timestep_mode: ddim_exact
+    gradient_checkpointing: true
+  reference_esd_u_200:
+    variant: esd-u
+    iterations: 200
+    lr: 1.0e-5
+    negative_guidance: 1.0
+    start_guidance: 3.0
+    sampling_steps: 50
+    timestep_mode: ddim_exact
+    gradient_checkpointing: true
+  reference_esd_u_500:
+    variant: esd-u
+    iterations: 500
+    lr: 1.0e-5
+    negative_guidance: 1.0
+    start_guidance: 3.0
+    sampling_steps: 50
+    timestep_mode: ddim_exact
+    gradient_checkpointing: true
+original:
+  code_url: "https://github.com/rohitgandikota/erasing"
+  commit: "a2189e9ae677aca22a00c361bde25d3d320d8a61"
+  licence: "MIT"
+  checkpoints:
+    - "/path/to/reference/assets/esd_journal"
+    - "/path/to/reference/outputs/checkpoints/esd/sd14"
+ported_from:
+  - "reference/scripts/esd_train.py (MIT, Yuyang)"
+  - "rohitgandikota/erasing (MIT)"
+cost_card: {}
+status: selftest-pass

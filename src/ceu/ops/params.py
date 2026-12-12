@@ -1,0 +1,148 @@
+# MIT License — Copyright (c) 2026 CEUniverse authors
+"""Parameter selection, freezing, cloning, and edit-summary helpers for denoiser fine-tuning."""
+from __future__ import annotations
+
+import copy
+from typing import Any, Literal
+
+import torch
+import torch.nn as nn
+
+TrainParamSelector = Literal[
+    "xattn",
+    "noxattn",
+    "non_text",
+    "selfattn",
+    "notime",
+    "trce_stage2",
+    "text_kv",
+    "full",
+]
+
+# Matches rohitgandikota/erasing (ESD-u noxattn) and reference/scripts/esd_train.py exclusions.
+NOXATTN_EXCLUDED_PREFIXES: tuple[str, ...] = (
+    "unet.time_embedding.",
+    "unet.conv_norm_out.",
+    "unet.conv_out.",
+)
+
+
+def select_parameters(backbone: Any, selector: TrainParamSelector) -> dict[str, nn.Parameter]:
+    """Return trainable denoiser parameter mapping under canonical selector name."""
+    if selector == "xattn":
+        return dict(backbone.parameters("text_attn"))
+    if selector == "noxattn":
+        return {
+            k: p
+            for k, p in backbone.parameters("non_text").items()
+            if not k.startswith(NOXATTN_EXCLUDED_PREFIXES)
+        }
+    if selector == "non_text":
+        return dict(backbone.parameters("non_text"))
+    if selector == "notime":
+        return {
+            k: p
+            for k, p in backbone.parameters("all").items()
+            if not k.startswith(NOXATTN_EXCLUDED_PREFIXES)
+        }
+    if selector == "selfattn":
+        return {
+            k: p
+            for k, p in backbone.parameters("all").items()
+            if ".attn1." in k or k.startswith("unet.attn1.")
+        }
+    if selector == "trce_stage2":
+        return {
+            k: p
+            for k, p in backbone.parameters("all").items()
+            if ".attn1." in k or ".attn2.to_q." in k
+        }
+    if selector == "text_kv":
+        return dict(backbone.parameters("text_kv"))
+    if selector == "full":
+        return dict(backbone.parameters("all"))
+    raise ValueError(f"unknown train parameter selector: {selector!r}")
+
+
+def configure_trainable_params(
+    backbone: Any, selector: TrainParamSelector
+) -> tuple[list[str], list[nn.Parameter]]:
+    """Freeze text_encoder/vae and non-selected denoiser weights, enabling gradients on selector."""
+    for mod in backbone.text_encoders():
+        mod.eval()
+        mod.requires_grad_(False)
+    vae = getattr(backbone, "vae", None)
+    if vae is not None:
+        vae.eval()
+        vae.requires_grad_(False)
+
+    backbone.unet.requires_grad_(False)
+    selected = select_parameters(backbone, selector)
+    if not selected:
+        raise ValueError(f"selector {selector!r} matched 0 parameters")
+
+    for param in selected.values():
+        param.requires_grad_(True)
+    backbone.unet.train()
+    return list(selected.keys()), list(selected.values())
+
+
+def clone_frozen_unet(backbone: Any) -> nn.Module:
+    """Return an eval, gradient-disabled deep copy of backbone.unet."""
+    teacher = copy.deepcopy(backbone.unet)
+    teacher.eval()
+    teacher.requires_grad_(False)
+    return teacher
+
+
+def snapshot_parameters_cpu(
+    backbone: Any, keys: list[str] | None = None
+) -> dict[str, torch.Tensor]:
+    """Copy denoiser parameters to detached CPU tensors for post-training verification."""
+    all_params = backbone.parameters("all")
+    target_keys = list(all_params.keys()) if keys is None else list(keys)
+    return {k: all_params[k].detach().cpu().clone() for k in target_keys}
+
+
+def summarize_parameter_edits(
+    before_cpu: dict[str, torch.Tensor], backbone: Any, selected_keys: list[str]
+) -> dict[str, Any]:
+    """Verify finiteness and frozen invariance across all UNet parameters and compute edit norms."""
+    all_params = backbone.parameters("all")
+    selected_set = set(selected_keys)
+
+    max_frozen_abs = 0.0
+    rel_norms: list[float] = []
+    n_changed = 0
+
+    with torch.no_grad():
+        for name, param in all_params.items():
+            cur = param.detach().cpu()
+            if not torch.isfinite(cur).all():
+                raise RuntimeError(f"non-finite parameter detected after training: {name}")
+            if name not in before_cpu:
+                continue
+            prev = before_cpu[name]
+            diff = cur.to(torch.float64) - prev.to(torch.float64)
+            abs_diff = float(diff.abs().max().item()) if diff.numel() > 0 else 0.0
+            if name in selected_set:
+                if abs_diff > 0.0:
+                    n_changed += 1
+                base_norm = max(float(prev.to(torch.float64).norm().item()), 1e-12)
+                rel_norms.append(float(diff.norm().item()) / base_norm)
+            else:
+                if abs_diff > max_frozen_abs:
+                    max_frozen_abs = abs_diff
+
+    if max_frozen_abs > 0.0:
+        raise RuntimeError(f"frozen parameters modified during training: max_abs={max_frozen_abs:.3e}")
+
+    mean_rel = float(sum(rel_norms) / len(rel_norms)) if rel_norms else 0.0
+    max_rel = max(rel_norms) if rel_norms else 0.0
+    return {
+        "n_tensors": len(selected_keys),
+        "n_changed": n_changed,
+        "max_frozen_abs_diff": max_frozen_abs,
+        "edit_rel_norm_mean": round(mean_rel, 6),
+        "edit_rel_norm_max": round(max_rel, 6),
+    }
