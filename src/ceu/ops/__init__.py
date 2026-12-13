@@ -11,6 +11,11 @@ from ceu.ops.params import (
     snapshot_parameters_cpu,
     summarize_parameter_edits,
 )
+from ceu.ops.saliency import (
+    apply_gradient_mask,
+    compute_unet_saliency_mask,
+    threshold_saliency_gradients,
+)
 from ceu.ops.targets import (
     cfg_combine,
     make_esd_ddim_scheduler,
@@ -22,8 +27,10 @@ from ceu.ops.targets import (
 __all__ = [
     "NOXATTN_EXCLUDED_PREFIXES",
     "TrainParamSelector",
+    "apply_gradient_mask",
     "cfg_combine",
     "clone_frozen_unet",
+    "compute_unet_saliency_mask",
     "configure_trainable_params",
     "make_esd_ddim_scheduler",
     "negative_guidance_target",
@@ -32,4 +39,5 @@ __all__ = [
     "select_parameters",
     "snapshot_parameters_cpu",
     "summarize_parameter_edits",
+    "threshold_saliency_gradients",
 ]
