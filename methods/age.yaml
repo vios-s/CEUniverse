@@ -1,0 +1,56 @@
+id: age
+name: "AGE (Adaptive Guided Erasure)"
+paper:
+  arxiv: "2401.10300"
+  venue: "ICML 2024"
+  tables_used: ["Table 1", "Table 2"]
+family: finetune
+mechanism: Adaptive bilevel UNet x0-space erasure with top-k sparse Gumbel-Softmax surrogate concept anchoring
+backbones:
+  sd14: primary
+  flux1_dev: planned
+accepts:
+  multi_erase: true
+  preserve: true
+  anchor: false
+output_kind: delta
+hparam_defaults:
+  selector: xattn
+  iterations: 1000
+  pgd_num_steps: 2
+  lr: 1.0e-5
+  gumbel_lr: 1.0e-3
+  gumbel_temp: 2.0
+  gumbel_hard: 0
+  gumbel_topk: 5
+  gumbel_k_closest: 1000
+  gumbel_num_centers: 100
+  sim_metric: l2
+  ignore_special_tokens: true
+  max_vocab_scan: 5000
+  ddim_steps: 50
+  start_guidance: 3.0
+  rollout_cfg: false
+  negative_guidance: 1.0
+  age_lambda: 1.0
+  resolution: null
+  alpha_bar_source: ddpm
+presets:
+  nudity_sd14:
+    selector: xattn
+    iterations: 1000
+    pgd_num_steps: 2
+    lr: 1.0e-5
+    gumbel_topk: 5
+    age_lambda: 1.0
+    resolution: 512
+original:
+  code_url: "https://github.com/tuananhbui89/Adaptive-Guided-Erasure"
+  commit: null
+  licence: "MIT"
+  checkpoints: []
+ported_from:
+  - "third_party/erase-eval/train_methods/train_age.py (No LICENSE file)"
+cost_card:
+  reported_iterations: 1000
+status: selftest-pass

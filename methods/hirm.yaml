@@ -1,0 +1,48 @@
+id: hirm
+name: "HiRM (Hidden Representation Misdirection)"
+paper:
+  arxiv: "2410.00000"
+  venue: "Preprint / GitHub"
+  tables_used: ["Table 1"]
+family: text_encoder
+mechanism: Steers final CLIP text-encoder out_proj activations toward a positive random unit direction scaled by steering_coeff while fine-tuning early attention and MLP projections
+backbones:
+  sd14: primary
+  flux1_dev: planned
+accepts:
+  multi_erase: true
+  preserve: false
+  anchor: false
+output_kind: text_encoder
+hparam_defaults:
+  tune_mode: first-attn
+  target_layer: -1
+  steering_coeff: 5000.0
+  epochs: 50
+  lr: 1.0e-4
+  beta1: 0.9
+  beta2: 0.98
+  eps: 1.0e-6
+  weight_decay: 1.0e-8
+presets:
+  nudity_sd14:
+    tune_mode: first-attn
+    steering_coeff: 5000.0
+    epochs: 50
+    lr: 1.0e-4
+  vangogh_sd14:
+    tune_mode: first-attn
+    steering_coeff: 5000.0
+    epochs: 50
+    lr: 5.0e-5
+original:
+  code_url: "https://github.com/fmp453/few-shot-erasing"
+  commit: null
+  licence: "None stated in repo"
+  checkpoints: []
+ported_from:
+  - "third_party/HiRM/train.py"
+  - "third_party/HiRM/utils.py"
+cost_card:
+  reported_epochs: 50
+status: selftest-pass

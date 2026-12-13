@@ -1,0 +1,51 @@
+id: ant
+name: "ANT (Auto-Steering Denoising Trajectories)"
+paper:
+  arxiv: "2503.00000"
+  venue: "ACM MM 2025"
+  tables_used: ["Table 1", "Table 2"]
+family: finetune
+mechanism: Trajectory-split unlearning aligning early steps toward positive reverse guidance and late steps toward negative guidance with unconditional consistency regularization
+backbones:
+  sd14: primary
+  flux1_dev: planned
+accepts:
+  multi_erase: true
+  preserve: false
+  anchor: true
+output_kind: delta
+hparam_defaults:
+  selector: full
+  iterations: 250
+  lr: 5.0e-4
+  ddim_steps: 50
+  before_step: 7
+  alpha_1: 1.0
+  alpha_2: 0.5
+  start_guidance: 3.0
+  negative_guidance: 1.0
+  rollout_cfg: false
+  detach_uncond_reg: false
+  mask_top_ratio: null
+  mask_warmup_steps: 4
+  resolution: null
+presets:
+  nudity_sd14:
+    selector: full
+    iterations: 250
+    lr: 5.0e-4
+    ddim_steps: 50
+    before_step: 7
+    alpha_1: 1.0
+    alpha_2: 0.5
+    resolution: 512
+original:
+  code_url: "https://github.com/lileyang1210/ANT"
+  commit: null
+  licence: "NTU Non-Commercial"
+  checkpoints: []
+ported_from:
+  - "third_party/erase-eval/train_methods/train_ant.py (No LICENSE file; isolated under methods_nc/)"
+cost_card:
+  reported_iterations: 250
+status: selftest-pass

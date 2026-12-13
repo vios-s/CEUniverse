@@ -16,7 +16,7 @@ from ceu.spec import BackboneRef
 
 
 def _build_offline_clip_tokenizer() -> CLIPTokenizer:
-    chars = list(ByteLevel.alphabet())
+    chars = sorted(ByteLevel.alphabet())
     vocab: dict[str, int] = {"<|startoftext|>": 0, "<|endoftext|>": 1}
     for ch in chars:
         vocab[ch] = len(vocab)

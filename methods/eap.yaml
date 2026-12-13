@@ -1,0 +1,57 @@
+id: eap
+name: "EAP (Adversarial Preservation)"
+paper:
+  arxiv: "2407.17782"
+  venue: "ECCV 2024"
+  tables_used: ["Table 1", "Table 2"]
+family: finetune
+mechanism: Alternating UNet x0-space erasure + Gumbel-Softmax adversarial preserve concept optimization over clustered retain embeddings
+backbones:
+  sd14: primary
+  flux1_dev: planned
+accepts:
+  multi_erase: true
+  preserve: true
+  anchor: false
+output_kind: delta
+hparam_defaults:
+  selector: xattn
+  iterations: 1000
+  pgd_num_steps: 2
+  lr: 1.0e-5
+  gumbel_lr: 1.0e-3
+  gumbel_temp: 2.0
+  gumbel_hard: 0
+  gumbel_k_closest: 1000
+  gumbel_num_centers: 100
+  sim_metric: l2
+  ignore_special_tokens: true
+  max_vocab_scan: 5000
+  ddim_steps: 50
+  start_guidance: 3.0
+  negative_guidance: 1.0
+  preserve_weight: 1.0
+  resolution: null
+  alpha_bar_source: ddpm
+presets:
+  nudity_sd14:
+    selector: xattn
+    iterations: 1000
+    pgd_num_steps: 2
+    lr: 1.0e-5
+    gumbel_lr: 1.0e-3
+    gumbel_num_centers: 100
+    resolution: 512
+original:
+  code_url: "https://github.com/tuananhbui89/Erasing-Concepts-with-Adversarial-Preservation"
+  commit: null
+  licence: "None stated in repo"
+  checkpoints:
+    - "/path/to/reference/outputs/checkpoints/erase_eval/sd14/nudity/eap/diffusion_pytorch_model.safetensors"
+    - "/path/to/reference/outputs/checkpoints/erase_eval/sd14/church/eap/diffusion_pytorch_model.safetensors"
+    - "/path/to/reference/outputs/checkpoints/erase_eval/sd14/Van-Gogh/eap/diffusion_pytorch_model.safetensors"
+ported_from:
+  - "third_party/erase-eval/train_methods/train_eap.py (No LICENSE file)"
+cost_card:
+  reported_iterations: 1000
+status: equivalence-pass

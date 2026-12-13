@@ -1,0 +1,48 @@
+id: fmn
+name: "FMN (Forget-Me-Not)"
+paper:
+  arxiv: "2305.08391"
+  venue: "CVPRW 2024"
+  tables_used: ["Table 1"]
+family: finetune
+mechanism: Cross-attention resteering minimizing L2 Frobenius norm of attention probabilities over erased concept tokens
+backbones:
+  sd14: primary
+  flux1_dev: planned
+accepts:
+  multi_erase: true
+  preserve: false
+  anchor: false
+output_kind: delta
+hparam_defaults:
+  only_optimize_ca: true
+  selector: xattn
+  lr: 2.0e-6
+  weight_decay: 0.0
+  attn_steps: 35
+  max_grad_norm: 1.0
+  use_ti: false
+  ti_steps: 20
+  ti_lr: 1.0e-3
+  ti_weight_decay: 0.1
+  n_ti_tokens: 4
+  exemplar_ddim_steps: 8
+  exemplar_guidance_scale: 5.0
+  resolution: null
+presets:
+  nudity_sd14:
+    only_optimize_ca: true
+    lr: 2.0e-6
+    attn_steps: 35
+    resolution: 512
+original:
+  code_url: "https://github.com/SHI-Labs/Forget-Me-Not"
+  commit: null
+  licence: "MIT"
+  checkpoints: []
+ported_from:
+  - "third_party/erase-eval/train_methods/train_fmn.py (No LICENSE file)"
+  - "third_party/erase-eval/train_methods/utils_fmn.py (No LICENSE file)"
+cost_card:
+  reported_steps: 35
+status: selftest-pass

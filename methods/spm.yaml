@@ -1,0 +1,60 @@
+id: spm
+name: "SPM (Semi-Permeable Membrane)"
+paper:
+  arxiv: "2312.02051"
+  venue: "CVPR 2024"
+  tables_used: ["Table 1", "Table 2"]
+family: gated_adapter
+mechanism: Rank-1 1D LoRA adapter across Transformer2DModel layers with Facilitated Transport (Latent Anchoring) regularizing random non-concept embeddings
+backbones:
+  sd14: primary
+  flux1_dev: planned
+accepts:
+  multi_erase: true
+  preserve: false
+  anchor: true
+output_kind: lora
+hparam_defaults:
+  rank: 1
+  alpha: 1.0
+  action: erase_with_la
+  lr: 1.0e-4
+  weight_decay: 0.0
+  iterations: 3000
+  lr_warmup_steps: 500
+  lr_scheduler_num_cycles: 3
+  max_grad_norm: 0.0
+  max_denoising_steps: 30
+  resolution: null
+  batch_size: 1
+  rollout_guidance_scale: 3.0
+  train_guidance_scale: 1.0
+  negative_guidance: 1.0
+  la_strength: 1000.0
+  sampling_batch_size: 4
+  max_rejection_tries: 256
+  scheduler_kind: pndm
+  init_lora_weights: true
+presets:
+  nudity_sd14:
+    rank: 1
+    alpha: 1.0
+    action: erase_with_la
+    lr: 1.0e-4
+    iterations: 3000
+    lr_warmup_steps: 500
+    la_strength: 1000.0
+    sampling_batch_size: 4
+    resolution: 512
+original:
+  code_url: "https://github.com/Con6924/SPM"
+  commit: null
+  licence: "Apache-2.0"
+  checkpoints:
+    - "/path/to/reference/outputs/checkpoints/erase_eval/sd14/nudity/spm/nudity/nudity_last.safetensors"
+ported_from:
+  - "third_party/erase-eval/train_methods/train_spm.py (No LICENSE file)"
+  - "third_party/erase-eval/train_methods/utils_spm.py (No LICENSE file)"
+cost_card:
+  reported_iterations: 3000
+status: equivalence-pass
