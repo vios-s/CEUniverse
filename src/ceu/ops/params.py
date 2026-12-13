@@ -19,12 +19,24 @@ TrainParamSelector = Literal[
     "full",
 ]
 
-# Matches rohitgandikota/erasing (ESD-u noxattn) and reference/scripts/esd_train.py exclusions.
+# Matches rohitgandikota/erasing (ESD-u noxattn), reference, and FLUX MMDiT non-text exclusions.
 NOXATTN_EXCLUDED_PREFIXES: tuple[str, ...] = (
     "unet.time_embedding.",
     "unet.conv_norm_out.",
     "unet.conv_out.",
+    "transformer.time_text_embed.",
+    "transformer.norm_out.",
+    "transformer.proj_out.",
 )
+
+
+def get_denoiser(backbone: Any) -> tuple[nn.Module, str]:
+    """Return ``(denoiser_module, param_prefix)`` for SD UNet or FLUX Transformer."""
+    if getattr(backbone, "unet", None) is not None:
+        return backbone.unet, "unet."
+    if getattr(backbone, "transformer", None) is not None:
+        return backbone.transformer, "transformer."
+    raise AttributeError(f"Backbone {type(backbone).__name__} has neither .unet nor .transformer")
 
 
 def select_parameters(backbone: Any, selector: TrainParamSelector) -> dict[str, nn.Parameter]:
@@ -76,23 +88,28 @@ def configure_trainable_params(
         vae.eval()
         vae.requires_grad_(False)
 
-    backbone.unet.requires_grad_(False)
+    denoiser, _prefix = get_denoiser(backbone)
+    denoiser.requires_grad_(False)
     selected = select_parameters(backbone, selector)
     if not selected:
         raise ValueError(f"selector {selector!r} matched 0 parameters")
 
     for param in selected.values():
         param.requires_grad_(True)
-    backbone.unet.train()
+    denoiser.train()
     return list(selected.keys()), list(selected.values())
 
 
 def clone_frozen_unet(backbone: Any) -> nn.Module:
-    """Return an eval, gradient-disabled deep copy of backbone.unet."""
-    teacher = copy.deepcopy(backbone.unet)
+    """Return an eval, gradient-disabled deep copy of the backbone denoiser (UNet or Transformer)."""
+    denoiser, _prefix = get_denoiser(backbone)
+    teacher = copy.deepcopy(denoiser)
     teacher.eval()
     teacher.requires_grad_(False)
     return teacher
+
+
+clone_frozen_denoiser = clone_frozen_unet
 
 
 def snapshot_parameters_cpu(

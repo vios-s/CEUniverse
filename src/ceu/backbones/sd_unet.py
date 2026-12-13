@@ -101,6 +101,11 @@ class SDUNetBackbone:
 
     family: BackboneFamily = "sd_unet"
     target_space: TargetSpace
+    denoiser_prefix: str = "unet."
+
+    @property
+    def denoiser(self) -> UNet2DConditionModel:
+        return self.unet
 
     def __init__(self) -> None:
         self.source: Path | None = None

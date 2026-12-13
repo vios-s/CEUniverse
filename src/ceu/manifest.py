@@ -127,7 +127,10 @@ def peak_vram_gb() -> float:
     return round(float(torch.cuda.max_memory_allocated()) / (1024**3), 4)
 
 
-def component_hashes(path: str | Path, components: tuple[str, ...] = ("unet", "text_encoder")) -> dict[str, str]:
+def component_hashes(
+    path: str | Path,
+    components: tuple[str, ...] = ("unet", "transformer", "text_encoder", "text_encoder_2"),
+) -> dict[str, str]:
     """Hash *.safetensors files under each component subfolder of a model directory."""
     root = Path(path)
     out: dict[str, str] = {}

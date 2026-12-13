@@ -8,7 +8,7 @@ family: closed_form
 mechanism: Closed-form cross-attention K/V projection editing via float64 normal equations
 backbones:
   sd14: primary
-  flux1_dev: planned
+  flux1_dev: supported
 accepts:
   multi_erase: true
   preserve: true

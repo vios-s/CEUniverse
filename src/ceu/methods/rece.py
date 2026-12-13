@@ -81,12 +81,18 @@ def _run_rece_epochs(
     if hparams.epochs < 0:
         raise ValueError(f"RECE epochs must be >= 0, got {hparams.epochs}")
 
-    ca_layers = backbone.cross_attn_layers()
-    mats = [layer.to_v for layer in ca_layers] + (
-        [layer.to_k for layer in ca_layers] if hparams.with_to_k else []
-    )
-    id_to_name = {id(mod): name for name, mod in backbone.unet.named_modules()}
-    keys = [f"unet.{id_to_name[id(proj)]}.weight" for proj in mats]
+    is_flux = getattr(backbone, "family", "sd_unet") == "flux_mmdit"
+    if is_flux:
+        mats = [backbone.transformer.context_embedder]
+        keys = ["transformer.context_embedder.weight"]
+        id_to_name = {id(backbone.transformer.context_embedder): "context_embedder"}
+    else:
+        ca_layers = backbone.cross_attn_layers()
+        mats = [layer.to_v for layer in ca_layers] + (
+            [layer.to_k for layer in ca_layers] if hparams.with_to_k else []
+        )
+        id_to_name = {id(mod): name for name, mod in backbone.unet.named_modules()}
+        keys = [f"unet.{id_to_name[id(proj)]}.weight" for proj in mats]
 
     # Snapshot original unedited base weights W0 before applying UCE initialisation.
     w0_list = [proj.weight.detach().to(torch.float64).clone() for proj in mats]
@@ -128,7 +134,7 @@ def _run_rece_epochs(
         epoch_rels: list[float] = []
         next_weights: list[torch.Tensor] = []
         for proj, W_cur in zip(mats, w_cur_list):
-            if proj.bias is not None:
+            if not is_flux and proj.bias is not None:
                 raise ValueError(
                     f"expected bias-free cross-attn linear, got bias on {id_to_name.get(id(proj))}"
                 )
@@ -160,8 +166,10 @@ def _run_rece_epochs(
         )
 
     final_map = {k: w for k, w in zip(keys, w_cur_list)}
+    uce_edited = uce_res.get("edited", []) if isinstance(uce_res, dict) else []
+    all_edited = list(dict.fromkeys([*uce_edited, *keys])) if is_flux else keys
     summary = {
-        "edited": keys,
+        "edited": all_edited,
         "metrics": {
             "n_epochs": hparams.epochs,
             "n_erase_pairs": len(erase_texts),

@@ -54,8 +54,8 @@ def _prepare_contexts(
         io, inew = idx_map[old_t], idx_map[new_t]
         emb_old = cond.tokens[io]
         emb_new = cond.tokens[inew]
-        i_old = int(cond.mask[io].sum().item()) - 2
-        i_new = int(cond.mask[inew].sum().item()) - 2
+        i_old = max(0, int(cond.mask[io].sum().item()) - 2)
+        i_new = max(0, int(cond.mask[inew].sum().item()) - 2)
         far = max(i_old, i_new)
         n = len(emb_old)
         old_slice = emb_old[i_old : n - max(0, far - i_old)].to(torch.float64)
@@ -67,7 +67,93 @@ def _prepare_contexts(
 
 
 @torch.no_grad()
+def _run_uce_flux(backbone: Any, spec: RunSpec, hparams: HParams, log: logging.Logger) -> dict[str, Any]:
+    """F2 MMDiT closed-form solve on context_embedder (T5) and text_embedder.linear_1 (CLIP pooled)."""
+    old_texts = list(spec.erase)
+    new_texts = _resolve_anchors(spec)
+    preserve_texts = (
+        [""] if (not spec.preserve and hparams.empty_preserve_fallback) else list(spec.preserve)
+    )
+
+    unique_texts = list(dict.fromkeys(old_texts + new_texts + preserve_texts))
+    cond = backbone.encode(unique_texts, grad=False)
+    idx_map = {t: i for i, t in enumerate(unique_texts)}
+
+    erase_pairs: list[tuple[torch.Tensor, torch.Tensor]] = []
+    for old_t, new_t in zip(old_texts, new_texts):
+        io, inew = idx_map[old_t], idx_map[new_t]
+        emb_old, emb_new = cond.tokens[io], cond.tokens[inew]
+        i_old = max(0, int(cond.mask[io].sum().item()) - 2)
+        i_new = max(0, int(cond.mask[inew].sum().item()) - 2)
+        far = max(i_old, i_new)
+        n = len(emb_old)
+        erase_pairs.append(
+            (
+                emb_old[i_old : n - max(0, far - i_old)].to(torch.float64),
+                emb_new[i_new : n - max(0, far - i_new)].to(torch.float64),
+            )
+        )
+    preserve_ctxs = [cond.tokens[idx_map[t]].to(torch.float64) for t in preserve_texts]
+
+    target_specs: list[tuple[str, torch.nn.Linear, list[tuple[torch.Tensor, torch.Tensor]], list[torch.Tensor]]] = [
+        ("transformer.context_embedder.weight", backbone.transformer.context_embedder, erase_pairs, preserve_ctxs)
+    ]
+    if cond.pooled is not None and hasattr(backbone.transformer, "time_text_embed"):
+        lin1 = backbone.transformer.time_text_embed.text_embedder.linear_1
+        p_erase = [
+            (
+                cond.pooled[idx_map[o]].unsqueeze(0).to(torch.float64),
+                cond.pooled[idx_map[a]].unsqueeze(0).to(torch.float64),
+            )
+            for o, a in zip(old_texts, new_texts)
+        ]
+        p_preserve = [cond.pooled[idx_map[t]].unsqueeze(0).to(torch.float64) for t in preserve_texts]
+        target_specs.append(
+            ("transformer.time_text_embed.text_embedder.linear_1.weight", lin1, p_erase, p_preserve)
+        )
+
+    edited: list[str] = []
+    rel_norms: list[float] = []
+    for full_key, proj, e_pairs, p_ctxs in target_specs:
+        dtype = proj.weight.dtype
+        W = proj.weight.detach().to(torch.float64)
+        neq = NormalEquations(d_out=W.shape[0], d_in=W.shape[1], device=W.device)
+        for ctx, new_emb in e_pairs:
+            if hparams.technique == "tensor":
+                u = ctx @ W.T
+                u = u / u.norm().clamp_min(1e-12)
+                v_new = new_emb @ W.T
+                val = v_new - (u * v_new).sum() * u
+            else:
+                val = new_emb @ W.T
+            neq.add_erase(ctx, val, scale=hparams.erase_scale)
+        for ctx in p_ctxs:
+            neq.add_preserve(ctx, W, scale=hparams.preserve_scale)
+        W_new = neq.solve(W, lamb=hparams.lamb)
+        rel = float((W_new - W).norm().item() / max(W.norm().item(), 1e-12))
+        rel_norms.append(rel)
+        proj.weight.data.copy_(W_new.to(dtype))
+        edited.append(full_key)
+
+    mean_rel = float(sum(rel_norms) / len(rel_norms)) if rel_norms else 0.0
+    max_rel = max(rel_norms) if rel_norms else 0.0
+    log.info("UCE (flux_mmdit) edited %d tensors; mean_rel=%.6f max_rel=%.6f", len(edited), mean_rel, max_rel)
+    return {
+        "edited": edited,
+        "metrics": {
+            "n_erase_pairs": len(erase_pairs),
+            "n_preserve": len(preserve_ctxs),
+            "n_tensors": len(edited),
+            "edit_rel_norm_mean": round(mean_rel, 6),
+            "edit_rel_norm_max": round(max_rel, 6),
+        },
+    }
+
+
+@torch.no_grad()
 def run(backbone: Any, spec: RunSpec, hparams: HParams, log: logging.Logger) -> dict[str, Any]:
+    if getattr(backbone, "family", "sd_unet") == "flux_mmdit":
+        return _run_uce_flux(backbone, spec, hparams, log)
     old_texts = list(spec.erase)
     new_texts = _resolve_anchors(spec)
     preserve_texts = (

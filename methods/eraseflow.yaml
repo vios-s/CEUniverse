@@ -8,7 +8,7 @@ family: finetune
 mechanism: GFlowNet trajectory-balance UNet LoRA fine-tuning matching stochastic DDIM forward/backward transition log-probabilities
 backbones:
   sd14: primary
-  flux1_dev: planned
+  flux1_dev: supported
 accepts:
   multi_erase: true
   preserve: false

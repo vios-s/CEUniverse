@@ -78,13 +78,16 @@ def _target_module_suffixes(params: Literal["V", "K", "KV"]) -> tuple[str, ...]:
     return ("attn2.to_k", "attn2.to_v")
 
 
-def _select_target_modules(unet: nn.Module, params: Literal["V", "K", "KV"]) -> list[tuple[str, nn.Linear]]:
+def _select_target_modules(backbone: Any, params: Literal["V", "K", "KV"]) -> tuple[str, list[tuple[str, nn.Linear]]]:
+    if getattr(backbone, "family", "sd_unet") == "flux_mmdit":
+        targets: list[tuple[str, nn.Linear]] = [("context_embedder", backbone.transformer.context_embedder)]
+        return "transformer.", targets
     suffixes = _target_module_suffixes(params)
     selected: list[tuple[str, nn.Linear]] = []
-    for name, mod in unet.named_modules():
+    for name, mod in backbone.unet.named_modules():
         if isinstance(mod, nn.Linear) and name.endswith(suffixes):
             selected.append((name, mod))
-    return selected
+    return "unet.", selected
 
 
 def _generate_perturbed_embs(
@@ -152,9 +155,10 @@ def _run_speed(
     if k2_override is not None:
         K2 = k2_override.to(device=dev, dtype=solve_dtype)
     else:
+        n_null_c = min(int(hparams.num_null_clusters), max(1, int(null_tokens[1:].shape[0])))
         centers = kmeans_euclidean(
             null_tokens[1:],
-            num_clusters=hparams.num_null_clusters,
+            num_clusters=n_null_c,
             seed=int(spec.seed),
         ).to(device=dev, dtype=solve_dtype)
         K2 = torch.cat([null_tokens[0:1], centers], dim=0).T
@@ -199,7 +203,8 @@ def _run_speed(
         perm = torch.randperm(ret_embs.size(0), generator=gen)
     ret_embs = ret_embs[perm.to(ret_embs.device)]
 
-    targets = _select_target_modules(backbone.unet, hparams.params)
+    is_flux = getattr(backbone, "family", "sd_unet") == "flux_mmdit"
+    prefix, targets = _select_target_modules(backbone, hparams.params)
     if not targets:
         raise RuntimeError(f"no target modules found for params={hparams.params!r}")
 
@@ -210,7 +215,7 @@ def _run_speed(
     out_weights: dict[str, torch.Tensor] = {}
 
     for mod_name, proj in targets:
-        if proj.bias is not None:
+        if not is_flux and proj.bias is not None:
             raise ValueError(f"expected bias-free cross-attn linear, got bias on {mod_name}")
         orig_dtype = proj.weight.dtype
         W = proj.weight.detach().to(device=dev, dtype=solve_dtype)
@@ -276,7 +281,7 @@ def _run_speed(
         rel = float((W_new - W).norm().item() / max(W.norm().item(), 1e-12))
         rel_norms.append(rel)
         null_dims.append(null_dim)
-        full_key = f"unet.{mod_name}.weight"
+        full_key = f"{prefix}{mod_name}.weight"
         edited.append(full_key)
         out_weights[full_key] = W_new if keep_float64 else W_new.to(orig_dtype)
         if not keep_float64:

@@ -6,11 +6,30 @@ import shutil
 from pathlib import Path
 
 import torch
-from diffusers import AutoencoderKL, PNDMScheduler, StableDiffusionPipeline, UNet2DConditionModel
+from diffusers import (
+    AutoencoderKL,
+    FlowMatchEulerDiscreteScheduler,
+    FluxPipeline,
+    FluxTransformer2DModel,
+    PNDMScheduler,
+    StableDiffusionPipeline,
+    UNet2DConditionModel,
+)
+from tokenizers import Tokenizer
+from tokenizers.models import BPE
 from tokenizers.pre_tokenizers import ByteLevel
-from transformers import CLIPTextConfig, CLIPTextModel, CLIPTokenizer
+from tokenizers.processors import TemplateProcessing
+from transformers import (
+    CLIPTextConfig,
+    CLIPTextModel,
+    CLIPTokenizer,
+    PreTrainedTokenizerFast,
+    T5Config,
+    T5EncoderModel,
+)
 
 from ceu.backbones.base import load_backbone
+from ceu.backbones.flux_mmdit import FluxBackbone
 from ceu.backbones.sd_unet import SDUNetBackbone
 from ceu.spec import BackboneRef
 
@@ -22,6 +41,23 @@ def _build_offline_clip_tokenizer() -> CLIPTokenizer:
         vocab[ch] = len(vocab)
         vocab[ch + "</w>"] = len(vocab)
     return CLIPTokenizer(vocab=vocab, merges=[], model_max_length=77)
+
+
+def _build_offline_t5_tokenizer(max_length: int = 32) -> PreTrainedTokenizerFast:
+    chars = sorted(ByteLevel.alphabet())
+    vocab: dict[str, int] = {"<pad>": 0, "</s>": 1, "<unk>": 2}
+    for ch in chars:
+        vocab[ch] = len(vocab)
+    tok = Tokenizer(BPE(vocab=vocab, merges=[], unk_token="<unk>"))
+    tok.pre_tokenizer = ByteLevel(add_prefix_space=False)
+    tok.post_processor = TemplateProcessing(single="$A </s>", special_tokens=[("</s>", 1)])
+    return PreTrainedTokenizerFast(
+        tokenizer_object=tok,
+        pad_token="<pad>",
+        eos_token="</s>",
+        unk_token="<unk>",
+        model_max_length=max_length,
+    )
 
 
 def save_tiny_sd(out_dir: str | Path, seed: int = 0) -> Path:
@@ -105,4 +141,93 @@ def make_tiny_sd(out_dir: str | Path, seed: int = 0) -> SDUNetBackbone:
     ref = BackboneRef(id="tiny-sd", path=saved, dtype="float32")
     bb = load_backbone(ref, device="cpu")
     assert isinstance(bb, SDUNetBackbone)
+    return bb
+
+
+def save_tiny_flux(out_dir: str | Path, seed: int = 0) -> Path:
+    """Create a complete, offline diffusers-layout tiny FLUX.1 MMDiT directory."""
+    dest = Path(out_dir)
+    if (dest / "model_index.json").is_file():
+        return dest
+
+    torch.manual_seed(seed)
+    tok1 = _build_offline_clip_tokenizer()
+    tok2 = _build_offline_t5_tokenizer(max_length=32)
+
+    te1 = CLIPTextModel(
+        CLIPTextConfig(
+            hidden_size=32,
+            intermediate_size=37,
+            num_attention_heads=4,
+            num_hidden_layers=2,
+            vocab_size=len(tok1),
+            max_position_embeddings=77,
+            bos_token_id=tok1.bos_token_id,
+            eos_token_id=tok1.eos_token_id,
+            pad_token_id=tok1.pad_token_id,
+        )
+    )
+    te2 = T5EncoderModel(
+        T5Config(
+            vocab_size=len(tok2),
+            d_model=32,
+            d_kv=8,
+            d_ff=64,
+            num_layers=2,
+            num_heads=4,
+            pad_token_id=0,
+            eos_token_id=1,
+        )
+    )
+    vae = AutoencoderKL(
+        in_channels=3,
+        out_channels=3,
+        latent_channels=4,
+        block_out_channels=(8, 16),
+        down_block_types=("DownEncoderBlock2D", "DownEncoderBlock2D"),
+        up_block_types=("UpDecoderBlock2D", "UpDecoderBlock2D"),
+        layers_per_block=1,
+        norm_num_groups=8,
+        sample_size=16,
+        scaling_factor=0.3611,
+        shift_factor=0.1159,
+    )
+    transformer = FluxTransformer2DModel(
+        patch_size=1,
+        in_channels=16,
+        out_channels=16,
+        num_layers=1,
+        num_single_layers=1,
+        attention_head_dim=8,
+        num_attention_heads=4,
+        joint_attention_dim=32,
+        pooled_projection_dim=32,
+        axes_dims_rope=(2, 2, 4),
+        guidance_embeds=True,
+    )
+    sched = FlowMatchEulerDiscreteScheduler(num_train_timesteps=1000, shift=1.0)
+    pipe = FluxPipeline(
+        scheduler=sched,
+        vae=vae,
+        text_encoder=te1,
+        tokenizer=tok1,
+        text_encoder_2=te2,
+        tokenizer_2=tok2,
+        transformer=transformer,
+    )
+
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_name(dest.name + ".partial")
+    shutil.rmtree(tmp, ignore_errors=True)
+    pipe.save_pretrained(tmp)
+    tmp.rename(dest)
+    return dest
+
+
+def make_tiny_flux(out_dir: str | Path, seed: int = 0) -> FluxBackbone:
+    """Create (if needed) and load a tiny FLUX.1 MMDiT backbone on CPU."""
+    saved = save_tiny_flux(out_dir, seed=seed)
+    ref = BackboneRef(id="tiny-flux", path=saved, dtype="float32")
+    bb = load_backbone(ref, device="cpu")
+    assert isinstance(bb, FluxBackbone)
     return bb

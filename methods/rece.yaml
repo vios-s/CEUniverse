@@ -9,7 +9,7 @@ family: closed_form
 mechanism: Iterative closed-form UCE alternating with analytic adversarial embedding recovery (reg-to-zero surrogate)
 backbones:
   sd14: primary
-  flux1_dev: planned
+  flux1_dev: supported
 accepts:
   multi_erase: true
   preserve: true

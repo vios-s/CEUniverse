@@ -8,7 +8,7 @@ family: finetune
 mechanism: Negative-guidance DDIM trajectory student-teacher UNet fine-tuning (ESD-x cross-attention / ESD-u non-cross-attention)
 backbones:
   sd14: primary
-  flux1_dev: planned
+  flux1_dev: supported
 accepts:
   multi_erase: true
   preserve: false

@@ -112,5 +112,9 @@ def load_backbone(ref: BackboneRef, device: str | torch.device = "cpu") -> Backb
         bb.load(model_dir, dtype=dtype, device=device)
         return bb
     if cls_name == "FluxPipeline":
-        raise NotImplementedError("FLUX backbone arrives in the FLUX wave")
+        from ceu.backbones.flux_mmdit import FluxBackbone
+
+        bb_flux = FluxBackbone()
+        bb_flux.load(model_dir, dtype=dtype, device=device)
+        return bb_flux
     raise ValueError(f"unsupported pipeline class in model_index.json: {cls_name!r}")

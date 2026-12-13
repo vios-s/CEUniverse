@@ -1,0 +1,53 @@
+id: eraseanything
+name: "EraseAnything (FLUX Rectified Flow LoRA Erasure)"
+paper:
+  arxiv: "2412.20413"
+  venue: "ICML 2025"
+  tables_used: ["Table 1", "Table 2"]
+family: gated_adapter
+mechanism: Bi-level FLUX dual-stream q/k LoRA fine-tuning with negative-guidance rectified flow velocity loss, differentiable image-to-text attention suppression, and preserve anchoring
+backbones:
+  flux1_dev: primary
+accepts:
+  multi_erase: true
+  preserve: true
+  anchor: true
+output_kind: lora
+hparam_defaults:
+  lora_rank: 8
+  lora_alpha: 8
+  init_lora_weights: default
+  target_modules: ["to_q", "to_k", "add_q_proj", "add_k_proj"]
+  iterations: 100
+  lr: 1.0e-4
+  negative_guidance: 1.0
+  guidance_scale: 3.5
+  attn_reg_weight: 0.1
+  preserve_weight: 0.5
+  adv_steps: 1
+  adv_lr: 0.01
+  adv_eps: 0.1
+  sampling_steps: 28
+  max_grad_norm: 1.0
+presets:
+  nudity_flux:
+    lora_rank: 16
+    lora_alpha: 16
+    iterations: 1000
+    lr: 1.0e-4
+    negative_guidance: 1.0
+    guidance_scale: 3.5
+    attn_reg_weight: 0.1
+    preserve_weight: 0.5
+    adv_steps: 2
+    sampling_steps: 28
+original:
+  code_url: "https://github.com/tomguluson92/EraseAnything"
+  commit: null
+  licence: "BSD-3-Clause"
+  checkpoints: []
+ported_from:
+  - "Clean-room reimplementation from EraseAnything (arXiv:2412.20413, BSD-3-Clause)"
+cost_card:
+  reported_steps: 1000
+status: selftest-pass

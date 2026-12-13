@@ -8,7 +8,7 @@ family: closed_form
 mechanism: Cross-attention K/V closed-form update constrained to filtered/augmented retain null-space with KMeans null-text in-prior preservation
 backbones:
   sd14: primary
-  flux1_dev: planned
+  flux1_dev: supported
 accepts:
   multi_erase: true
   preserve: true

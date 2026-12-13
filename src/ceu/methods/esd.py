@@ -11,8 +11,10 @@ from typing import Any, Literal
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from diffusers import DDIMScheduler
+from diffusers import DDIMScheduler, FlowMatchEulerDiscreteScheduler
 from pydantic import BaseModel, ConfigDict, Field
+
+from ceu.backbones.base import TextCond
 
 from ceu.ops.params import (
     TrainParamSelector,
@@ -115,6 +117,160 @@ def esd_train_step(
     return loss, int(timestep.item())
 
 
+def _run_esd_flux(
+    backbone: Any,
+    spec: RunSpec,
+    hparams: HParams,
+    log: logging.Logger,
+    *,
+    step_schedule: list[tuple[int, torch.Tensor, int]] | None = None,
+) -> dict[str, Any]:
+    """Fine-tune FLUX transformer parameters with rectified-flow ESD negative guidance."""
+    erase_prompts = list(spec.erase)
+    anchor_prompts = _resolve_anchors(spec)
+    selector: TrainParamSelector = "xattn" if hparams.variant == "esd-x" else "noxattn"
+
+    orig_dtype = backbone.transformer.dtype
+    if orig_dtype != torch.float32:
+        backbone.transformer.to(dtype=torch.float32)
+
+    teacher = clone_frozen_unet(backbone)
+    selected_keys, params = configure_trainable_params(backbone, selector)
+    before_cpu = snapshot_parameters_cpu(backbone)
+    student = backbone.transformer
+    if hparams.gradient_checkpointing and hasattr(student, "enable_gradient_checkpointing"):
+        student.enable_gradient_checkpointing()
+
+    unique_prompts = list(dict.fromkeys([""] + erase_prompts + anchor_prompts))
+    cond_all = backbone.encode(unique_prompts, grad=False)
+    cond_map: dict[str, TextCond] = {}
+    txt_ids = cond_all.extras.get("txt_ids")
+    shape, img_ids = backbone.default_packed_latent_shape(1)
+    for idx, txt in enumerate(unique_prompts):
+        cond_map[txt] = TextCond(
+            tokens=cond_all.tokens[idx : idx + 1].detach().to(device=backbone.device, dtype=torch.float32),
+            pooled=(
+                cond_all.pooled[idx : idx + 1].detach().to(device=backbone.device, dtype=torch.float32)
+                if cond_all.pooled is not None
+                else None
+            ),
+            mask=cond_all.mask[idx : idx + 1].detach(),
+            eot_index=cond_all.eot_index[idx : idx + 1].detach(),
+            extras={
+                "txt_ids": txt_ids.to(device=backbone.device, dtype=torch.float32) if txt_ids is not None else None,
+                "img_ids": img_ids.to(device=backbone.device, dtype=torch.float32),
+            },
+        )
+    uncond_cond = cond_map[""]
+
+    scheduler = FlowMatchEulerDiscreteScheduler.from_config(backbone.scheduler.config)
+    scheduler.set_timesteps(hparams.sampling_steps, device=backbone.device)
+    num_train = float(getattr(scheduler.config, "num_train_timesteps", 1000))
+    use_guid = bool(getattr(student.config, "guidance_embeds", False))
+
+    def _predict_tr(model: nn.Module, x_in: torch.Tensor, t_val: torch.Tensor, c: TextCond, g_scale: float | None) -> torch.Tensor:
+        t_norm = t_val.to(device=x_in.device, dtype=torch.float32).reshape(-1).expand(x_in.shape[0]) / num_train
+        g_arg = (
+            torch.full((x_in.shape[0],), float(g_scale if g_scale is not None else 3.5), device=x_in.device, dtype=torch.float32)
+            if use_guid
+            else None
+        )
+        return model(
+            hidden_states=x_in,
+            timestep=t_norm,
+            guidance=g_arg,
+            pooled_projections=c.pooled,
+            encoder_hidden_states=c.tokens,
+            txt_ids=c.extras["txt_ids"],
+            img_ids=c.extras["img_ids"],
+            return_dict=False,
+        )[0]
+
+    optimizer = torch.optim.Adam(
+        params, lr=hparams.lr, betas=(0.9, 0.999), eps=1e-8, foreach=hparams.foreach
+    )
+    rng = random.Random(spec.seed)
+    lat_gen = torch.Generator("cpu").manual_seed(spec.seed)
+    losses: list[float] = []
+    grad_norms: list[float] = []
+    n_steps = len(step_schedule) if step_schedule is not None else int(hparams.iterations)
+
+    try:
+        for step_idx in range(n_steps):
+            scheduler.set_timesteps(hparams.sampling_steps, device=backbone.device)
+            if step_schedule is not None:
+                stop_idx, z_T_raw, c_idx = step_schedule[step_idx]
+                z_T = z_T_raw.to(device=backbone.device, dtype=torch.float32)
+            else:
+                c_idx = 0 if len(erase_prompts) == 1 else rng.randrange(len(erase_prompts))
+                stop_idx = rng.randrange(len(scheduler.timesteps))
+                z_T = torch.randn(shape, generator=lat_gen, dtype=torch.float32).to(backbone.device)
+
+            erase_c = cond_map[erase_prompts[c_idx]]
+            anchor_c = cond_map[anchor_prompts[c_idx]]
+            timestep = scheduler.timesteps[stop_idx].to(device=backbone.device, dtype=torch.float32)
+
+            with torch.no_grad():
+                latents = z_T
+                was_tr = student.training
+                student.eval()
+                try:
+                    for i in range(stop_idx):
+                        ts = scheduler.timesteps[i]
+                        if use_guid:
+                            v_p = _predict_tr(student, latents, ts, erase_c, hparams.start_guidance)
+                        else:
+                            vu = _predict_tr(student, latents, ts, uncond_cond, None)
+                            vc = _predict_tr(student, latents, ts, erase_c, None)
+                            v_p = vu + float(hparams.start_guidance) * (vc - vu)
+                        sig_cur = scheduler.sigmas[i].to(device=latents.device, dtype=torch.float32)
+                        sig_next = scheduler.sigmas[i + 1].to(device=latents.device, dtype=torch.float32)
+                        latents = latents + (sig_next - sig_cur) * v_p
+                finally:
+                    student.train(was_tr)
+
+                v_anchor = _predict_tr(teacher, latents, timestep, anchor_c, hparams.start_guidance)
+                v_erase = _predict_tr(teacher, latents, timestep, erase_c, hparams.start_guidance)
+                target = negative_guidance_target(v_anchor, v_erase, eta=hparams.negative_guidance)
+
+            optimizer.zero_grad(set_to_none=True)
+            v_student = _predict_tr(student, latents, timestep, erase_c, hparams.start_guidance)
+            loss = F.mse_loss(v_student.float(), target.float())
+            if not torch.isfinite(loss):
+                raise RuntimeError(f"non-finite ESD FLUX loss at step {step_idx + 1}: {loss.item()}")
+            loss.backward()
+            clip_max = float(hparams.max_grad_norm) if hparams.max_grad_norm is not None else float("inf")
+            grad_norm = torch.nn.utils.clip_grad_norm_(params, clip_max, error_if_nonfinite=True)
+            optimizer.step()
+            losses.append(float(loss.detach().item()))
+            grad_norms.append(float(grad_norm.item()))
+    finally:
+        if hparams.gradient_checkpointing and hasattr(student, "disable_gradient_checkpointing"):
+            student.disable_gradient_checkpointing()
+        student.eval()
+        student.requires_grad_(False)
+        del teacher
+
+    edit_summary = summarize_parameter_edits(before_cpu, backbone, selected_keys)
+    if orig_dtype != torch.float32:
+        student.to(dtype=orig_dtype)
+
+    return {
+        "edited": selected_keys,
+        "metrics": {
+            "variant": hparams.variant,
+            "selector": selector,
+            "n_steps": n_steps,
+            "n_trainable_params": sum(p.numel() for p in params),
+            "loss_first": round(losses[0], 8) if losses else 0.0,
+            "loss_last": round(losses[-1], 8) if losses else 0.0,
+            "loss_mean": round(sum(losses) / len(losses), 8) if losses else 0.0,
+            "grad_norm_last": round(grad_norms[-1], 6) if grad_norms else 0.0,
+            **edit_summary,
+        },
+    }
+
+
 def run(
     backbone: Any,
     spec: RunSpec,
@@ -123,7 +279,9 @@ def run(
     *,
     step_schedule: list[tuple[int, torch.Tensor, int]] | None = None,
 ) -> dict[str, Any]:
-    """Fine-tune UNet parameters with ESD-x or ESD-u objective."""
+    """Fine-tune UNet or FLUX MMDiT parameters with ESD-x or ESD-u objective."""
+    if getattr(backbone, "family", "sd_unet") == "flux_mmdit":
+        return _run_esd_flux(backbone, spec, hparams, log, step_schedule=step_schedule)
     erase_prompts = list(spec.erase)
     anchor_prompts = _resolve_anchors(spec)
     selector: TrainParamSelector = "xattn" if hparams.variant == "esd-x" else "noxattn"
