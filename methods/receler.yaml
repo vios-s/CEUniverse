@@ -1,0 +1,48 @@
+id: receler
+name: "Receler (Lightweight Residual Concept Erasers)"
+paper:
+  arxiv: "2311.17717"
+  venue: "ECCV 2024"
+  tables_used: ["Table 1", "Table 2"]
+family: gated_adapter
+mechanism: Lightweight residual bottleneck erasers hooked after attn2 outputs with adversarial soft-prompt attack and attention-mask localized regularization
+backbones:
+  sd14: primary
+  flux1_dev: planned
+accepts:
+  multi_erase: true
+  preserve: false
+  anchor: false
+output_kind: lora
+hparam_defaults:
+  rank: 128
+  iterations: 500
+  lr: 3.0e-4
+  advrs_iters: 50
+  advrs_lr: 0.1
+  advrs_weight_decay: 0.1
+  num_advrs_prompts: 4
+  concept_reg_weight: 0.1
+  mask_thres: 0.1
+  ddim_steps: 50
+  start_guidance: 3.0
+  negative_guidance: 1.0
+  resolution: null
+presets:
+  nudity_sd14:
+    rank: 128
+    iterations: 500
+    lr: 3.0e-4
+    advrs_iters: 50
+    concept_reg_weight: 0.1
+    resolution: 512
+original:
+  code_url: "https://github.com/jasper0314-huang/Receler"
+  commit: null
+  licence: "MIT"
+  checkpoints: []
+ported_from:
+  - "third_party/erase-eval/train_methods/train_receler.py (No LICENSE file)"
+cost_card:
+  reported_iterations: 500
+status: selftest-pass

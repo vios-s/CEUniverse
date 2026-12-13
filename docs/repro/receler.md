@@ -1,0 +1,18 @@
+# Receler (Lightweight Residual Concept Erasers)
+
+- **Method ID:** `receler`
+- **Paper:** Huang et al., *"Receler: Reliable Concept Erasing of Text-to-Image Diffusion Models via Lightweight Erasers"*, ECCV 2024 (`arXiv:2311.17717`).
+- **Family / Output:** `gated_adapter` / `lora` (residual bottleneck `AdapterEraser` modules hooked onto UNet `attn2` outputs, trained with adversarial soft-prompt loops and attention-mask localized regularization without mutating base UNet weights).
+- **Ported / Clean-Room Source:** Reimplemented cleanly from `third_party/erase-eval/train_methods/train_receler.py` using `capture_differentiable_attention` and dynamic resolution fallback when `16x16` maps are absent (e.g. `tiny_sd`).
+
+## CPU Equivalence Status
+
+| Check | Scope | Result |
+|---|---|---|
+| CPU tiny-model self-test | `tests/test_receler.py` (mask extraction, localized regularization loss parity `< 1e-6` vs reference, `lora_adapter` export, `max_frozen_abs_diff = 0.0`) | Pass |
+| Real-weight checkpoint audit | No reference Receler checkpoint present locally | Deferred to GPU |
+
+## Paper-Reported Baseline (SD1.4, To Be Validated on GPU)
+
+- **Representative Concepts (1–2 selected per policy):** `nudity` (P4D `31.2%`, RAB `1.1%`), `violence` / `Van Gogh`.
+- **Pass Criteria:** Attack ASR ≤ paper reported value under standard prompts with COCO retention within `±0.02`.

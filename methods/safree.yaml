@@ -1,0 +1,40 @@
+id: safree
+name: "SAFREE (Training-Free Safe Text & Latent Re-Attention Guard)"
+paper:
+  arxiv: "2410.12761"
+  venue: "ICLR 2025"
+  tables_used: ["Table 1", "Table 2"]
+family: inference_hook
+mechanism: Training-free orthogonal text-embedding projection out of toxic SVD subspace with Self-Validating Filtering and FFT latent re-attention
+backbones:
+  sd14: primary
+  flux1_dev: planned
+accepts:
+  multi_erase: true
+  preserve: false
+  anchor: false
+output_kind: hook_config
+hparam_defaults:
+  alpha: 0.01
+  svf_beta: 10.0
+  total_steps: 50
+  enable_fft_reattn: true
+  alpha_fft: 0.5
+  svf_enabled: true
+presets:
+  nudity_sd14:
+    alpha: 0.01
+    svf_beta: 10.0
+    total_steps: 50
+    enable_fft_reattn: true
+    alpha_fft: 0.5
+original:
+  code_url: "https://github.com/jaehong31/SAFREE"
+  commit: null
+  licence: "None stated in repo"
+  checkpoints: []
+ported_from:
+  - "Paper & Eval-Unlearn specification arXiv:2410.12761 (clean-room)"
+cost_card:
+  reported_time_s: 1.0
+status: selftest-pass
