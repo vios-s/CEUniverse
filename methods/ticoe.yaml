@@ -1,0 +1,44 @@
+id: ticoe
+name: "TICoE (Text-Image Collaborative Concept Erasure)"
+paper:
+  arxiv: "2604.15829"
+  venue: "CVPR 2026"
+  tables_used: ["Table 1", "Table 2"]
+family: finetune
+mechanism: Continuous Convex Concept Manifold (CCCM) Dirichlet prompt-bank sampling paired with Hierarchical Visual Representation Learning (HVRL) multi-scale fusion against negative-guidance teacher targets
+backbones:
+  sd14: primary
+  sdxl: planned
+accepts:
+  multi_erase: true
+  preserve: false
+  anchor: true
+output_kind: delta
+hparam_defaults:
+  iterations: 30
+  lr: 0.00001
+  negative_guidance: 1.0
+  temperature: 0.7
+  lambda_hvrl: 0.5
+  noise_std: 0.001
+  prompt_resample_interval: 5
+  num_ref_latents: 4
+  ddim_steps: 10
+  hvrl_depth: 2
+  hvrl_scales: [1.0, 0.75, 0.5]
+  selector: full
+presets:
+  nudity_sd14:
+    iterations: 60
+    lr: 0.00001
+    selector: xattn
+original:
+  code_url: "https://github.com/OpenAscent-L/TICoE"
+  commit: "93f7624"
+  licence: "None stated in repo"
+  checkpoints: []
+ported_from:
+  - "Clean-room reimplementation of TICoE (CVPR 2026, arXiv:2604.15829)"
+cost_card:
+  reported_time_s: 90.0
+status: selftest-pass

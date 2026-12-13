@@ -1,0 +1,44 @@
+id: meta_unlearning
+name: "Meta-Unlearning (Preventing Relearning Unlearned Concepts)"
+paper:
+  arxiv: "2410.12777"
+  venue: "arXiv 2024"
+  tables_used: ["Table 1", "Table 2"]
+family: finetune
+mechanism: Bi-level first-order meta-unlearning combining ESD unlearning with simulated harmful relearning trajectory gradients across hrm/tgt/irt pools to harden unlearned weights
+backbones:
+  sd14: primary
+  sdxl: planned
+accepts:
+  multi_erase: true
+  preserve: true
+  anchor: true
+output_kind: delta
+hparam_defaults:
+  steps: 30
+  lr: 0.00001
+  inner_lr: 0.00001
+  negative_guidance: 1.0
+  gamma1_irt: 0.1
+  gamma1_tgt: 0.1
+  gamma2_hrm: 0.1
+  gamma2_tgt: 0.05
+  gamma2_irt: 0.05
+  selector: xattn
+  pool_size: 2
+  ddim_steps: 10
+presets:
+  nudity_sd14:
+    steps: 40
+    lr: 0.00001
+    selector: xattn
+original:
+  code_url: "https://github.com/sail-sg/meta-unlearning"
+  commit: "5a2a760"
+  licence: "None stated in repo"
+  checkpoints: []
+ported_from:
+  - "Clean-room reimplementation of Meta-Unlearning (arXiv:2410.12777)"
+cost_card:
+  reported_time_s: 180.0
+status: selftest-pass
