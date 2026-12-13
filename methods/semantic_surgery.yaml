@@ -1,0 +1,39 @@
+id: semantic_surgery
+name: "Semantic Surgery (Prompt-Level Concept Erasure)"
+paper:
+  arxiv: "2510.22851"
+  venue: "arXiv 2025"
+  tables_used: ["Table 1", "Table 2"]
+family: inference_hook
+mechanism: Presence-gated sigmoid cosine-similarity detector and direction subtraction on text-encoder hidden states at inference time without weight edits
+backbones:
+  sd14: primary
+  sdxl: planned
+accepts:
+  multi_erase: true
+  preserve: false
+  anchor: true
+output_kind: hook_config
+hparam_defaults:
+  beta: -0.35
+  gamma: 0.05
+  alpha_threshold: 0.3
+  lambda_weight: 1.0
+  templates: ["{}", "a photo of {}", "an image of {}"]
+  remove_existing_hooks: true
+presets:
+  nudity_sd14:
+    beta: -0.35
+    gamma: 0.05
+    alpha_threshold: 0.3
+    lambda_weight: 1.0
+original:
+  code_url: "https://github.com/NiuYueH/Semantic-Surgery"
+  commit: "816dc9e"
+  licence: "MIT"
+  checkpoints: []
+ported_from:
+  - "Clean-room reimplementation of Semantic Surgery (arXiv:2510.22851, MIT)"
+cost_card:
+  reported_time_s: 0.2
+status: selftest-pass

@@ -1,0 +1,41 @@
+id: emcid
+name: "EMCID (Editing Multimodal Concepts in Diffusion Models)"
+paper:
+  arxiv: "2403.13807"
+  venue: "ICLR 2024"
+  tables_used: ["Table 1", "Table 2"]
+family: closed_form
+mechanism: Two-stage CLIP text_encoder MLP fc2 editor combining target activation optimization z* and float64 residual-distributed normal equations with preserve covariance
+backbones:
+  sd14: primary
+  sdxl: planned
+accepts:
+  multi_erase: true
+  preserve: true
+  anchor: true
+output_kind: delta
+hparam_defaults:
+  edit_layers: [6, 7, 8, 9, 10]
+  z_layer: 10
+  v_num_grad_steps: 20
+  v_lr: 0.5
+  v_weight_decay: 0.5
+  clamp_norm_factor: 4.0
+  mom2_weight: 100.0
+  templates: ["{}", "a photo of {}", "an image of {}"]
+presets:
+  default_sd14:
+    edit_layers: [6, 7, 8, 9, 10]
+    z_layer: 10
+    v_num_grad_steps: 20
+    mom2_weight: 100.0
+original:
+  code_url: "https://github.com/SilentView/EMCID"
+  commit: "10a392a"
+  licence: "MIT"
+  checkpoints: []
+ported_from:
+  - "Clean-room reimplementation of EMCID (ICLR 2024, arXiv:2403.13807, MIT)"
+cost_card:
+  reported_time_s: 3.0
+status: selftest-pass

@@ -1,0 +1,38 @@
+id: concept_prune
+name: "ConceptPrune (Training-Free Skilled Neuron Pruning)"
+paper:
+  arxiv: "2405.19237"
+  venue: "arXiv 2024"
+  tables_used: ["Table 1", "Table 2"]
+family: closed_form
+mechanism: Training-free Wanda activation-magnitude contrast across denoising timesteps identifying and zeroing concept-skilled neurons in UNet FFN second-layer weights
+backbones:
+  sd14: primary
+  sdxl: planned
+accepts:
+  multi_erase: true
+  preserve: true
+  anchor: true
+output_kind: delta
+hparam_defaults:
+  num_timesteps: 10
+  skill_ratio: 0.01
+  select_steps: 5
+  seed_samples: 2
+  guidance_scale: 7.5
+presets:
+  nudity_sd14:
+    num_timesteps: 10
+    skill_ratio: 0.01
+    select_steps: 5
+    seed_samples: 2
+original:
+  code_url: "https://github.com/roychavhan/ConceptPrune"
+  commit: "72927d9"
+  licence: "None stated in repo"
+  checkpoints: []
+ported_from:
+  - "Clean-room reimplementation of ConceptPrune (arXiv:2405.19237)"
+cost_card:
+  reported_time_s: 15.0
+status: selftest-pass
