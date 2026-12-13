@@ -104,5 +104,16 @@ original:
 ported_from:
   - "reference/scripts/esd_train.py (MIT, Yuyang)"
   - "rohitgandikota/erasing (MIT)"
-cost_card: {}
-status: selftest-pass
+cost_card:
+  edit_wall_clock_s_sd14: 2211.79
+  peak_vram_gb_sd14: 16.86
+  gpu_type_tested: "NVIDIA-A100-SXM4-40GB"
+  edit_wall_seconds_gpu_esd_u1_1000: 2211.79
+  edit_wall_seconds_gpu_esd_x1_1000: 2073.36
+  edit_wall_seconds_gpu_esd_u_200: 576.36
+  edit_wall_seconds_gpu_esd_x_200: 522.88
+  edit_vram_gb_esd_u: 16.86
+  edit_vram_gb_esd_x: 9.05
+  m5b_manifest_compute_plus_score_gpu_hours: 35.61
+  m5b_pod_exec_wall_gpu_hours: 45.44
+status: repro-pass
