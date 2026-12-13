@@ -1,0 +1,53 @@
+id: trce_stage2
+name: TRCE Stage 2 Contrastive Trajectory Fine-Tuning
+paper:
+  arxiv: "2503.07389"
+  venue: "ICCV 2025"
+  tables_used: ["Table 1", "Table 2", "Table 3"]
+family: finetune
+mechanism: Contrastive early-trajectory hinge fine-tuning on attn1 and attn2.to_q following TRCE Stage 1 closed-form K/V erasure
+backbones:
+  sd14: primary
+  flux1_dev: not_implemented
+accepts:
+  multi_erase: true
+  preserve: true
+  anchor: true
+output_kind: delta
+hparam_defaults:
+  run_stage1_first: true
+  stage1_delta_dir: null
+  stage1_hparams: {}
+  selector: trce_stage2
+  steps: 300
+  batch_size: 1
+  lr: 1.0e-6
+  weight_decay: 1.0e-2
+  max_grad_norm: 1.0
+  ddim_steps: 50
+  max_early_timestep: 25
+  trajectory_guidance_scale: 7.5
+  ref_guidance_scale: 15.0
+  beta: 1.0
+  margin: 0.01
+  preserve_scale: 100.0
+presets:
+  nudity_stage2:
+    run_stage1_first: true
+    selector: trce_stage2
+    steps: 300
+    lr: 1.0e-6
+    ref_guidance_scale: 15.0
+    beta: 1.0
+    margin: 0.01
+    preserve_scale: 100.0
+original:
+  code_url: "https://github.com/ddgoodgood/TRCE"
+  commit: null
+  licence: "no licence stated"
+  checkpoints: []
+ported_from:
+  - "TRCE arXiv:2503.07389 paper + third_party/TRCE/run_trce_stage2.py"
+cost_card:
+  reported_steps: 300
+status: selftest-pass

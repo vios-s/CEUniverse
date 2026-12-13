@@ -14,6 +14,7 @@ from typing import Any
 
 import numpy as np
 import torch
+from safetensors.torch import save_file
 
 from ceu.backbones.base import load_backbone
 from ceu.manifest import (
@@ -130,8 +131,46 @@ def run(
 
         with timer.phase("save"):
             edited_names = result.get("edited")
-            logger.info("Saving delta (%d edited keys)", len(edited_names) if edited_names is not None else -1)
-            backbone.save_delta(work, edited_names)
+            lora_sd = result.get("lora_state_dict")
+            if lora_sd is not None:
+                lora_dir = work / "lora_adapter"
+                lora_dir.mkdir(parents=True, exist_ok=True)
+                lora_tensors = {
+                    k: v.detach().to("cpu").contiguous().clone() for k, v in lora_sd.items()
+                }
+                save_file(lora_tensors, str(lora_dir / "adapter_model.safetensors"))
+                lora_cfg = result.get("lora_config")
+                if lora_cfg is not None:
+                    (lora_dir / "adapter_config.json").write_text(
+                        json.dumps(lora_cfg, indent=2, ensure_ascii=False)
+                    )
+                logger.info("Saved LoRA adapter (%d tensors)", len(lora_tensors))
+
+            hook_cfg = result.get("hook_config")
+            if hook_cfg is not None:
+                (work / "hook_config.json").write_text(
+                    json.dumps(hook_cfg, indent=2, ensure_ascii=False)
+                )
+                hook_tensors = result.get("hook_tensors")
+                if hook_tensors is not None:
+                    hook_cpu = {
+                        k: v.detach().to("cpu").contiguous().clone()
+                        for k, v in hook_tensors.items()
+                    }
+                    save_file(hook_cpu, str(work / "hook_tensors.safetensors"))
+                logger.info("Saved hook config artifact")
+
+            skip_delta = (
+                edited_names is not None
+                and len(edited_names) == 0
+                and (hook_cfg is not None or lora_sd is not None)
+            )
+            if not skip_delta:
+                logger.info(
+                    "Saving delta (%d edited keys)",
+                    len(edited_names) if edited_names is not None else -1,
+                )
+                backbone.save_delta(work, edited_names)
 
         timer.seconds["total"] = round(time.perf_counter() - t_total_0, 4)
 

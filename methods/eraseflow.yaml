@@ -1,0 +1,66 @@
+id: eraseflow
+name: EraseFlow
+paper:
+  arxiv: "2502.xxxxx"
+  venue: "NeurIPS 2025"
+  tables_used: ["Table 1", "Table 2"]
+family: finetune
+mechanism: GFlowNet trajectory-balance UNet LoRA fine-tuning matching stochastic DDIM forward/backward transition log-probabilities
+backbones:
+  sd14: primary
+  flux1_dev: planned
+accepts:
+  multi_erase: true
+  preserve: false
+  anchor: true
+output_kind: lora
+hparam_defaults:
+  lora_rank: 4
+  lora_alpha: 4
+  init_lora_weights: gaussian
+  target_modules: ["to_q", "to_k", "to_v", "to_out.0"]
+  num_epochs: 40
+  switch_epoch: 20
+  batch_size: 1
+  num_steps: 50
+  early_pool: 40
+  early_substeps: 10
+  late_substeps: 10
+  eta: 1.0
+  guidance_scale: 5.0
+  cfg: true
+  logbeta: 2.5
+  z_init: -0.1953
+  lr: 3.0e-4
+  flow_lr: 3.0e-4
+  weight_decay: 1.0e-2
+  max_grad_norm: 1.0
+presets:
+  nudity_sd14:
+    lora_rank: 4
+    lora_alpha: 4
+    num_epochs: 40
+    switch_epoch: 20
+    num_steps: 50
+    guidance_scale: 5.0
+    logbeta: 2.5
+    cfg: true
+  style_sd14:
+    lora_rank: 4
+    lora_alpha: 4
+    num_epochs: 40
+    switch_epoch: 20
+    num_steps: 50
+    guidance_scale: 5.0
+    logbeta: 2.5
+    cfg: true
+original:
+  code_url: "https://github.com/Abhiramkns/EraseFlow"
+  commit: null
+  licence: "None stated in repo"
+  checkpoints: []
+ported_from:
+  - "third_party/EraseFlow (MIT)"
+cost_card:
+  reported_epochs: 40
+status: selftest-pass
