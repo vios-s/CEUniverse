@@ -1,0 +1,52 @@
+id: ace
+name: "ACE (Anti-Editing Concept Erasure)"
+paper:
+  arxiv: "2501.01633"
+  venue: "CVPR 2025"
+  tables_used: ["Table 1", "Table 2"]
+family: gated_adapter
+mechanism: Rank-4 Transformer2DModel PEFT LoRA fine-tuning with dual null/conditional anti-editing surrogate guidance and prior preservation loss
+backbones:
+  sd14: primary
+  sd3: planned
+accepts:
+  multi_erase: true
+  preserve: true
+  anchor: true
+output_kind: lora
+hparam_defaults:
+  lora_rank: 4
+  lora_alpha: 1.0
+  init_lora_weights: default
+  iterations: 500
+  lr: 1.0e-4
+  ddim_steps: 50
+  change_step_rate: 0.8
+  start_guidance: 3.0
+  negative_guidance: 1.0
+  surrogate_guidance_scale: 1.0
+  null_weight: 0.5
+  pl_weight: 0.5
+  anchor_batch_size: 2
+  use_clip_surrogate_scale: true
+  max_grad_norm: 1.0
+presets:
+  nudity_sd14:
+    lora_rank: 4
+    lora_alpha: 1.0
+    iterations: 500
+    lr: 1.0e-4
+    negative_guidance: 1.0
+    surrogate_guidance_scale: 1.0
+    null_weight: 0.5
+    pl_weight: 0.5
+original:
+  code_url: "https://github.com/120L020904/ACE"
+  commit: null
+  licence: "None stated in repo"
+  checkpoints: []
+ported_from:
+  - "third_party/erase-eval-upstream/train_methods/train_ace.py (No LICENSE file)"
+cost_card:
+  reported_steps: 500
+status: selftest-pass

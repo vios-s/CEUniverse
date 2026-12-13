@@ -25,6 +25,7 @@ dependencies = [
   "scipy>=1.11",
   "sentencepiece>=0.2.0",
   "protobuf>=4.25",
+  "einops>=0.8.0",
 ]
 
 [project.optional-dependencies]

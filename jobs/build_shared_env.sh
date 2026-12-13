@@ -31,9 +31,9 @@ rm -rf "$ENV_DIR"
 "$UV_BIN" venv "$ENV_DIR" --python "$PY312"
 "$UV_BIN" pip sync --torch-backend cu126 "$LOCK_FILE" --python "$ENV_DIR/bin/python"
 
-SMOKE_OUT="$("$ENV_DIR/bin/python" -c "import torch, diffusers, transformers, peft; print(torch.__version__, diffusers.__version__, transformers.__version__, peft.__version__)")"
+SMOKE_OUT="$("$ENV_DIR/bin/python" -c "import torch, diffusers, transformers, peft, einops; print(torch.__version__, diffusers.__version__, transformers.__version__, peft.__version__, einops.__version__)")"
 echo "Smoke check: $SMOKE_OUT"
-if [[ "$SMOKE_OUT" != "2.14.1+cu126 0.43.0 5.26.0 0.22.0" ]]; then
+if [[ "$SMOKE_OUT" != "2.14.1+cu126 0.43.0 5.26.0 0.22.0 "* ]]; then
     echo "ERROR: unexpected smoke versions: $SMOKE_OUT" >&2
     exit 1
 fi
