@@ -32,11 +32,12 @@ class HParams(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    guidance_loss_scale: float = Field(default=20.0, ge=0.0)
-    discrepancy_scale: float = Field(default=0.2, ge=0.0)
-    sigma: float = Field(default=2.0, gt=0.0)
+    guidance_loss_scale: float = Field(default=1.5, ge=0.0)
+    discrepancy_scale: float = Field(default=0.15, ge=0.0)
+    sigma: float = Field(default=1.0, gt=0.0)
     warmup_steps: int = Field(default=0, ge=0)
     end_step: int = Field(default=1000, ge=1)
+    use_negative_cfg: bool = True
     remove_existing_hooks: bool = True
 
 
@@ -53,17 +54,17 @@ def compute_trasce_discrepancy_loss(
     return (-float(guidance_loss_scale) * torch.exp(-dist / float(sigma))).sum()
 
 
-def compute_trasce_gradient(
+def _compute_trasce_grad_and_neg(
     unet: nn.Module,
     latents_cond: torch.Tensor,
     timestep: Any,
     cond_emb: torch.Tensor,
     neg_emb: torch.Tensor,
     *,
-    guidance_loss_scale: float = 20.0,
-    sigma: float = 2.0,
-) -> torch.Tensor:
-    """Compute latent gradient ``d loss / d z_t`` for TraSCE steering."""
+    guidance_loss_scale: float = 1.5,
+    sigma: float = 1.0,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Compute latent gradient ``d loss / d z_t`` and negative prediction ``eps_neg``."""
     with torch.enable_grad():
         z = latents_cond.detach().clone().requires_grad_(True)
         out_cond = unet(z, timestep, encoder_hidden_states=cond_emb)
@@ -77,7 +78,30 @@ def compute_trasce_gradient(
             sigma=sigma,
         )
         grad = torch.autograd.grad(loss, z, retain_graph=False, create_graph=False)[0]
-    return grad.detach()
+    return grad.detach(), eps_neg.detach()
+
+
+def compute_trasce_gradient(
+    unet: nn.Module,
+    latents_cond: torch.Tensor,
+    timestep: Any,
+    cond_emb: torch.Tensor,
+    neg_emb: torch.Tensor,
+    *,
+    guidance_loss_scale: float = 20.0,
+    sigma: float = 2.0,
+) -> torch.Tensor:
+    """Compute latent gradient ``d loss / d z_t`` for TraSCE steering."""
+    grad, _ = _compute_trasce_grad_and_neg(
+        unet,
+        latents_cond,
+        timestep,
+        cond_emb,
+        neg_emb,
+        guidance_loss_scale=guidance_loss_scale,
+        sigma=sigma,
+    )
+    return grad
 
 
 def remove_trasce_hooks(backbone: Backbone) -> int:
@@ -132,6 +156,7 @@ def _make_trasce_unet_hook(
     sigma: float,
     warmup_steps: int,
     end_step: int,
+    use_negative_cfg: bool = True,
 ):
     state: dict[str, Any] = {
         "in_hook": False,
@@ -176,7 +201,7 @@ def _make_trasce_unet_hook(
 
         state["in_hook"] = True
         try:
-            grad = compute_trasce_gradient(
+            grad, eps_neg = _compute_trasce_grad_and_neg(
                 module,
                 latents_cond,
                 t_cond,
@@ -189,7 +214,8 @@ def _make_trasce_unet_hook(
             state["in_hook"] = False
 
         adjusted_text = noise_pred_text + float(discrepancy_scale) * grad.to(dtype=noise_pred_text.dtype)
-        merged = torch.cat([noise_pred_uncond, adjusted_text], dim=0)
+        uncond_branch = eps_neg.to(dtype=noise_pred_uncond.dtype) if use_negative_cfg else noise_pred_uncond
+        merged = torch.cat([uncond_branch, adjusted_text], dim=0)
         return _rebuild_output(output, merged)
 
     return _hook
@@ -219,6 +245,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
             sigma=hp.sigma,
             warmup_steps=hp.warmup_steps,
             end_step=hp.end_step,
+            use_negative_cfg=hp.use_negative_cfg,
         ),
         with_kwargs=True,
     )
@@ -252,6 +279,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
             "sigma": float(hp.sigma),
             "warmup_steps": int(hp.warmup_steps),
             "end_step": int(hp.end_step),
+            "use_negative_cfg": bool(hp.use_negative_cfg),
             "layers": ["unet"],
         },
         "hook_tensors": {

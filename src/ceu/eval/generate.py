@@ -30,13 +30,15 @@ def load_eval_backbone(
     device: str = "auto",
     strict_base: bool = True,
 ) -> Backbone:
-    """Load base backbone and optionally apply a CEUniverse delta directory."""
+    """Load base backbone and optionally attach a CEUniverse artifact directory."""
     import torch
+
+    from ceu.eval.artifacts import attach_saved_artifact
 
     dev = ("cuda" if torch.cuda.is_available() else "cpu") if device == "auto" else device
     bb = load_backbone(BackboneRef(id="eval", path=Path(base_path), dtype=dtype), device=dev)  # type: ignore[arg-type]
     if delta_dir is not None:
-        bb.load_delta(delta_dir, strict_base=strict_base)
+        attach_saved_artifact(bb, delta_dir, strict_base=strict_base)
     return bb
 
 

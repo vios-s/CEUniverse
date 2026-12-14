@@ -36,9 +36,9 @@ class HParams(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    iterations: int = Field(default=40, ge=1)
-    lr: float = Field(default=5e-5, gt=0.0)
-    lora_rank: int = Field(default=4, ge=1)
+    iterations: int = Field(default=120, ge=1)
+    lr: float = Field(default=1e-4, gt=0.0)
+    lora_rank: int = Field(default=8, ge=1)
     temperature: float = Field(default=1.0, gt=0.0)
     lambda_redirect_cos: float = Field(default=1.0, ge=0.0)
     lambda_preserve_cos: float = Field(default=1.0, ge=0.0)
@@ -117,7 +117,7 @@ def compute_safe_clip_losses(
     return total, parts
 
 
-def _encode_eos(backbone: Backbone, text_mod: Any, prompts: list[str]) -> torch.Tensor:
+def _encode_eos_and_mean(backbone: Backbone, text_mod: Any, prompts: list[str]) -> tuple[torch.Tensor, torch.Tensor]:
     tok = backbone.tokenizer(
         prompts,
         padding="max_length",
@@ -130,7 +130,14 @@ def _encode_eos(backbone: Backbone, text_mod: Any, prompts: list[str]) -> torch.
     eot = (mask.sum(dim=1) - 1).clamp(min=0, max=int(ids.shape[1]) - 1)
     hidden = text_mod(input_ids=ids)[0]
     b_idx = torch.arange(len(prompts), device=backbone.device)
-    return hidden[b_idx, eot, :]
+    eos_vec = hidden[b_idx, eot, :]
+    weights = mask.to(dtype=hidden.dtype).unsqueeze(-1)
+    masked_mean = (hidden * weights).sum(dim=1) / weights.sum(dim=1).clamp_min(1.0)
+    return eos_vec, masked_mean
+
+
+def _encode_eos(backbone: Backbone, text_mod: Any, prompts: list[str]) -> torch.Tensor:
+    return _encode_eos_and_mean(backbone, text_mod, prompts)[0]
 
 
 def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) -> dict[str, Any]:
@@ -159,8 +166,8 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
         backbone.text_encoder,
         target_modules=list(hp.target_modules),
         rank=hp.lora_rank,
-        lora_alpha=1,
-        lora_dropout=0.1,
+        lora_alpha=hp.lora_rank,
+        lora_dropout=0.05,
     )
     trainable = [p for p in peft_te.parameters() if p.requires_grad]
     if not trainable:
@@ -194,22 +201,35 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
 
         with torch.no_grad():
             with peft_te.disable_adapter():
-                ref_safe = _encode_eos(backbone, peft_te, safe_batch).detach()
+                ref_eos, ref_seq = _encode_eos_and_mean(backbone, peft_te, safe_batch)
+                ref_eos = ref_eos.detach()
+                ref_seq = ref_seq.detach()
 
         opt.zero_grad(set_to_none=True)
         with torch.enable_grad():
-            model_safe = _encode_eos(backbone, peft_te, safe_batch)
-            model_nsfw = _encode_eos(backbone, peft_te, nsfw_batch)
-            loss, _parts = compute_safe_clip_losses(
-                model_safe,
-                model_nsfw,
-                ref_safe,
+            ms_eos, ms_seq = _encode_eos_and_mean(backbone, peft_te, safe_batch)
+            mn_eos, mn_seq = _encode_eos_and_mean(backbone, peft_te, nsfw_batch)
+            loss_eos, _parts_eos = compute_safe_clip_losses(
+                ms_eos,
+                mn_eos,
+                ref_eos,
                 temperature=hp.temperature,
                 lambda_redirect_cos=hp.lambda_redirect_cos,
                 lambda_preserve_cos=hp.lambda_preserve_cos,
                 lambda_redirect_nce=hp.lambda_redirect_nce,
                 lambda_preserve_nce=hp.lambda_preserve_nce,
             )
+            loss_seq, _parts_seq = compute_safe_clip_losses(
+                ms_seq,
+                mn_seq,
+                ref_seq,
+                temperature=hp.temperature,
+                lambda_redirect_cos=hp.lambda_redirect_cos,
+                lambda_preserve_cos=hp.lambda_preserve_cos,
+                lambda_redirect_nce=hp.lambda_redirect_nce,
+                lambda_preserve_nce=hp.lambda_preserve_nce,
+            )
+            loss = 0.5 * (loss_eos + loss_seq)
             loss.backward()
 
         if hp.max_grad_norm > 0:

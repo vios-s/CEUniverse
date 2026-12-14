@@ -26,6 +26,26 @@ from ceu.ops.params import snapshot_parameters_cpu, summarize_parameter_edits
 from ceu.ops.targets import make_esd_ddim_scheduler
 from ceu.spec import RunSpec
 
+def _make_tokenerase_runtime_hook(learned_vec: torch.Tensor, inference_scale: float):
+    """Build forward hook adding ``learned_vec * inference_scale`` to text-encoder final token."""
+
+    def _runtime_hook(_mod: nn.Module, _inputs: tuple[Any, ...], output: Any) -> Any:
+        hs = output[0] if isinstance(output, (tuple, dict)) or hasattr(output, "last_hidden_state") else output
+        vec = learned_vec.to(device=hs.device, dtype=hs.dtype) * float(inference_scale)
+        steered = hs.clone()
+        if steered.ndim == 3 and steered.shape[1] > 1:
+            steered[:, -1:, :] = steered[:, -1:, :] + vec
+        if isinstance(output, tuple):
+            return (steered, *output[1:])
+        if hasattr(output, "last_hidden_state") and isinstance(output, dict):
+            od = dict(output)
+            od["last_hidden_state"] = steered
+            return type(output)(**od)
+        return steered
+
+    return _runtime_hook
+
+
 CAPS: dict[str, bool] = {
     "multi_erase": True,
     "preserve": True,
@@ -318,22 +338,9 @@ def run(backbone: Any, spec: RunSpec, hp: HParams, logger: logging.Logger) -> di
 
     # Attach reversible runtime text_encoder conditioning hook injecting eraser_vec * default_inference_scale
     learned_vec = eraser_vec.detach().clone()
-
-    def _runtime_hook(_mod: nn.Module, _inputs: tuple[Any, ...], output: Any) -> Any:
-        hs = output[0] if isinstance(output, (tuple, dict)) or hasattr(output, "last_hidden_state") else output
-        vec = learned_vec.to(device=hs.device, dtype=hs.dtype) * float(hp.default_inference_scale)
-        steered = hs.clone()
-        if steered.ndim == 3 and steered.shape[1] > 1:
-            steered[:, -1:, :] = steered[:, -1:, :] + vec
-        if isinstance(output, tuple):
-            return (steered, *output[1:])
-        if hasattr(output, "last_hidden_state") and isinstance(output, dict):
-            od = dict(output)
-            od["last_hidden_state"] = steered
-            return type(output)(**od)
-        return steered
-
-    handle = backbone.text_encoder.register_forward_hook(_runtime_hook)
+    handle = backbone.text_encoder.register_forward_hook(
+        _make_tokenerase_runtime_hook(learned_vec, float(hp.default_inference_scale))
+    )
     hooks = getattr(backbone.text_encoder, "_ceu_tokenerase_hooks", None)
     if hooks is None:
         hooks = []

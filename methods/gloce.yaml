@@ -27,6 +27,7 @@ hparam_defaults:
   end_timestep: 4
   apply_after_step: 0
   use_gate: true
+  skip_bos: true
   max_anchors: 6
   resolution: null
 presets:

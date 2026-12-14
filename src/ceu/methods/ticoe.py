@@ -193,7 +193,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
         if isinstance(spec.anchor, str) and spec.anchor.strip()
         else (spec.anchor[0].strip() if isinstance(spec.anchor, list) and spec.anchor else "")
     )
-    uncond_tc = backbone.encode([anchor_str], grad=False)
+    uncond_tc = backbone.encode([""], grad=False)
     uncond_tok = uncond_tc.tokens.detach()
 
     sched = DDIMScheduler.from_config(backbone.scheduler.config)

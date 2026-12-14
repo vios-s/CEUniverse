@@ -36,7 +36,8 @@ class HParams(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     iterations: int = Field(default=50, ge=1)
-    lr: float = Field(default=1e-3, gt=0.0)
+    lr: float = Field(default=2e-5, gt=0.0)
+    stop_threshold: float = 0.0
     reg_beta: float = Field(default=1e-4, ge=0.0)
     svd_tol: float = Field(default=1e-4, gt=0.0)
     ddim_steps: int = Field(default=20, ge=2)
@@ -186,6 +187,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
 
     backbone.unet.train()
     losses: list[float] = []
+    ema_dir: float | None = None
     try:
         for step in range(int(hp.iterations)):
             c_idx = step % len(spec.erase)
@@ -232,7 +234,17 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
                 )
                 loss.backward()
             opt.step()
+            dir_val = float(
+                torch.mean(
+                    (eps_s_c.float().detach() - eps_s_u.float().detach())
+                    * (eps_0_c.float() - eps_0_u.float())
+                ).item()
+            )
+            ema_dir = dir_val if ema_dir is None else (0.8 * ema_dir + 0.2 * dir_val)
             losses.append(float(loss.item()))
+            if step >= 5 and ema_dir <= float(hp.stop_threshold):
+                logger.info("SepME early stop at step=%d (ema_dir=%.6f)", step, ema_dir)
+                break
 
         # Commit combined separable weights Delta W = sum_c P_c B_c into UNet modules
         edited_keys: list[str] = []

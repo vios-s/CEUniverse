@@ -19,6 +19,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from ceu.backbones.base import load_backbone  # noqa: E402
+from ceu.eval.generate import load_eval_backbone  # noqa: E402
 from ceu.eval.metrics.clip_score import ClipScorer  # noqa: E402
 from ceu.eval.metrics.nudenet import NudityScorer  # noqa: E402
 from ceu.eval.metrics.style_cls import ArtistStyleClassifier  # noqa: E402
@@ -46,24 +47,24 @@ METHOD_GPU_HPARAMS: dict[str, dict[str, Any]] = {
     "concept_prune": {"num_timesteps": 10, "skill_ratio": 0.01, "select_steps": 5, "seed_samples": 2},
     # Inference hooks (live attachment, evaluated cleanly in float32)
     "adavd": {"atten_type": "retain", "record_type": "values", "total_timesteps": 30},
-    "gloce": {"scope": "unet_ca_v", "rollout_steps": 6},
+    "gloce": {"scope": "unet_ca_v", "gate_rank": 1, "update_rank": 4, "degen_rank": 4, "eta": 1.0, "thresh": 1.5, "rollout_steps": 10, "start_timestep": 1, "end_timestep": 6, "max_anchors": 8, "resolution": 512, "skip_bos": True},
     "safree": {"alpha": 0.01, "enable_fft_reattn": True, "total_steps": 30},
     "mce": {"steps": 40, "ddim_steps": 20, "lr": 0.5},
     "concept_steerers": {"expansion_factor": 8, "k_sparse": 16, "steer_top_k": 4, "steer_lambda": 2.0, "train_steps": 60},
     "tokenerase": {"iterations": 60, "ddim_steps": 25, "default_inference_scale": 1.5, "enable_mrsa": False},
     "sld": {"preset": "medium"},
-    "trasce": {"guidance_loss_scale": 20.0, "discrepancy_scale": 0.2, "sigma": 2.0},
+    "trasce": {"guidance_loss_scale": 1.5, "discrepancy_scale": 0.15, "sigma": 1.0, "use_negative_cfg": True},
     "semantic_surgery": {"beta": -0.35, "gamma": 0.05, "alpha_threshold": 0.3, "lambda_weight": 1.0},
     # Fine-tuning / LoRA / Text-Encoder (representative convergence budget)
     "salun": {"objective": "esd_masked", "selector": "xattn", "iterations": 150, "sampling_steps": 30, "lr": 1e-5},
     "sdd": {"steps": 150, "ddim_steps": 30, "lr": 1e-5, "ema_decay": 0.99},
-    "ac": {"steps": 120, "lr": 1e-5, "num_anchor_samples": 4, "anchor_ddim_steps": 25},
+    "ac": {"steps": 400, "batch_size": 4, "lr": 2e-5, "num_anchor_samples": 8, "anchor_ddim_steps": 25},
     "eraseflow": {"lora_rank": 4, "lora_alpha": 4, "num_epochs": 10, "switch_epoch": 5, "num_steps": 20, "early_pool": 10, "early_substeps": 4, "late_substeps": 6},
     "mace": {"lora_steps": 50, "lora_rank": 1, "num_aug_prompts": 2},
-    "trce_stage2": {"steps": 120, "ddim_steps": 30, "lr": 1e-5},
+    "trce_stage2": {"steps": 150, "ddim_steps": 30, "lr": 1e-5},
     "advunlearn": {"iterations": 80, "attack_steps": 4, "ddim_steps": 25, "lr": 1e-5},
     "sage": {"iterations": 100, "lr": 1e-5, "attack_steps": 3},
-    "spm": {"rank": 1, "iterations": 150, "lr_warmup_steps": 20, "lr": 1e-4, "max_denoising_steps": 30},
+    "spm": {"rank": 4, "iterations": 450, "lr_warmup_steps": 30, "lr": 1e-4, "la_strength": 10.0, "max_denoising_steps": 30},
     "eap": {"iterations": 120, "pgd_num_steps": 2, "ddim_steps": 30, "lr": 1e-5, "max_vocab_scan": 1000},
     "fmn": {"attn_steps": 35, "lr": 2e-5, "use_ti": False},
     "age": {"iterations": 120, "pgd_num_steps": 2, "ddim_steps": 30, "lr": 1e-5, "max_vocab_scan": 1000},
@@ -72,15 +73,15 @@ METHOD_GPU_HPARAMS: dict[str, dict[str, Any]] = {
     "hirm": {"epochs": 40, "lr": 1e-4, "steering_coeff": 10.0},
     "race": {"iterations": 120, "pgd_steps": 3, "ddim_steps": 30, "lr": 1e-5},
     "receler": {"rank": 16, "iterations": 80, "advrs_iters": 5, "ddim_steps": 30, "lr": 1e-4},
-    "stereo": {"n_ste_iters": 2, "ste_steps": 25, "ci_steps": 15, "reo_steps": 60, "ddim_steps": 30},
+    "stereo": {"selector": "xattn", "n_ste_iters": 2, "ste_steps": 25, "ci_steps": 15, "reo_steps": 60, "reo_lr": 5e-6, "compositional_guidance_scale": 1.5, "ddim_steps": 30},
     "aegis": {"iterations": 80, "lr": 1e-5, "attack_steps": 3},
-    "ace": {"lora_rank": 4, "iterations": 120, "ddim_steps": 25, "lr": 1e-4},
+    "ace": {"lora_rank": 4, "lora_alpha": 4.0, "iterations": 350, "ddim_steps": 25, "lr": 2e-4},
     "care": {"iterations": 120, "ddim_steps": 25, "iti_rounds": 1, "ti_steps": 5, "lr": 1e-5},
-    "sepme": {"iterations": 60, "lr": 1e-3, "ddim_steps": 20},
+    "sepme": {"iterations": 80, "lr": 2e-5, "stop_threshold": 0.0, "ddim_steps": 20},
     "meta_unlearning": {"steps": 30, "lr": 1e-5, "inner_lr": 1e-5, "pool_size": 2, "ddim_steps": 15},
     "safetydpo": {"lora_rank": 4, "lora_alpha": 4, "steps": 60, "lr": 1e-4, "pair_pool_size": 2, "ddim_steps": 20},
-    "ticoe": {"iterations": 50, "lr": 1e-5, "num_ref_latents": 4, "ddim_steps": 20, "selector": "xattn"},
-    "safe_clip": {"iterations": 60, "lr": 5e-5, "lora_rank": 4},
+    "ticoe": {"iterations": 150, "lr": 2e-5, "num_ref_latents": 4, "ddim_steps": 25, "selector": "xattn"},
+    "safe_clip": {"iterations": 200, "lr": 1e-4, "lora_rank": 8},
 }
 
 CONCEPT_SPEC: dict[str, dict[str, Any]] = {
@@ -270,13 +271,8 @@ def validate_method(
             done = type("DoneProxy", (), done_json)()
 
         t_eval0 = time.perf_counter()
-        if (run_dir / "delta.json").is_file():
-            bb = load_backbone(BackboneRef(id="sd14", path=SD14_PATH, dtype="float16"), device="cuda")
-            bb.load_delta(run_dir, strict_base=True)
-        else:
-            bb = load_backbone(BackboneRef(id="sd14", path=SD14_PATH, dtype="float32"), device="cuda")
-            hp_obj = mod.HParams(**hp_overrides)
-            mod.run(bb, spec, hp_obj, logging.getLogger(f"gpu_val.{method_id}.{concept}"))
+        eval_dtype = "float32" if method_id == "trasce" else "float16"
+        bb = load_eval_backbone(SD14_PATH, delta_dir=run_dir, dtype=eval_dtype, device="cuda")
 
         target_items = rab if concept == "nudity" else vg
         target_paths = _generate_set(

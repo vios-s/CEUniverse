@@ -46,6 +46,7 @@ class HParams(BaseModel):
     end_timestep: int = Field(default=4, ge=1)
     apply_after_step: int = Field(default=0, ge=0)
     use_gate: bool = True
+    skip_bos: bool = True
     max_anchors: int = Field(default=6, ge=2)
     resolution: int | None = Field(default=None, ge=8)
 
@@ -98,6 +99,7 @@ class GLoCELayerOutProp(nn.Module):
         eta: float = 1.0,
         apply_after_step: int = 0,
         use_gate: bool = True,
+        skip_bos: bool = False,
     ) -> None:
         super().__init__()
         self.gloce_name = gloce_name
@@ -111,6 +113,7 @@ class GLoCELayerOutProp(nn.Module):
         self.eta = float(eta)
         self.apply_after_step = int(apply_after_step)
         self.use_gate = bool(use_gate)
+        self.skip_bos = bool(skip_bos)
 
         self.lora_update = nn.Parameter(torch.zeros(n_concepts, out_dim, self.r_deg))
         self.lora_degen = nn.Parameter(torch.zeros(n_concepts, out_dim, self.r_deg))
@@ -153,7 +156,10 @@ class GLoCELayerOutProp(nn.Module):
             if self.use_gate
             else torch.ones_like(sel_scale.permute(0, 2, 1))
         )
-        return (1.0 - gate) * out + gate * mod_out
+        ret = (1.0 - gate) * out + gate * mod_out
+        if self.skip_bos and out.ndim == 3 and out.shape[1] > 1:
+            ret = torch.cat([out[:, :1, :], ret[:, 1:, :]], dim=1)
+        return ret
 
 
 def find_gloce_target_modules(
@@ -205,6 +211,7 @@ def _collect_layer_activations(
     lat_hw: tuple[int, int],
     in_channels: int,
     generator: torch.Generator,
+    skip_bos: bool = True,
 ) -> dict[str, torch.Tensor]:
     """Run short denoising sweeps capturing output vectors ``[N, D]`` for each target module."""
     buckets: dict[str, list[torch.Tensor]] = {n: [] for n, _ in targets}
@@ -217,7 +224,8 @@ def _collect_layer_activations(
         def _make_hook(k: str):
             def _hook(_m: nn.Module, _inp: Any, out: torch.Tensor) -> None:
                 if lo <= step_box["idx"] < hi:
-                    buckets[k].append(out.detach().reshape(-1, out.shape[-1]).to(torch.float64).cpu())
+                    tok_out = out[:, 1:, :] if (skip_bos and out.ndim == 3 and out.shape[1] > 1) else out
+                    buckets[k].append(tok_out.detach().reshape(-1, tok_out.shape[-1]).to(torch.float64).cpu())
             return _hook
         handles.append(mod.register_forward_hook(_make_hook(name)))
 
@@ -276,6 +284,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
         lat_hw=lat_hw,
         in_channels=in_channels,
         generator=gen,
+        skip_bos=hp.skip_bos,
     )
     acts_tar = _collect_layer_activations(
         backbone,
@@ -288,6 +297,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
         lat_hw=lat_hw,
         in_channels=in_channels,
         generator=gen,
+        skip_bos=hp.skip_bos,
     )
     acts_anc = _collect_layer_activations(
         backbone,
@@ -300,6 +310,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
         lat_hw=lat_hw,
         in_channels=in_channels,
         generator=gen,
+        skip_bos=hp.skip_bos,
     )
 
     layers = nn.ModuleList()
@@ -315,6 +326,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
                 eta=hp.eta,
                 apply_after_step=hp.apply_after_step,
                 use_gate=hp.use_gate,
+                skip_bos=hp.skip_bos,
             )
             mean_sur, cov_sur = compute_mean_cov(acts_sur[name])
             mean_tar, cov_tar = compute_mean_cov(acts_tar[name])
@@ -342,11 +354,21 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
             anc_diff = acts_anc[name] - rel_mean
             anc_norm = anc_diff / anc_diff.norm(dim=-1, keepdim=True).clamp_min(1e-12)
             anc_scores = ((anc_norm @ vh_g.T) ** 2).sum(dim=-1)
+            tar_diff = acts_tar[name] - rel_mean
+            tar_norm = tar_diff / tar_diff.norm(dim=-1, keepdim=True).clamp_min(1e-12)
+            tar_scores = ((tar_norm @ vh_g.T) ** 2).sum(dim=-1)
             anc_mean_score = anc_scores.mean()
             anc_std_score = anc_scores.std().clamp_min(1e-6)
-            imp_center = anc_mean_score + float(hp.thresh) * anc_std_score
+            tar_mean_score = tar_scores.mean()
+            base_center = anc_mean_score + float(hp.thresh) * anc_std_score
+            imp_center = (
+                torch.maximum(base_center, 0.5 * (anc_mean_score + tar_mean_score))
+                if float(tar_mean_score.item()) > float(anc_mean_score.item())
+                else base_center
+            )
             c_right = math.log(0.99 / 0.01)
-            imp_slope = c_right / max(1e-3 * abs(float(hp.thresh)), 1e-6)
+            gap = max(float((tar_mean_score - imp_center).abs().item()), float(anc_std_score.item()), 1e-2)
+            imp_slope = min(50.0, c_right / gap)
 
             layer.selector.select_weight.data.copy_(vh_g.T.unsqueeze(0).to(dtype=layer.selector.select_weight.dtype))
             layer.selector.select_mean_diff.data.copy_(rel_mean.to(dtype=layer.selector.select_mean_diff.dtype))
@@ -365,6 +387,10 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
         "gate_rank": hp.gate_rank,
         "update_rank": hp.update_rank,
         "degen_rank": hp.degen_rank,
+        "eta": hp.eta,
+        "apply_after_step": hp.apply_after_step,
+        "use_gate": hp.use_gate,
+        "skip_bos": hp.skip_bos,
         "n_layers": len(layers),
         "concepts": list(spec.erase),
     }

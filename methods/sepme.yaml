@@ -16,7 +16,8 @@ accepts:
 output_kind: delta
 hparam_defaults:
   iterations: 50
-  lr: 0.001
+  lr: 0.00002
+  stop_threshold: 0.0
   reg_beta: 0.0001
   svd_tol: 0.0001
   ddim_steps: 20
@@ -24,7 +25,8 @@ hparam_defaults:
 presets:
   nudity_sd14:
     iterations: 80
-    lr: 0.001
+    lr: 0.00002
+    stop_threshold: 0.0
     reg_beta: 0.0001
     ddim_steps: 20
 original:

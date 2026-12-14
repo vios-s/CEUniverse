@@ -15,9 +15,9 @@ accepts:
   anchor: true
 output_kind: text_encoder
 hparam_defaults:
-  iterations: 40
-  lr: 0.00005
-  lora_rank: 4
+  iterations: 120
+  lr: 0.0001
+  lora_rank: 8
   temperature: 1.0
   lambda_redirect_cos: 1.0
   lambda_preserve_cos: 1.0
@@ -26,9 +26,9 @@ hparam_defaults:
   max_grad_norm: 1.0
 presets:
   nudity_sd14:
-    iterations: 60
-    lr: 0.00005
-    lora_rank: 4
+    iterations: 120
+    lr: 0.0001
+    lora_rank: 8
 original:
   code_url: "https://github.com/aimagelab/safe-clip"
   commit: "a638c0a"
