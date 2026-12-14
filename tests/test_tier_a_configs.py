@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
 
 from ceu.registry import get_method_module, load_registry
@@ -17,6 +18,44 @@ def _load_tier_a():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+def _load_gpu_repro_tier_a():
+    path = REPO_ROOT / "scripts" / "eval" / "gpu_repro_tier_a.py"
+    spec = importlib.util.spec_from_file_location("gpu_repro_tier_a", path)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_gpu_repro_tier_a_summary_assembly_from_cached_tasks(tmp_path: Path) -> None:
+    ta = _load_tier_a()
+    runner = _load_gpu_repro_tier_a()
+    reg = load_registry(REPO_ROOT / "methods")
+
+    method_id = "eap"
+    for t_cfg in ta.TIER_A_SPECS[method_id]["tasks"]:
+        t_dir = tmp_path / method_id / t_cfg["task"]
+        t_dir.mkdir(parents=True, exist_ok=True)
+        (t_dir / "TASK_SUMMARY.json").write_text(
+            json.dumps({"method": method_id, "task": t_cfg["task"], "coco": {"clip_score_mean": 26.0}}),
+            encoding="utf-8",
+        )
+
+    summary = runner.run_method_tier_a(
+        method_id,
+        tmp_path,
+        reg,
+        None,
+        None,
+        tmp_path / "_base_sd14" / "coco1k_fid_stats.npz",
+        steps=30,
+    )
+    out_file = tmp_path / method_id / "REPRO_SUMMARY.json"
+    assert out_file.is_file()
+    assert set(summary["tasks"].keys()) == {t["task"] for t in ta.TIER_A_SPECS[method_id]["tasks"]}
+    assert isinstance(summary["device"], dict)
 
 
 def test_tier_a_specs_cover_all_40_methods_and_validate_hparams() -> None:

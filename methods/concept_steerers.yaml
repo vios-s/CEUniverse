@@ -44,4 +44,4 @@ ported_from:
   - "Clean-room reimplementation from Concept Steerers (arXiv:2501.19066)"
 cost_card:
   reported_time_s: 1.0
-status: selftest-pass
+status: repro-fail

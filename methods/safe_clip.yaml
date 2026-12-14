@@ -38,4 +38,4 @@ ported_from:
   - "Clean-room text-modality adaptation of Safe-CLIP (ECCV 2024, arXiv:2311.16254)"
 cost_card:
   reported_time_s: 30.0
-status: selftest-pass
+status: repro-fail

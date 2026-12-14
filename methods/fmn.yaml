@@ -45,4 +45,4 @@ ported_from:
   - "third_party/erase-eval/train_methods/utils_fmn.py (No LICENSE file)"
 cost_card:
   reported_steps: 35
-status: selftest-pass
+status: repro-fail

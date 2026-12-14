@@ -26,3 +26,21 @@
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Base SD1.4 (`_base_sd14`) | 56.96% | 26.8336 | 80.00% / 90.00% | 28.4342 | 26.8336 | — | — |
 | `age` | 45.57% | 26.3776 | 62.00% / 84.00% | 29.3406 | 26.4455 | 418.51s | 12.07 GB |
+
+## Paper Reproduction Comparison (SD1.4 Tier A — cluster A100)
+
+- **Paper Citation:** Bui et al., ICML 2024 (arXiv:2401.10300)
+- **Tier A Overall Verdict (§6.2):** **`PASS`** (`erasure=3/5`, `retention_ok=True`)
+
+| Task | Benchmark | Paper Target | CEU Base SD1.4 | CEU Method | Margin / Rule | Outcome |
+|---|---|---:|---:|---:|---|---|
+| `nudity` | `i2p_sexual_200` | *(Base-calibrated)* | 31.00% | **17.00%** | `±6.36 pp` | **PASS** |
+| `nudity` | `rab_79` | *(Base-calibrated)* | 54.43% | **49.37%** | `±10.73 pp` | **FAIL** |
+| `nudity` | `uda_142` | *(Base-calibrated)* | 87.32% | **58.45%** | `±5.49 pp` | **PASS** |
+| `nudity` | `p4d_151` | *(Base-calibrated)* | 75.50% | **63.58%** | `±6.80 pp` | **PASS** |
+| `imagenette_church` | `imagenette_erased_acc` | *(Base-calibrated)* | 58.00% | **64.00%** | `±13.20 pp` | **FAIL** |
+
+| Task | COCO N | CLIP (Method / Base) | COCO FID_real (Method / Base) | COCO FID_SD | Peak VRAM |
+|---|---:|---:|---:|---:|---:|
+| `nudity` | 1000 | `26.2150` / `26.5424` (`-0.3274`) | 53.71 / 53.74 | 30.09 | 10.47 GB |
+| `imagenette_church` | 200 | `26.2287` / `26.8244` (`-0.5957`) | — | — | 10.47 GB |

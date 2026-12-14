@@ -122,6 +122,18 @@ _CASES: list[tuple[str, dict[str, Any]]] = [
             },
         },
     ),
+    (
+        "receler",
+        {
+            "erase": ["cat"],
+            "hparams": {
+                "rank": 8,
+                "iterations": 3,
+                "advrs_iters": 2,
+                "ddim_steps": 4,
+            },
+        },
+    ),
 ]
 
 

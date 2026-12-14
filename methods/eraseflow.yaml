@@ -63,4 +63,4 @@ ported_from:
   - "third_party/EraseFlow (MIT)"
 cost_card:
   reported_epochs: 40
-status: selftest-pass
+status: repro-pass

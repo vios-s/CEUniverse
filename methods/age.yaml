@@ -53,4 +53,4 @@ ported_from:
   - "third_party/erase-eval/train_methods/train_age.py (No LICENSE file)"
 cost_card:
   reported_iterations: 1000
-status: selftest-pass
+status: repro-pass

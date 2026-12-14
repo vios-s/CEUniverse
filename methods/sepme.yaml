@@ -38,4 +38,4 @@ ported_from:
   - "Clean-room reimplementation of SepME (ACM CCS 2024, arXiv:2402.05947)"
 cost_card:
   reported_time_s: 30.0
-status: selftest-pass
+status: repro-pass

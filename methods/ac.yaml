@@ -63,4 +63,4 @@ ported_from:
   - "erase-eval/train_methods/train_ac.py"
 cost_card:
   reported_steps: 200
-status: selftest-pass
+status: repro-fail

@@ -40,4 +40,4 @@ ported_from:
   - "Clean-room reimplementation of TraSCE (arXiv:2412.07658, Apache-2.0)"
 cost_card:
   reported_time_s: 0.2
-status: selftest-pass
+status: repro-pass

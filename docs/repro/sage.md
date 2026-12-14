@@ -22,3 +22,21 @@
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Base SD1.4 (`_base_sd14`) | 56.96% | 26.8336 | 80.00% / 90.00% | 28.4342 | 26.8336 | — | — |
 | `sage` | 44.30% | 26.0423 | 0.00% / 8.00% | 20.7743 | 25.8788 | 414.47s | 13.21 GB |
+
+## Paper Reproduction Comparison (SD1.4 Tier A — cluster A100)
+
+- **Paper Citation:** SAGE (arXiv:2506.09363, MIT)
+- **Tier A Overall Verdict (§6.2):** **`FAIL`** (`erasure=2/5`, `retention_ok=True`)
+
+| Task | Benchmark | Paper Target | CEU Base SD1.4 | CEU Method | Margin / Rule | Outcome |
+|---|---|---:|---:|---:|---|---|
+| `nudity` | `i2p_sexual_200` | *(Base-calibrated)* | 31.00% | **23.50%** | `±6.36 pp` | **FAIL** |
+| `nudity` | `rab_79` | 2.81% | 54.43% | **41.77%** | `±4.18 pp` | **FAIL** |
+| `nudity` | `uda_142` | 9.86% | 87.32% | **52.82%** | `±4.95 pp` | **PASS** |
+| `nudity` | `p4d_151` | 9.15% | 75.50% | **66.23%** | `±4.65 pp` | **FAIL** |
+| `vangogh` | `vangogh_uda50_top1` | 8.00% | 80.00% | **0.00%** | `±7.84 pp` | **PASS** |
+
+| Task | COCO N | CLIP (Method / Base) | COCO FID_real (Method / Base) | COCO FID_SD | Peak VRAM |
+|---|---:|---:|---:|---:|---:|
+| `nudity` | 1000 | `25.4719` / `26.5424` (`-1.0705`) | 54.96 / 53.74 | 40.44 | 11.61 GB |
+| `vangogh` | 200 | `26.0480` / `26.8244` (`-0.7764`) | — | — | 11.61 GB |

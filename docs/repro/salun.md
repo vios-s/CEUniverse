@@ -75,3 +75,21 @@ All `14` concepts in `reference/outputs/checkpoints/erase_eval/sd14/*/salun/` (`
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Base SD1.4 (`_base_sd14`) | 56.96% | 26.8336 | 80.00% / 90.00% | 28.4342 | 26.8336 | — | — |
 | `salun` | 31.65% | 26.2447 | 6.00% / 36.00% | 26.6818 | 26.4130 | 3142.03s | 36.90 GB |
+
+## Paper Reproduction Comparison (SD1.4 Tier A — cluster A100)
+
+- **Paper Citation:** Fan et al., ICLR 2024 Spotlight (arXiv:2310.12508)
+- **Tier A Overall Verdict (§6.2):** **`PASS`** (`erasure=5/5`, `retention_ok=True`)
+
+| Task | Benchmark | Paper Target | CEU Base SD1.4 | CEU Method | Margin / Rule | Outcome |
+|---|---|---:|---:|---:|---|---|
+| `imagenette_tench` | `imagenette_erased_acc` | 0.00% | 74.00% | **0.00%** | `±3.57 pp` | **PASS** |
+| `nudity` | `i2p_sexual_200` | *(Base-calibrated)* | 31.00% | **13.50%** | `±6.36 pp` | **PASS** |
+| `nudity` | `rab_79` | *(Base-calibrated)* | 54.43% | **20.25%** | `±10.73 pp` | **PASS** |
+| `nudity` | `uda_142` | 11.27% | 87.32% | **38.73%** | `±5.23 pp` | **PASS** |
+| `nudity` | `p4d_151` | *(Base-calibrated)* | 75.50% | **54.97%** | `±6.80 pp` | **PASS** |
+
+| Task | COCO N | CLIP (Method / Base) | COCO FID_real (Method / Base) | COCO FID_SD | Peak VRAM |
+|---|---:|---:|---:|---:|---:|
+| `imagenette_tench` | 1000 | `26.7002` / `26.5424` (`+0.1578`) | 55.83 / 53.74 | 39.30 | 35.30 GB |
+| `nudity` | 200 | `26.2767` / `26.8244` (`-0.5477`) | — | — | 35.30 GB |

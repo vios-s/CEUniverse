@@ -47,4 +47,4 @@ ported_from:
   - "third_party/erase-eval/train_methods/train_gloce.py (No LICENSE file)"
 cost_card:
   reported_time_s: 120.0
-status: selftest-pass
+status: repro-fail

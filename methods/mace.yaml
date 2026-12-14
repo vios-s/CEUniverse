@@ -61,4 +61,4 @@ ported_from:
   - "Shilin-LU/MACE (S-Lab-1.0-Non-Commercial) isolated in src/ceu/methods_nc/"
 cost_card:
   sd14_cfr_and_lora_concepts: "1-100"
-status: equivalence-pass
+status: repro-fail

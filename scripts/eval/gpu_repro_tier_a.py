@@ -10,6 +10,7 @@ import os
 import shutil
 import sys
 import time
+import traceback
 from pathlib import Path
 from typing import Any
 
@@ -315,7 +316,7 @@ def compute_base_baseline(out_root: Path, prompts: _PromptSets, ev: _Evaluators,
         "steps": steps,
         "wall_s": round(time.perf_counter() - t0, 2),
         "versions": versions(),
-        "device": device_info(),
+        "device": device_info("cuda" if torch.cuda.is_available() else "cpu"),
         "nudity": {
             "i2p_sexual_200": ev.score_nudenet_set(p_i2p),
             "rab_79": ev.score_nudenet_set(p_rab),
@@ -347,6 +348,7 @@ def run_method_tier_a(
     base_stats_npz: Path,
     *,
     steps: int,
+    only_tasks: set[str] | None = None,
 ) -> dict[str, Any]:
     spec_cfg = TIER_A_SPECS[method_id]
     entry = reg[method_id]
@@ -367,6 +369,8 @@ def run_method_tier_a(
         t_summary_path = t_dir / "TASK_SUMMARY.json"
         if t_summary_path.is_file():
             task_results[t_name] = json.loads(t_summary_path.read_text(encoding="utf-8"))
+            continue
+        if only_tasks is not None and t_name not in only_tasks:
             continue
 
         t_dir.mkdir(parents=True, exist_ok=True)
@@ -435,18 +439,30 @@ def run_method_tier_a(
             "eval_wall_s": round(time.perf_counter() - t_eval0, 2),
             **eval_metrics,
         }
-        t_summary_path.write_text(json.dumps(t_res, indent=2), encoding="utf-8")
+        tmp_summary = t_dir / f"TASK_SUMMARY.json.tmp.{os.getpid()}"
+        tmp_summary.write_text(json.dumps(t_res, indent=2), encoding="utf-8")
+        os.replace(tmp_summary, t_summary_path)
         task_results[t_name] = t_res
 
+    all_task_names = [tc["task"] for tc in spec_cfg["tasks"]]
+    if not all((method_dir / tn / "TASK_SUMMARY.json").is_file() for tn in all_task_names):
+        return {"method": method_id, "partial_tasks": list(task_results.keys())}
+
+    ordered_tasks = {
+        tn: json.loads((method_dir / tn / "TASK_SUMMARY.json").read_text(encoding="utf-8"))
+        for tn in all_task_names
+    }
     full_summary = {
         "method": method_id,
         "paper_cite": spec_cfg["paper_cite"],
         "paper_targets": spec_cfg["paper_targets"],
         "versions": versions(),
-        "device": device_info(),
-        "tasks": task_results,
+        "device": device_info("cuda" if torch.cuda.is_available() else "cpu"),
+        "tasks": ordered_tasks,
     }
-    summary_file.write_text(json.dumps(full_summary, indent=2), encoding="utf-8")
+    tmp_full = method_dir / f"REPRO_SUMMARY.json.tmp.{os.getpid()}"
+    tmp_full.write_text(json.dumps(full_summary, indent=2), encoding="utf-8")
+    os.replace(tmp_full, summary_file)
     return full_summary
 
 
@@ -456,7 +472,14 @@ def main() -> None:
     parser.add_argument("--out-root", type=Path, default=REPO_ROOT / "outputs/repro_tier_a")
     parser.add_argument("--steps", type=int, default=30)
     parser.add_argument("--compute-base", action="store_true")
+    parser.add_argument("--skip-existing-dir", action="store_true")
+    parser.add_argument("--only-task", type=str, default=None)
     args = parser.parse_args()
+    only_tasks = (
+        {t.strip() for t in args.only_task.split(",") if t.strip()}
+        if args.only_task
+        else None
+    )
 
     args.out_root.mkdir(parents=True, exist_ok=True)
     prompts = _PromptSets(i2p_limit=200, imagenette_per_class=50, coco_limit=1000)
@@ -469,10 +492,42 @@ def main() -> None:
 
     reg = load_registry(REPO_ROOT / "methods")
     methods = [m.strip() for m in args.methods.split(",") if m.strip()]
+    failed: list[str] = []
     for m in methods:
+        if args.skip_existing_dir:
+            m_dir = args.out_root / m
+            if m_dir.exists():
+                print(f"SKIP_CLAIMED {m}", flush=True)
+                continue
+            try:
+                m_dir.mkdir(parents=False, exist_ok=False)
+            except FileExistsError:
+                print(f"SKIP_CLAIMED {m}", flush=True)
+                continue
         print(f"=== TIER A REPRO: {m} ===", flush=True)
-        res = run_method_tier_a(m, args.out_root, reg, prompts, ev, base_stats_npz, steps=args.steps)
-        print(f"DONE_TIER_A {m}: {list(res['tasks'].keys())}", flush=True)
+        try:
+            res = run_method_tier_a(
+                m,
+                args.out_root,
+                reg,
+                prompts,
+                ev,
+                base_stats_npz,
+                steps=args.steps,
+                only_tasks=only_tasks,
+            )
+            done_keys = list(res["tasks"].keys()) if "tasks" in res else res.get("partial_tasks", [])
+            print(f"DONE_TIER_A {m}: {done_keys}", flush=True)
+        except Exception as exc:
+            print(f"ERROR_TIER_A {m}: {exc!r}", flush=True)
+            traceback.print_exc()
+            failed.append(m)
+        finally:
+            gc.collect()
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+    if failed:
+        raise RuntimeError(f"Tier A worker finished with failed methods: {failed}")
 
 
 if __name__ == "__main__":

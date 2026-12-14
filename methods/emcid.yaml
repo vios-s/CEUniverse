@@ -38,4 +38,4 @@ ported_from:
   - "Clean-room reimplementation of EMCID (ICLR 2024, arXiv:2403.13807, MIT)"
 cost_card:
   reported_time_s: 3.0
-status: selftest-pass
+status: repro-fail

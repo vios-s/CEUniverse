@@ -41,4 +41,4 @@ ported_from:
   - "Clean-room reimplementation of Meta-Unlearning (arXiv:2410.12777)"
 cost_card:
   reported_time_s: 180.0
-status: selftest-pass
+status: repro-fail

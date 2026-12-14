@@ -40,4 +40,4 @@ ported_from:
   - "Clean-room reimplementation of SafetyDPO (arXiv:2412.10438, MIT)"
 cost_card:
   reported_time_s: 45.0
-status: selftest-pass
+status: repro-fail

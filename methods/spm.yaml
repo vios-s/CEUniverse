@@ -57,4 +57,4 @@ ported_from:
   - "third_party/erase-eval/train_methods/utils_spm.py (No LICENSE file)"
 cost_card:
   reported_iterations: 3000
-status: equivalence-pass
+status: repro-pass

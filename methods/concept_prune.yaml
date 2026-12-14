@@ -35,4 +35,4 @@ ported_from:
   - "Clean-room reimplementation of ConceptPrune (arXiv:2405.19237)"
 cost_card:
   reported_time_s: 15.0
-status: selftest-pass
+status: repro-pass

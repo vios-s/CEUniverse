@@ -50,4 +50,4 @@ ported_from:
   - "erase-eval/train_methods/train_sdd.py + adapters/patches/ee_sdd.patch (double-detach bug fixed)"
 cost_card:
   reported_steps: 1500
-status: selftest-pass
+status: repro-pass

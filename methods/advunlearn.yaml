@@ -76,4 +76,4 @@ ported_from:
   - "erase-eval/train_methods/train_adv.py (reference oracle)"
 cost_card:
   reported_iterations: 1000
-status: equivalence-pass
+status: repro-pass

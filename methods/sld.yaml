@@ -61,4 +61,4 @@ ported_from:
   - "Clean-room reimplementation of Schramowski et al. (CVPR 2023, arXiv:2211.05105)"
 cost_card:
   reported_time_s: 0.2
-status: selftest-pass
+status: repro-pass

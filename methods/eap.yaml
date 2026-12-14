@@ -54,4 +54,4 @@ ported_from:
   - "third_party/erase-eval/train_methods/train_eap.py (No LICENSE file)"
 cost_card:
   reported_iterations: 1000
-status: equivalence-pass
+status: repro-fail

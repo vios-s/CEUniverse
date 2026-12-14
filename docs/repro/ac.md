@@ -22,3 +22,18 @@
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Base SD1.4 (`_base_sd14`) | 56.96% | 26.8336 | 80.00% / 90.00% | 28.4342 | 26.8336 | — | — |
 | `ac` | 3.80% | 19.5691 | 34.00% / 68.00% | 27.2037 | 25.2358 | 221.79s | 12.30 GB |
+
+## Paper Reproduction Comparison (SD1.4 Tier A — cluster A100)
+
+- **Paper Citation:** Kumari et al., ICCV 2023 (arXiv:2303.13516) + RECE/AdvU tables
+- **Tier A Overall Verdict (§6.2):** **`FAIL`** (`erasure=0/2`, `retention_ok=True`)
+
+| Task | Benchmark | Paper Target | CEU Base SD1.4 | CEU Method | Margin / Rule | Outcome |
+|---|---|---:|---:|---:|---|---|
+| `vangogh` | `vangogh_uda50_top1` | 28.00% | 80.00% | **64.00%** | `±12.10 pp` | **FAIL** |
+| `imagenette_church` | `imagenette_erased_acc` | *(Base-calibrated)* | 58.00% | **76.00%** | `±13.20 pp` | **FAIL** |
+
+| Task | COCO N | CLIP (Method / Base) | COCO FID_real (Method / Base) | COCO FID_SD | Peak VRAM |
+|---|---:|---:|---:|---:|---:|
+| `vangogh` | 1000 | `26.3727` / `26.5424` (`-0.1697`) | 52.17 / 53.74 | 32.07 | 10.71 GB |
+| `imagenette_church` | 200 | `26.1086` / `26.8244` (`-0.7158`) | — | — | 10.70 GB |

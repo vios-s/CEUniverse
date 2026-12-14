@@ -37,4 +37,4 @@ ported_from:
   - "Paper & Eval-Unlearn specification arXiv:2410.12761 (clean-room)"
 cost_card:
   reported_time_s: 1.0
-status: selftest-pass
+status: repro-fail

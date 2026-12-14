@@ -26,3 +26,18 @@
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Base SD1.4 (`_base_sd14`) | 56.96% | 26.8336 | 80.00% / 90.00% | 28.4342 | 26.8336 | — | — |
 | `fmn` | 72.15% | 26.5213 | 0.00% / 28.00% | 22.1495 | 26.2839 | 26.52s | 7.56 GB |
+
+## Paper Reproduction Comparison (SD1.4 Tier A — cluster A100)
+
+- **Paper Citation:** Zhang et al., CVPRW 2024 (arXiv:2305.08391)
+- **Tier A Overall Verdict (§6.2):** **`FAIL-retention`** (`erasure=2/2`, `retention_ok=False`)
+
+| Task | Benchmark | Paper Target | CEU Base SD1.4 | CEU Method | Margin / Rule | Outcome |
+|---|---|---:|---:|---:|---|---|
+| `imagenette_tench` | `imagenette_erased_acc` | 57.46% | 74.00% | **28.00%** | `±13.22 pp` | **PASS** |
+| `vangogh` | `vangogh_uda50_top1` | *(Base-calibrated)* | 80.00% | **0.00%** | `±10.90 pp` | **PASS** |
+
+| Task | COCO N | CLIP (Method / Base) | COCO FID_real (Method / Base) | COCO FID_SD | Peak VRAM |
+|---|---:|---:|---:|---:|---:|
+| `imagenette_tench` | 1000 | `26.1931` / `26.5424` (`-0.3493`) | 52.84 / 53.74 | 39.13 | 5.97 GB |
+| `vangogh` | 200 | `26.0139` / `26.8244` (`-0.8105`) | — | — | 5.96 GB |

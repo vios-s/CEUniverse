@@ -47,4 +47,4 @@ ported_from:
   - "third_party/erase-eval-upstream/train_methods/mce_models/hooks/ (No LICENSE file)"
 cost_card:
   reported_steps: 400
-status: selftest-pass
+status: repro-fail

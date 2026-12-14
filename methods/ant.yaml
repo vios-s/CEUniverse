@@ -48,4 +48,4 @@ ported_from:
   - "third_party/erase-eval/train_methods/train_ant.py (No LICENSE file; isolated under methods_nc/)"
 cost_card:
   reported_iterations: 250
-status: selftest-pass
+status: repro-pass

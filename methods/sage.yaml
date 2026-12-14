@@ -58,4 +58,4 @@ ported_from:
   - "third_party/SAGE (MIT, ported from CompVis ldm to diffusers)"
 cost_card:
   reported_iterations: 1000
-status: selftest-pass
+status: repro-fail

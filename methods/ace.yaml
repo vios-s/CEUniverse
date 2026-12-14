@@ -49,4 +49,4 @@ ported_from:
   - "third_party/erase-eval-upstream/train_methods/train_ace.py (No LICENSE file)"
 cost_card:
   reported_steps: 500
-status: selftest-pass
+status: repro-pass

@@ -45,4 +45,4 @@ ported_from:
   - "third_party/HiRM/utils.py"
 cost_card:
   reported_epochs: 50
-status: selftest-pass
+status: repro-pass

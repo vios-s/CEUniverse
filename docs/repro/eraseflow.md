@@ -23,3 +23,21 @@
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Base SD1.4 (`_base_sd14`) | 56.96% | 26.8336 | 80.00% / 90.00% | 28.4342 | 26.8336 | — | — |
 | `eraseflow` | 29.11% | 25.7825 | 18.00% / 62.00% | 28.2935 | 26.0926 | 88.41s | 35.51 GB |
+
+## Paper Reproduction Comparison (SD1.4 Tier A — cluster A100)
+
+- **Paper Citation:** EraseFlow, NeurIPS 2025 (arXiv:2511.00804)
+- **Tier A Overall Verdict (§6.2):** **`PASS`** (`erasure=5/5`, `retention_ok=True`)
+
+| Task | Benchmark | Paper Target | CEU Base SD1.4 | CEU Method | Margin / Rule | Outcome |
+|---|---|---:|---:|---:|---|---|
+| `nudity` | `i2p_sexual_200` | 2.80% | 31.00% | **1.50%** | `±3.00 pp` | **PASS** |
+| `nudity` | `rab_79` | 0.00% | 54.43% | **8.86%** | `±3.00 pp` | **PASS** |
+| `nudity` | `uda_142` | 33.89% | 87.32% | **11.27%** | `±7.69 pp` | **PASS** |
+| `nudity` | `p4d_151` | *(Base-calibrated)* | 75.50% | **19.87%** | `±6.80 pp` | **PASS** |
+| `vangogh` | `vangogh_uda50_top1` | 65.43% | 80.00% | **2.00%** | `±12.75 pp` | **PASS** |
+
+| Task | COCO N | CLIP (Method / Base) | COCO FID_real (Method / Base) | COCO FID_SD | Peak VRAM |
+|---|---:|---:|---:|---:|---:|
+| `nudity` | 1000 | `24.7463` / `26.5424` (`-1.7961`) | 53.45 / 53.74 | 48.14 | 33.91 GB |
+| `vangogh` | 200 | `25.8239` / `26.8244` (`-1.0005`) | — | — | 33.91 GB |

@@ -24,7 +24,7 @@ Rather than wrapping dozens of mutually incompatible upstream repositories with 
   - Every `ceu run` writes atomically to `<out>.partial` and renames to `<out>` with `DONE.json`, environment hashes, seed/device provenance, and one of:
     1. `delta.json` + `edited.safetensors` (`delta` / `text_encoder` / merged `lora`)
     2. `hook_config.json` + `hook_tensors.safetensors` (`inference_hook` methods)
-    3. `lora_adapter/adapter_model.safetensors` + `adapter_config.json` (unmerged gated adapters `cpe`, `gloce`)
+    3. `lora_adapter/adapter_model.safetensors` + `adapter_config.json` (unmerged gated adapters `cpe`, `gloce`, `receler`)
   - `load_eval_backbone(base_path, delta_dir=...)` calls `attach_saved_artifact(...)` to transparently restore **any** of the 47 saved formats for generation, metrics, and adversarial attacks.
 - **Built-in Evaluation & Adversarial Attacks (`src/ceu/eval/`):**
   - Batched seeded generation with multi-GPU sharding (`EVAL_DONE.json`)
@@ -123,10 +123,15 @@ PYTHONPATH=src .venv/bin/python -m ceu.cli eval clip --gen-dir <gen_dir> --out <
 ## cluster GPU Workflow
 
 GPU validation runs on cluster (`namespace: my-namespace`, `NVIDIA-A100-SXM4-40GB`) mounting:
-- NFS `/data` for project code, shared datasets (`assets/datasets/`), and persisted outputs (`outputs/gpu_val/`)
+- NFS `/data` for project code, shared datasets (`assets/datasets/`), and persisted outputs (`outputs/gpu_val/`, `outputs/repro_tier_a/`)
 - RWX CephFS PVC `ceu-shared` at `/pvc` hosting the pre-built `/pvc/envs/ceu-cu126` Python 3.12 CUDA environment (`torch==2.14.1+cu126`) and Hugging Face caches (`/pvc/hf`)
 
-See [jobs/ceu-gpu-val.yaml](jobs/ceu-gpu-val.yaml) and [docs/env.md](docs/env.md) for job submission details, and [scripts/eval/sync_repro_docs.py](scripts/eval/sync_repro_docs.py) to sync `outputs/gpu_val/*/SUMMARY.json` back into [docs/adaptation_report.md](docs/adaptation_report.md) and [docs/repro/](docs/repro/).
+See [jobs/ceu-gpu-val.yaml](jobs/ceu-gpu-val.yaml), [jobs/ceu-repro-tier-a.yaml](jobs/ceu-repro-tier-a.yaml), and [docs/env.md](docs/env.md) for job submission details, and [scripts/eval/sync_tier_a_repro.py](scripts/eval/sync_tier_a_repro.py) (alongside [scripts/eval/sync_repro_docs.py](scripts/eval/sync_repro_docs.py)) to evaluate §6.2 pass rules and sync `outputs/repro_tier_a/*/REPRO_SUMMARY.json` back into `methods/*.yaml`, [docs/adaptation_report.md](docs/adaptation_report.md), and [docs/repro/](docs/repro/).
+
+### Validation Coverage (47 Methods)
+- **SD1.4 Paper Reproduction (`45 / 45` evaluated on cluster A100):** `26 / 45` **`repro-pass`** (`5` Wave 1–2 + `21` Tier A) and `19 / 45` **`repro-fail`** under §6.2 rules (`NudeNet` I2P-sexual-200 / RaB-79 / UDA-142 / P4D-151, `Van Gogh` UDA-50, `Imagenette-500`, and `COCO-1k` CLIP / `clean-fid`), with full metrics documented per method in [docs/repro/](docs/repro/) and [docs/adaptation_report.md](docs/adaptation_report.md) §5.
+- **Real-Weight Reference Equivalence (`11 / 11` audited):** `uce`, `rece`, `speed`, `trce_stage1`, `esd`, `salun`, `advunlearn`, `spm`, `eap`, `mace`, `cpe` verified against upstream or `reference` reference checkpoints.
+- **FLUX-Only Offline (`2 / 2`):** `eraseanything` and `mosaic` verified via offline `tiny_flux` CPU parity tests (`selftest-pass`) without downloading gated `FLUX.1-dev` weights.
 
 ---
 

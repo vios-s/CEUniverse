@@ -292,9 +292,25 @@ def _attach_gloce(backbone: Backbone, cfg: dict[str, Any], state: dict[str, torc
     setattr(backbone, "_gloce_layers", layers)
 
 
+def _attach_receler(backbone: Backbone, cfg: dict[str, Any], state: dict[str, torch.Tensor]) -> None:
+    from ceu.methods.receler import RecelerEraserBank
+
+    existing = getattr(backbone, "_receler_bank", None)
+    if existing is not None and hasattr(existing, "detach"):
+        existing.detach()
+
+    bank = RecelerEraserBank(backbone.unet, rank=int(cfg["rank"]))
+    bank.load_state_dict(state, strict=True)
+    bank.to(device=backbone.device, dtype=backbone.dtype)
+    bank.eval()
+    bank.attach()
+    setattr(backbone, "_receler_bank", bank)
+
+
 _GATED_LORA_ATTACHERS = {
     "cpe": _attach_cpe,
     "gloce": _attach_gloce,
+    "receler": _attach_receler,
 }
 
 

@@ -41,4 +41,4 @@ ported_from:
   - "Clean-room reimplementation of TICoE (CVPR 2026, arXiv:2604.15829)"
 cost_card:
   reported_time_s: 90.0
-status: selftest-pass
+status: repro-fail

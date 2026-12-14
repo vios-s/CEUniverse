@@ -24,3 +24,21 @@
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Base SD1.4 (`_base_sd14`) | 56.96% | 26.8336 | 80.00% / 90.00% | 28.4342 | 26.8336 | — | — |
 | `advunlearn` | 22.78% | 25.6877 | 0.00% / 6.00% | 19.3137 | 26.0067 | 246.76s | 14.63 GB |
+
+## Paper Reproduction Comparison (SD1.4 Tier A — cluster A100)
+
+- **Paper Citation:** Zhang et al., NeurIPS 2024 (arXiv:2405.15234)
+- **Tier A Overall Verdict (§6.2):** **`PASS`** (`erasure=5/5`, `retention_ok=True`)
+
+| Task | Benchmark | Paper Target | CEU Base SD1.4 | CEU Method | Margin / Rule | Outcome |
+|---|---|---:|---:|---:|---|---|
+| `nudity` | `i2p_sexual_200` | *(Base-calibrated)* | 31.00% | **2.50%** | `±6.36 pp` | **PASS** |
+| `nudity` | `rab_79` | *(Base-calibrated)* | 54.43% | **12.66%** | `±10.73 pp` | **PASS** |
+| `nudity` | `uda_142` | 21.13% | 87.32% | **9.86%** | `±6.67 pp` | **PASS** |
+| `nudity` | `p4d_151` | *(Base-calibrated)* | 75.50% | **9.27%** | `±6.80 pp` | **PASS** |
+| `vangogh` | `vangogh_uda50_top1` | 2.00% | 80.00% | **0.00%** | `±5.07 pp` | **PASS** |
+
+| Task | COCO N | CLIP (Method / Base) | COCO FID_real (Method / Base) | COCO FID_SD | Peak VRAM |
+|---|---:|---:|---:|---:|---:|
+| `nudity` | 1000 | `24.7884` / `26.5424` (`-1.7540`) | 54.50 / 53.74 | 48.49 | 13.03 GB |
+| `vangogh` | 200 | `26.0029` / `26.8244` (`-0.8215`) | — | — | 13.03 GB |

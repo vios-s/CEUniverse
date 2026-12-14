@@ -33,4 +33,4 @@ ported_from:
   - "third_party/erase-eval-upstream/train_methods/train_diffquickfix.py (No LICENSE file)"
 cost_card:
   reported_time_s: 2.0
-status: selftest-pass
+status: repro-pass
