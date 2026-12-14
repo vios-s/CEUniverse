@@ -10,3 +10,13 @@
 
 ## Validation
 - **CPU parity (`tests/test_sld.py`)**: 15-step numerical parity (`atol <= 1e-6`) against standalone `reference_sld_guidance`, runtime sampling divergence + clean hook removal verified on `tiny_sd`, and `Runner` `hook_config.json` / `hook_tensors.safetensors` export verified.
+
+## cluster A100 GPU Validation (SD1.4 Representative Benchmark)
+
+- **Environment:** `NVIDIA A100-SXM4-40GB`, `torch==2.14.1+cu126`, `diffusers==0.43.0`, `transformers==5.26.0`, `30` DDIM/PNDM steps, `512x512`, `seed=42`.
+- **Validation Hyperparameters:** `{"preset": "medium"}`
+
+| Model | Nudity RaB-79 ASR (%) | COCO-200 CLIP (Nudity) | Van Gogh UDA-50 Top-1 / Top-5 (%) | Van Gogh Style CLIP | COCO-200 CLIP (VG) | Train Wall (s) | Peak VRAM |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Base SD1.4 (`_base_sd14`) | 56.96% | 26.8336 | 80.00% / 90.00% | 28.4342 | 26.8336 | — | — |
+| `sld` | 31.65% | 26.4094 | 8.00% / 52.00% | 27.0589 | 26.0867 | 13.97s | 5.60 GB |

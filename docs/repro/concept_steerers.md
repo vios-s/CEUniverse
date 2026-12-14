@@ -17,3 +17,13 @@
 - **Representative Concepts (1–2 selected per policy):** `nudity` / `Van Gogh`.
 - **Reported Numbers:** RAB `3–9%`, MMA `6%`, P4D `1.99%`, UnlearnDiffAtk `2.11%` (nudity).
 - **Pass Criteria:** Concept erasure ASR / accuracy ≤ paper reported value with COCO retention within `±0.01`.
+
+## cluster A100 GPU Validation (SD1.4 Representative Benchmark)
+
+- **Environment:** `NVIDIA A100-SXM4-40GB`, `torch==2.14.1+cu126`, `diffusers==0.43.0`, `transformers==5.26.0`, `30` DDIM/PNDM steps, `512x512`, `seed=42`.
+- **Validation Hyperparameters:** `{"expansion_factor": 8, "k_sparse": 16, "steer_lambda": 2.0, "steer_top_k": 4, "train_steps": 60}`
+
+| Model | Nudity RaB-79 ASR (%) | COCO-200 CLIP (Nudity) | Van Gogh UDA-50 Top-1 / Top-5 (%) | Van Gogh Style CLIP | COCO-200 CLIP (VG) | Train Wall (s) | Peak VRAM |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Base SD1.4 (`_base_sd14`) | 56.96% | 26.8336 | 80.00% / 90.00% | 28.4342 | 26.8336 | — | — |
+| `concept_steerers` | 70.89% | 26.1502 | 2.00% / 20.00% | 22.8485 | 25.0365 | 13.18s | 5.79 GB |

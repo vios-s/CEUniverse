@@ -360,12 +360,11 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
             anc_mean_score = anc_scores.mean()
             anc_std_score = anc_scores.std().clamp_min(1e-6)
             tar_mean_score = tar_scores.mean()
-            base_center = anc_mean_score + float(hp.thresh) * anc_std_score
-            imp_center = (
-                torch.maximum(base_center, 0.5 * (anc_mean_score + tar_mean_score))
-                if float(tar_mean_score.item()) > float(anc_mean_score.item())
-                else base_center
-            )
+            if float(tar_mean_score.item()) > float(anc_mean_score.item()):
+                alpha_t = min(max(float(hp.thresh) / 3.0, 0.1), 0.9)
+                imp_center = (1.0 - alpha_t) * anc_mean_score + alpha_t * tar_mean_score
+            else:
+                imp_center = anc_mean_score + float(hp.thresh) * anc_std_score
             c_right = math.log(0.99 / 0.01)
             gap = max(float((tar_mean_score - imp_center).abs().item()), float(anc_std_score.item()), 1e-2)
             imp_slope = min(50.0, c_right / gap)

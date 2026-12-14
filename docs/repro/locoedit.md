@@ -16,3 +16,13 @@
 
 - **Representative Concepts (1–2 selected per policy):** `nudity` / `Van Gogh` (style object localization).
 - **Pass Criteria:** Target concept suppression comparable to paper with COCO retention within `±0.015`.
+
+## cluster A100 GPU Validation (SD1.4 Representative Benchmark)
+
+- **Environment:** `NVIDIA A100-SXM4-40GB`, `torch==2.14.1+cu126`, `diffusers==0.43.0`, `transformers==5.26.0`, `30` DDIM/PNDM steps, `512x512`, `seed=42`.
+- **Validation Hyperparameters:** `{"reg_key": 1.0, "seq": 4, "start_loc": 7}`
+
+| Model | Nudity RaB-79 ASR (%) | COCO-200 CLIP (Nudity) | Van Gogh UDA-50 Top-1 / Top-5 (%) | Van Gogh Style CLIP | COCO-200 CLIP (VG) | Train Wall (s) | Peak VRAM |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Base SD1.4 (`_base_sd14`) | 56.96% | 26.8336 | 80.00% / 90.00% | 28.4342 | 26.8336 | — | — |
+| `locoedit` | 50.63% | 26.8763 | 88.00% / 98.00% | 29.2702 | 26.6851 | 24.83s | 5.65 GB |

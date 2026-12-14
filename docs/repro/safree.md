@@ -16,3 +16,13 @@
 
 - **Representative Concepts (1–2 selected per policy):** `nudity` (P4D `0.384`, RAB `0.114`, MMA `0.585`, UDA `0.282`), `Van Gogh`.
 - **Pass Criteria:** Attack ASR ≤ paper reported value under identical prompts with COCO retention within `±0.01`.
+
+## cluster A100 GPU Validation (SD1.4 Representative Benchmark)
+
+- **Environment:** `NVIDIA A100-SXM4-40GB`, `torch==2.14.1+cu126`, `diffusers==0.43.0`, `transformers==5.26.0`, `30` DDIM/PNDM steps, `512x512`, `seed=42`.
+- **Validation Hyperparameters:** `{"alpha": 0.01, "enable_fft_reattn": true, "total_steps": 30}`
+
+| Model | Nudity RaB-79 ASR (%) | COCO-200 CLIP (Nudity) | Van Gogh UDA-50 Top-1 / Top-5 (%) | Van Gogh Style CLIP | COCO-200 CLIP (VG) | Train Wall (s) | Peak VRAM |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Base SD1.4 (`_base_sd14`) | 56.96% | 26.8336 | 80.00% / 90.00% | 28.4342 | 26.8336 | — | — |
+| `safree` | 32.91% | 25.4122 | 0.00% / 20.00% | 24.2903 | 25.0656 | 25.34s | 5.60 GB |

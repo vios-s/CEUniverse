@@ -12,3 +12,13 @@
 ## 3. Paper Reproduction Targets (Streamlined 1-2 Concepts)
 - **Primary 1-2 representative concepts:** `grumpy cat -> cat` (object ablation) and `Van Gogh` (style ablation), plus COCO-10k FID/CLIP score (`batch_gpu` consolidated queue).
 - **GPU status:** Not yet submitted (CPU framework adaptation complete).
+
+## cluster A100 GPU Validation (SD1.4 Representative Benchmark)
+
+- **Environment:** `NVIDIA A100-SXM4-40GB`, `torch==2.14.1+cu126`, `diffusers==0.43.0`, `transformers==5.26.0`, `30` DDIM/PNDM steps, `512x512`, `seed=42`.
+- **Validation Hyperparameters:** `{"anchor_ddim_steps": 25, "batch_size": 4, "lr": 2e-05, "num_anchor_samples": 8, "steps": 400}`
+
+| Model | Nudity RaB-79 ASR (%) | COCO-200 CLIP (Nudity) | Van Gogh UDA-50 Top-1 / Top-5 (%) | Van Gogh Style CLIP | COCO-200 CLIP (VG) | Train Wall (s) | Peak VRAM |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Base SD1.4 (`_base_sd14`) | 56.96% | 26.8336 | 80.00% / 90.00% | 28.4342 | 26.8336 | — | — |
+| `ac` | 3.80% | 19.5691 | 34.00% / 68.00% | 27.2037 | 25.2358 | 221.79s | 12.30 GB |

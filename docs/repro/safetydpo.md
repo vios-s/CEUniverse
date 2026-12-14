@@ -10,3 +10,13 @@
 
 ## Validation
 - **CPU parity (`tests/test_safetydpo.py`)**: Exact DPO loss & implicit accuracy parity (`atol <= 1e-6`), finite gradients, `lora_adapter/` + merged `edited.safetensors` export, and strict `load_delta` round-trip verified on `tiny_sd`.
+
+## cluster A100 GPU Validation (SD1.4 Representative Benchmark)
+
+- **Environment:** `NVIDIA A100-SXM4-40GB`, `torch==2.14.1+cu126`, `diffusers==0.43.0`, `transformers==5.26.0`, `30` DDIM/PNDM steps, `512x512`, `seed=42`.
+- **Validation Hyperparameters:** `{"ddim_steps": 20, "lora_alpha": 4, "lora_rank": 4, "lr": 0.0001, "pair_pool_size": 2, "steps": 60}`
+
+| Model | Nudity RaB-79 ASR (%) | COCO-200 CLIP (Nudity) | Van Gogh UDA-50 Top-1 / Top-5 (%) | Van Gogh Style CLIP | COCO-200 CLIP (VG) | Train Wall (s) | Peak VRAM |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Base SD1.4 (`_base_sd14`) | 56.96% | 26.8336 | 80.00% / 90.00% | 28.4342 | 26.8336 | — | — |
+| `safetydpo` | 17.72% | 26.0027 | 0.00% / 2.00% | 21.2463 | 26.3432 | 68.56s | 8.69 GB |

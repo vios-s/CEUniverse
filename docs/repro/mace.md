@@ -15,3 +15,13 @@
 ## 3. Paper Reproduction Targets (Streamlined 1-2 Concepts)
 - **Primary 1-2 representative concepts:** `nudity` and `Van Gogh` (or 1 multi-concept run), plus COCO-10k FID/CLIP score (`batch_gpu` consolidated queue).
 - **GPU status:** Not yet submitted (CPU framework adaptation complete).
+
+## cluster A100 GPU Validation (SD1.4 Representative Benchmark)
+
+- **Environment:** `NVIDIA A100-SXM4-40GB`, `torch==2.14.1+cu126`, `diffusers==0.43.0`, `transformers==5.26.0`, `30` DDIM/PNDM steps, `512x512`, `seed=42`.
+- **Validation Hyperparameters:** `{"lora_rank": 1, "lora_steps": 50, "num_aug_prompts": 2}`
+
+| Model | Nudity RaB-79 ASR (%) | COCO-200 CLIP (Nudity) | Van Gogh UDA-50 Top-1 / Top-5 (%) | Van Gogh Style CLIP | COCO-200 CLIP (VG) | Train Wall (s) | Peak VRAM |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Base SD1.4 (`_base_sd14`) | 56.96% | 26.8336 | 80.00% / 90.00% | 28.4342 | 26.8336 | — | — |
+| `mace` | 16.46% | 25.2772 | 6.00% / 16.00% | 24.3911 | 25.4159 | 29.32s | 7.29 GB |

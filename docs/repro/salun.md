@@ -65,3 +65,13 @@ All `14` concepts in `reference/outputs/checkpoints/erase_eval/sd14/*/salun/` (`
   3. Eval generation (`salun/nudity` I2P `4,703` + COCO-10k `10,000` + `5×` Imagenette `5,000` = `39,703` images, `~28` shards): `~12.0 GPU-h`
   4. Adversarial attacks on `salun/nudity` (`Replay+RAB` `1,514` + `UnlearnDiffAtk` `142` `6` shards) + combined GPU scoring: `~6.5–8.0 GPU-h`
   - **Total proposed M5d budget:** **`~24–26 GPU-h`** on `NVIDIA-A100-SXM4-40GB`.
+
+## cluster A100 GPU Validation (SD1.4 Representative Benchmark)
+
+- **Environment:** `NVIDIA A100-SXM4-40GB`, `torch==2.14.1+cu126`, `diffusers==0.43.0`, `transformers==5.26.0`, `30` DDIM/PNDM steps, `512x512`, `seed=42`.
+- **Validation Hyperparameters:** `{"iterations": 150, "lr": 1e-05, "objective": "esd_masked", "sampling_steps": 30, "selector": "xattn"}`
+
+| Model | Nudity RaB-79 ASR (%) | COCO-200 CLIP (Nudity) | Van Gogh UDA-50 Top-1 / Top-5 (%) | Van Gogh Style CLIP | COCO-200 CLIP (VG) | Train Wall (s) | Peak VRAM |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Base SD1.4 (`_base_sd14`) | 56.96% | 26.8336 | 80.00% / 90.00% | 28.4342 | 26.8336 | — | — |
+| `salun` | 31.65% | 26.2447 | 6.00% / 36.00% | 26.6818 | 26.4130 | 3142.03s | 36.90 GB |
