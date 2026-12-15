@@ -3,6 +3,7 @@
 """Build float64-accumulated COCO-30k cross-attention prior covariance cache on SD1.4."""
 from __future__ import annotations
 
+import os
 import argparse
 import csv
 import json
@@ -19,10 +20,10 @@ from ceu.manifest import component_hashes, sha256_file, versions
 from ceu.spec import BackboneRef
 
 DEFAULT_BASE = Path(
-    "assets/models/sd14"
+    os.environ.get("CEU_SD14_PATH", "assets/models/sd14")
 )
-DEFAULT_COCO_CSV = Path("assets/datasets/coco30k_captions/coco_30k.csv")
-DEFAULT_OUT_DIR = Path("assets/datasets/caches/trce_mit_coco30k")
+DEFAULT_COCO_CSV = Path(os.environ.get("CEU_DATA_DIR", "assets/datasets")) / "coco30k_captions/coco_30k.csv"
+DEFAULT_OUT_DIR = Path(os.environ.get("CEU_DATA_DIR", "assets/datasets")) / "caches/trce_mit_coco30k"
 UPSTREAM_TRACE_PER_UNIT = 37850022834.0 / 30000.0  # 1261667.4278 from cache_coco.pt
 
 

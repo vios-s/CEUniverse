@@ -50,9 +50,12 @@ CEUniverse/
 │   ├── runner.py             # Deterministic RunSpec executor
 │   └── spec.py               # Pydantic schemas (RunSpec, Done, MethodEntry)
 ├── scripts/
-│   └── eval/                 # cluster GPU validation runner & repro-doc sync tools
-├── jobs/                     # Kubernetes job templates for cluster (`my-namespace`) with CephFS PVC
+│   ├── prepare_datasets.py   # Download public evaluation prompt CSVs with SHA256SUMS
+│   └── eval/                 # GPU reproduction runners & repro-doc sync tools
+├── configs/                  # Ready-to-run RunSpec JSON examples
+├── jobs/                     # Parameterized Kubernetes job templates with CephFS PVC
 ├── tests/                    # Offline CPU unit, parity, equivalence & reload tests
+├── CITATION.cff              # Machine-readable citation metadata
 ├── docs/
 │   ├── plan.md               # Architecture, pinned stack, roadmap & validation protocol
 │   ├── env.md                # cluster environment compatibility & shared PVC documentation
@@ -67,29 +70,45 @@ CEUniverse/
 
 ### 1. Local CPU Environment (Offline Tests)
 
-Create the local virtualenv under `/tmp/ceu-venv` (symlinked at `.venv` to keep NFS clean and fast):
+Install editable CEUniverse cleanly with `pip` or build the local CPU virtualenv under `/tmp/ceu-venv` (symlinked at `.venv` to keep NFS clean and fast):
 
 ```bash
+pip install -e ".[dev,eval]"
+# Or reproduce exact hashed lockfile pins locally:
 bash scripts/setup_local_venv.sh
+```
+
+Stage the public prompt CSVs (`I2P`, `Imagenette`, `UnlearnDiffAtk`, `COCO-30k`) into `$CEU_DATA_DIR` (default `assets/datasets`):
+
+```bash
+python scripts/prepare_datasets.py --out-dir assets/datasets
 ```
 
 Validate all method YAML manifests and run the offline CPU test suite:
 
 ```bash
-PYTHONPATH=src .venv/bin/python -m ceu.cli registry validate
-.venv/bin/python -m pytest -q
+python -m ceu.cli registry validate
+python -m pytest -q
 ```
 
 Generate a tiny offline SD1.4 model directory for rapid prototyping:
 
 ```bash
-PYTHONPATH=src .venv/bin/python -m ceu.cli make-tiny /tmp/tiny_sd14 --seed 0
+python -m ceu.cli make-tiny /tmp/tiny_sd14 --seed 0
 ```
 
 ### 2. Running a Concept-Erasure Method
 
+Edit paths in any starter configuration under [configs/](configs/README.md) (for example [configs/uce_nudity_sd14.json](configs/uce_nudity_sd14.json) or [configs/esd_vangogh_sd14.json](configs/esd_vangogh_sd14.json)) and run:
+
 ```bash
-PYTHONPATH=src .venv/bin/python -m ceu.cli run <run_spec.json>
+python -m ceu.cli run configs/uce_nudity_sd14.json
+```
+
+To enforce strict commercial-only execution and block loading non-commercial methods (`ant`, `mace` under `src/ceu/methods_nc/`), set:
+
+```bash
+export CEU_DISABLE_NC=1
 ```
 
 `RunSpec` outputs atomic artifacts plus `DONE.json` recording exact versions, base weight hashes, git commit, wall time, VRAM, and parameter diffs.
@@ -120,18 +139,18 @@ PYTHONPATH=src .venv/bin/python -m ceu.cli eval clip --gen-dir <gen_dir> --out <
 
 ---
 
-## cluster GPU Workflow
+## Kubernetes / cluster GPU Workflow
 
-GPU validation runs on cluster (`namespace: my-namespace`, `NVIDIA-A100-SXM4-40GB`) mounting:
-- NFS `/data` for project code, shared datasets (`assets/datasets/`), and persisted outputs (`outputs/gpu_val/`, `outputs/repro_tier_a/`)
-- RWX CephFS PVC `ceu-shared` at `/pvc` hosting the pre-built `/pvc/envs/ceu-cu126` Python 3.12 CUDA environment (`torch==2.14.1+cu126`) and Hugging Face caches (`/pvc/hf`)
+Parameterized Kubernetes templates under [jobs/](jobs/README.md) support `NVIDIA-A100-SXM4-40GB` (`SD1.4`) and 80GB `A100`/`H100` (`FLUX.1-dev`) validation via `envsubst`:
+- Shared storage (`$CEU_DATA_DIR`) for project code, public datasets, and persisted outputs (`outputs/gpu_val/`, `outputs/repro_tier_a/`, `outputs/repro_flux/`)
+- Optional RWX CephFS PVC (`ceuniverse-shared` at `/pvc`) hosting a shared Python 3.12 CUDA environment (`/pvc/envs/ceu-cu126`, `torch==2.14.1+cu126`) and Hugging Face caches (`/pvc/hf`)
 
-See [jobs/ceu-gpu-val.yaml](jobs/ceu-gpu-val.yaml), [jobs/ceu-repro-tier-a.yaml](jobs/ceu-repro-tier-a.yaml), and [docs/env.md](docs/env.md) for job submission details, and [scripts/eval/sync_tier_a_repro.py](scripts/eval/sync_tier_a_repro.py) (alongside [scripts/eval/sync_repro_docs.py](scripts/eval/sync_repro_docs.py)) to evaluate §6.2 pass rules and sync `outputs/repro_tier_a/*/REPRO_SUMMARY.json` back into `methods/*.yaml`, [docs/adaptation_report.md](docs/adaptation_report.md), and [docs/repro/](docs/repro/).
+See [jobs/k8s-gpu-val.yaml](jobs/k8s-gpu-val.yaml), [jobs/k8s-gpu-repro-tier-a.yaml](jobs/k8s-gpu-repro-tier-a.yaml), [jobs/k8s-gpu-repro-flux.yaml](jobs/k8s-gpu-repro-flux.yaml), and [docs/env.md](docs/env.md) for job submission details, and [scripts/eval/sync_tier_a_repro.py](scripts/eval/sync_tier_a_repro.py) + [scripts/eval/sync_flux_repro.py](scripts/eval/sync_flux_repro.py) (alongside [scripts/eval/sync_repro_docs.py](scripts/eval/sync_repro_docs.py)) to evaluate §6.2 pass rules and sync metrics back into `methods/*.yaml`, `src/ceu/data/methods/*.yaml`, [docs/adaptation_report.md](docs/adaptation_report.md), and [docs/repro/](docs/repro/).
 
 ### Validation Coverage (47 Methods)
-- **SD1.4 Paper Reproduction (`45 / 45` evaluated on cluster A100):** `26 / 45` **`repro-pass`** (`5` Wave 1–2 + `21` Tier A) and `19 / 45` **`repro-fail`** under §6.2 rules (`NudeNet` I2P-sexual-200 / RaB-79 / UDA-142 / P4D-151, `Van Gogh` UDA-50, `Imagenette-500`, and `COCO-1k` CLIP / `clean-fid`), with full metrics documented per method in [docs/repro/](docs/repro/) and [docs/adaptation_report.md](docs/adaptation_report.md) §5.
-- **Real-Weight Reference Equivalence (`11 / 11` audited):** `uce`, `rece`, `speed`, `trce_stage1`, `esd`, `salun`, `advunlearn`, `spm`, `eap`, `mace`, `cpe` verified against upstream or `reference` reference checkpoints.
-- **FLUX-Only Offline (`2 / 2`):** `eraseanything` and `mosaic` verified via offline `tiny_flux` CPU parity tests (`selftest-pass`) without downloading gated `FLUX.1-dev` weights.
+- **SD1.4 Paper Reproduction (`45 / 45` evaluated on A100 GPUs):** `31 / 45` **`repro-pass`** (`5` Wave 1–2 + `26` Tier A) and `14 / 45` **`repro-fail`** under §6.2 rules (`NudeNet` I2P-sexual-200 / RaB-79 / UDA-142 / P4D-151, `Van Gogh` UDA-50, `Imagenette-500`, and `COCO-1k` CLIP / `clean-fid`), with full metrics documented per method in [docs/repro/](docs/repro/) and [docs/adaptation_report.md](docs/adaptation_report.md) §5.
+- **Real-Weight Reference Equivalence (`11 / 11` audited):** `uce`, `rece`, `speed`, `trce_stage1`, `esd`, `salun`, `advunlearn`, `spm`, `eap`, `mace`, `cpe` verified against upstream or archived reference checkpoints.
+- **`FLUX.1-dev` Generalisation (`7 / 7` evaluated on 80GB GPUs):** `uce`, `rece`, `speed`, `esd`, `eraseflow`, `eraseanything`, and `mosaic` all completed real-weight `FLUX.1-dev` runs (`6 / 7` pass Van Gogh style erasure + COCO-200 CLIP retention; `7 / 7` retain COCO-200 CLIP within `-0.43`; compact nudity runs remain `repro-fail` under strict dual-benchmark drop criteria, see [docs/adaptation_report.md](docs/adaptation_report.md) §6).
 
 ---
 

@@ -7,7 +7,7 @@ import math
 from pathlib import Path
 from typing import Any
 
-REPO_ROOT = Path(".")
+REPO_ROOT = Path(__file__).resolve().parents[2]
 PAPER_PATH = REPO_ROOT / "docs/repro/paper_tables/imagenette.json"
 METRICS_DIR = REPO_ROOT / "outputs/eval/metrics"
 OUT_JSON = METRICS_DIR / "imagenette_summary.json"

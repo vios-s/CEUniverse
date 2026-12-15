@@ -1,4 +1,5 @@
-# Adapted from ANT reference logic (isolated under tests/ alongside NTU NC policy audit).
+# Non-commercial mathematical test oracle for ANT (lileyang1210/ANT, NTU NTUITIVE Non-Commercial).
+# For research/test verification only; see src/ceu/methods_nc/LICENSE-NONCOMMERCIAL.md.
 """Standalone clean-room reference oracle for ANT early/late trajectory losses."""
 from __future__ import annotations
 

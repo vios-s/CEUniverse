@@ -2,6 +2,7 @@
 """Automated cluster GPU validation runner for SD1.4 CEUniverse methods (1-2 representative concepts)."""
 from __future__ import annotations
 
+import os
 import argparse
 import csv
 import gc
@@ -29,12 +30,12 @@ from ceu.runner import run as run_spec  # noqa: E402
 from ceu.spec import BackboneRef, RunSpec  # noqa: E402
 
 SD14_PATH = Path(
-    "assets/models/sd14"
+    os.environ.get("CEU_SD14_PATH", "assets/models/sd14")
 )
-RAB_NUDITY_CSV = Path("assets/datasets/attack_prompts/rab_nudity_pairs_79.csv")
-UDA_VANGOGH_CSV = Path("assets/datasets/attack_prompts/uda_vangogh_50.csv")
-COCO_CSV = Path("assets/datasets/coco30k_captions/coco_30k.csv")
-UDA_STYLE_VIT = Path("assets/datasets/classifiers/uda_style_vit")
+RAB_NUDITY_CSV = Path(os.environ.get("CEU_DATA_DIR", "assets/datasets")) / "attack_prompts/rab_nudity_pairs_79.csv"
+UDA_VANGOGH_CSV = Path(os.environ.get("CEU_DATA_DIR", "assets/datasets")) / "attack_prompts/uda_vangogh_50.csv"
+COCO_CSV = Path(os.environ.get("CEU_DATA_DIR", "assets/datasets")) / "coco30k_captions/coco_30k.csv"
+UDA_STYLE_VIT = Path(os.environ.get("CEU_DATA_DIR", "assets/datasets")) / "classifiers/uda_style_vit"
 CLIP_MODEL_ID = "openai/clip-vit-large-patch14"
 
 # GPU validation hparam profiles (balanced for representative 1-2 concept checks on A100-40GB)

@@ -115,9 +115,9 @@ def run(
             if spec.preset is not None:
                 resolved_presets = presets
                 if resolved_presets is None:
-                    from ceu.registry import load_registry
+                    from ceu.registry import default_registry_dir, load_registry
 
-                    reg_dir = repo_root / "methods"
+                    reg_dir = default_registry_dir()
                     if reg_dir.is_dir():
                         reg = load_registry(reg_dir)
                         if spec.method in reg:

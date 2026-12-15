@@ -27,7 +27,7 @@ from ceu.eval.metrics.imagenet_cls import ImagenetteClassifier
 from ceu.eval.metrics.nudenet import NudityScorer
 from ceu.eval.prompts import load_prompt_csv, load_prompt_preset
 from ceu.manifest import sha256_file, versions
-from ceu.registry import load_registry, registry_sha256
+from ceu.registry import default_registry_dir, load_registry, registry_sha256
 from ceu.runner import run as run_spec
 
 
@@ -79,7 +79,11 @@ def _build_parser() -> argparse.ArgumentParser:
     reg_sub = p_reg.add_subparsers(dest="reg_cmd", required=True)
     for name in ("list", "validate"):
         p_sub = reg_sub.add_parser(name)
-        p_sub.add_argument("--dir", default="methods", help="Registry directory (default: methods)")
+        p_sub.add_argument(
+            "--dir",
+            default=None,
+            help="Registry directory (default: auto-resolved local methods/ or packaged manifests)",
+        )
 
     sub.add_parser("env", help="Print installed Python and ML package versions as JSON")
 
@@ -210,8 +214,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.cmd == "registry":
-        entries = load_registry(args.dir)
-        sha = registry_sha256(args.dir)
+        reg_dir = Path(args.dir) if args.dir is not None else default_registry_dir()
+        entries = load_registry(reg_dir)
+        sha = registry_sha256(reg_dir)
         if args.reg_cmd == "list":
             summary = {
                 "count": len(entries),

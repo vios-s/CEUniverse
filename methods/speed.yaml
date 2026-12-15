@@ -96,7 +96,7 @@ original:
   checkpoints:
     - "assets/datasets/checkpoints/speed_official"
 ported_from:
-  - "third_party/SPEED (Apache-2.0)"
+  - "Ouxiang-Li/SPEED (Apache-2.0)"
 cost_card:
   edit_wall_seconds_cpu: 21.57
   edit_wall_seconds_gpu: 24.88

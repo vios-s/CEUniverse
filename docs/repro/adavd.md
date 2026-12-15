@@ -3,7 +3,7 @@
 - **Method ID:** `adavd`
 - **Paper:** Wang et al., *"Precise, Fast, and Low-cost Concept Erasure in Value Space: Orthogonal Complement Matters"*, CVPR 2025 (`arXiv:2411.12352`).
 - **Family / Output:** `inference_hook` / `hook_config` (training-free orthogonal complement projection subtraction across cross-attention values with sigmoid gating and Gram-Schmidt multi-concept basis; writes `hook_config.json` + `hook_tensors.safetensors` with zero UNet weight changes).
-- **Ported / Clean-Room Source:** Reimplemented cleanly from `third_party/erase-eval/train_methods/train_adavd.py`, generalizing away hardcoded `77`/`16`/`640` shapes and global `ORTHO_DECOMP_STORAGE` state.
+- **Ported / Clean-Room Source:** Reimplemented cleanly from `fmp453/erase-eval/train_methods/train_adavd.py`, generalizing away hardcoded `77`/`16`/`640` shapes and global `ORTHO_DECOMP_STORAGE` state.
 
 ## CPU Equivalence Status
 

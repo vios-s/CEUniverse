@@ -3,7 +3,7 @@
 - **Method ID:** `stereo`
 - **Paper:** Srivatsa et al., *"STEREO: A Two-Stage Framework for Adversarially Robust Concept Erasing"*, CVPR 2025 (`arXiv:2408.16807`).
 - **Family / Output:** `finetune` / `delta` (Stage 1 iterative APG erasure + Concept Inversion adversarial prompt discovery; Stage 2 compositional APG unlearning from clean base weights).
-- **Ported / Clean-Room Source:** Reimplemented cleanly from `third_party/erase-eval/train_methods/train_stereo.py`, fixing the upstream `train_data_dir` duplicate-keyword `SyntaxError`, removing tokenizer mutation (`resize_token_embeddings`), and running Concept Inversion in-memory via `encode_from_embeddings`.
+- **Ported / Clean-Room Source:** Reimplemented cleanly from `fmp453/erase-eval/train_methods/train_stereo.py`, fixing the upstream `train_data_dir` duplicate-keyword `SyntaxError`, removing tokenizer mutation (`resize_token_embeddings`), and running Concept Inversion in-memory via `encode_from_embeddings`.
 
 ## CPU Equivalence Status
 

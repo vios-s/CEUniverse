@@ -47,7 +47,7 @@ original:
   licence: "no licence stated"
   checkpoints: []
 ported_from:
-  - "TRCE arXiv:2503.07389 paper + third_party/TRCE/run_trce_stage2.py"
+  - "TRCE arXiv:2503.07389 paper & ddgoodgood/TRCE::run_trce_stage2.py"
 cost_card:
   reported_steps: 300
 status: repro-pass

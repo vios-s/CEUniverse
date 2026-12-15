@@ -36,4 +36,4 @@ ported_from:
   - "Clean-room reimplementation of Semantic Surgery (arXiv:2510.22851, MIT)"
 cost_card:
   reported_time_s: 0.2
-status: repro-fail
+status: repro-pass

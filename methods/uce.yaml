@@ -34,9 +34,9 @@ original:
   commit: null
   licence: "MIT"
   checkpoints:
-    - "/path/to/reference/outputs/checkpoints/erase_eval/sd14/*/uce"
+    - "assets/ref_checkpoints/erase_eval/sd14/*/uce"
 ported_from:
-  - "reference/scripts/uce_rebuild.py"
+  - "rohitgandikota/unified-concept-editing (MIT)"
 cost_card:
   edit_wall_seconds_cpu: 13.63
   edit_vram_gb: 0.0

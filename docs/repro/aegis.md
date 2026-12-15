@@ -3,7 +3,7 @@
 - **Method ID:** `aegis`
 - **Paper:** Li et al., *"AEGIS: Adversarial Unlearning with Dynamic Gradient Regularization"*, ICLR 2026 (`arXiv:2602.06771`).
 - **Family / Output:** `finetune` / `delta` (soft-prompt attack + Dynamic Gradient Regularization projecting conflicting gradients orthogonally away from base parameter drift without external retain data).
-- **Ported / Clean-Room Source:** Clean-room port of `third_party/AEGIS/train-scripts/AEGIS.py` (CC-BY-4.0) from CompVis `ldm` to `diffusers` `SDUNetBackbone`.
+- **Ported / Clean-Room Source:** Clean-room port of `AEGIS/train-scripts/AEGIS.py` (CC-BY-4.0) from CompVis `ldm` to `diffusers` `SDUNetBackbone`.
 
 ## CPU Equivalence Status
 

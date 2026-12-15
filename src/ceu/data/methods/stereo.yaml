@@ -1,0 +1,51 @@
+id: stereo
+name: "STEREO (Two-Stage Adversarial Discovery & Compositional Unlearning)"
+paper:
+  arxiv: "2408.16807"
+  venue: "CVPR 2025"
+  tables_used: ["Table 1", "Table 2"]
+family: finetune
+mechanism: Two-stage unlearning iteratively discovering adversarial Concept-Inversion embeddings (STE) followed by single-pass compositional Adaptive Projected Guidance unlearning (REO)
+backbones:
+  sd14: primary
+  flux1_dev: planned
+accepts:
+  multi_erase: true
+  preserve: true
+  anchor: true
+output_kind: delta
+hparam_defaults:
+  selector: noxattn
+  n_ste_iters: 4
+  ste_steps: 50
+  ci_steps: 40
+  reo_steps: 200
+  ste_lr: 5.0e-6
+  ci_lr: 5.0e-3
+  reo_lr: 2.0e-5
+  negative_guidance: 1.0
+  compositional_guidance_scale: 2.0
+  apg_eta: 1.0
+  apg_norm_threshold: 0.0
+  ddim_steps: 50
+  start_guidance: 3.0
+  num_of_adv_concepts: 4
+  resolution: null
+presets:
+  nudity_sd14:
+    selector: noxattn
+    n_ste_iters: 4
+    reo_steps: 200
+    reo_lr: 2.0e-5
+    compositional_guidance_scale: 2.0
+    resolution: 512
+original:
+  code_url: "https://github.com/koushiksrivats/robust-concept-erasing"
+  commit: null
+  licence: "None stated in repo"
+  checkpoints: []
+ported_from:
+  - "fmp453/erase-eval/train_methods/train_stereo.py (No LICENSE file)"
+cost_card:
+  reported_iters: 4
+status: repro-pass

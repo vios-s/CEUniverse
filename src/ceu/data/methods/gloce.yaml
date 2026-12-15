@@ -1,0 +1,50 @@
+id: gloce
+name: "GLoCE (Localized Concept Erasure via Gated Low-Rank Adaptation)"
+paper:
+  arxiv: "2503.12356"
+  venue: "CVPR 2025"
+  tables_used: ["Table 1", "Table 2"]
+family: gated_adapter
+mechanism: Training-free SVD subspace projection onto surrogate activations coupled with calibrated cosine-subspace gating on UNet cross-attention outputs
+backbones:
+  sd14: primary
+  flux1_dev: planned
+accepts:
+  multi_erase: true
+  preserve: true
+  anchor: true
+output_kind: lora
+hparam_defaults:
+  scope: unet_ca_v
+  gate_rank: 1
+  update_rank: 4
+  degen_rank: 4
+  alpha: 1.0
+  eta: 1.0
+  thresh: 1.5
+  rollout_steps: 6
+  start_timestep: 1
+  end_timestep: 4
+  apply_after_step: 0
+  use_gate: true
+  skip_bos: true
+  max_anchors: 6
+  resolution: null
+presets:
+  nudity_sd14:
+    scope: unet_ca_v
+    gate_rank: 1
+    update_rank: 4
+    degen_rank: 4
+    thresh: 1.5
+    resolution: 512
+original:
+  code_url: "https://github.com/Hyun1A/GLoCE"
+  commit: null
+  licence: "None stated in repo"
+  checkpoints: []
+ported_from:
+  - "fmp453/erase-eval/train_methods/train_gloce.py (No LICENSE file)"
+cost_card:
+  reported_time_s: 120.0
+status: repro-fail

@@ -28,6 +28,28 @@ from ceu.backbones.base import BackboneFamily, ParamRole, TargetSpace, TextCond
 from ceu.manifest import component_hashes
 
 
+def set_flux_scheduler_timesteps(
+    scheduler: FlowMatchEulerDiscreteScheduler,
+    num_steps: int,
+    device: str | torch.device,
+    *,
+    image_seq_len: int = 1024,
+) -> None:
+    """Configure FlowMatch timesteps, computing resolution shift ``mu`` when dynamic shifting is enabled."""
+    cfg = scheduler.config
+    if getattr(cfg, "use_dynamic_shifting", False):
+        base_seq_len = int(getattr(cfg, "base_image_seq_len", 256) or 256)
+        max_seq_len = int(getattr(cfg, "max_image_seq_len", 4096) or 4096)
+        base_shift = float(getattr(cfg, "base_shift", 0.5) or 0.5)
+        max_shift = float(getattr(cfg, "max_shift", 1.15) or 1.15)
+        slope = (max_shift - base_shift) / max(max_seq_len - base_seq_len, 1)
+        intercept = base_shift - slope * base_seq_len
+        mu = float(image_seq_len) * slope + intercept
+        scheduler.set_timesteps(int(num_steps), device=device, mu=mu)
+    else:
+        scheduler.set_timesteps(int(num_steps), device=device)
+
+
 class _FluxAttentionCaptureProcessor:
     """Explicit-softmax dual/single-stream processor recording head-averaged [B, L_img, L_txt] probs."""
 
@@ -399,9 +421,10 @@ class FluxBackbone:
         x_noisy = (1.0 - sigma) * x0.float() + sigma * noise.float()
         return x_noisy.to(dtype=x0.dtype)
 
-    def timesteps(self, n_steps: int) -> torch.Tensor:
+    def timesteps(self, n_steps: int, *, size: int | None = None) -> torch.Tensor:
         sched = FlowMatchEulerDiscreteScheduler.from_config(self.scheduler.config)
-        sched.set_timesteps(int(n_steps), device=self.device)
+        shape, _img_ids = self.default_packed_latent_shape(1, size=size)
+        set_flux_scheduler_timesteps(sched, int(n_steps), self.device, image_seq_len=shape[1])
         return sched.timesteps
 
     @torch.no_grad()
@@ -415,13 +438,13 @@ class FluxBackbone:
         uncond: TextCond | None = None,
         size: int | None = None,
     ) -> torch.Tensor:
-        sched = FlowMatchEulerDiscreteScheduler.from_config(self.scheduler.config)
-        sched.set_timesteps(int(n_steps), device=self.device)
         bs = cond.tokens.shape[0]
+        shape, img_ids = self.default_packed_latent_shape(bs, size=size)
+        sched = FlowMatchEulerDiscreteScheduler.from_config(self.scheduler.config)
+        set_flux_scheduler_timesteps(sched, int(n_steps), self.device, image_seq_len=shape[1])
         if uncond is None and not getattr(self.transformer.config, "guidance_embeds", False):
             uncond = self.encode([""] * bs, grad=False)
 
-        shape, img_ids = self.default_packed_latent_shape(bs, size=size)
         cond_with_ids = TextCond(
             tokens=cond.tokens,
             pooled=cond.pooled,

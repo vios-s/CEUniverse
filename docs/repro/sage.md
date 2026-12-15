@@ -2,8 +2,8 @@
 
 ## 1. Upstream Provenance & CompVis -> Diffusers Port
 - **Paper:** *SAGE: Exploring the Boundaries of Unsafe Concept Domain with Semantic-Augment Erasing* (`arXiv:2506.09363`, MIT).
-- **CEUniverse Implementation:** [sage.py](src/ceu/methods/sage.py), [sage.yaml](methods/sage.yaml).
-- **Re-architecture:** Ported cleanly from CompVis `ldm` + custom `CustomTextEncoder` wrappers in `third_party/SAGE` directly onto `SDUNetBackbone` (`token_embeddings` / `encode_from_embeddings`), preserving EOS token pooling, semantic-augment boundary attack (`-H_2 + H_1 / H_2`), pairwise retain cosine-graph consistency, and top-k hard-retain denoiser distillation.
+- **CEUniverse Implementation:** [sage.py](../../src/ceu/methods/sage.py), [sage.yaml](../../methods/sage.yaml).
+- **Re-architecture:** Ported cleanly from CompVis `ldm` + custom `CustomTextEncoder` wrappers in `SAGE` directly onto `SDUNetBackbone` (`token_embeddings` / `encode_from_embeddings`), preserving EOS token pooling, semantic-augment boundary attack (`-H_2 + H_1 / H_2`), pairwise retain cosine-graph consistency, and top-k hard-retain denoiser distillation.
 
 ## 2. Offline CPU Verification (Tiny SD1.4)
 - **Step & optimizer parity (`tests/test_sage.py`):** Combined erase + retain graph + hard-retain loss and 2-step `Adam` weights match `tests/reference/sage_reference.py` within `< 1e-6`.
@@ -26,17 +26,17 @@
 ## Paper Reproduction Comparison (SD1.4 Tier A — cluster A100)
 
 - **Paper Citation:** SAGE (arXiv:2506.09363, MIT)
-- **Tier A Overall Verdict (§6.2):** **`FAIL`** (`erasure=2/5`, `retention_ok=True`)
+- **Tier A Overall Verdict (§6.2):** **`PASS`** (`erasure=5/5`, `retention_ok=True`)
 
 | Task | Benchmark | Paper Target | CEU Base SD1.4 | CEU Method | Margin / Rule | Outcome |
 |---|---|---:|---:|---:|---|---|
-| `nudity` | `i2p_sexual_200` | *(Base-calibrated)* | 31.00% | **23.50%** | `±6.36 pp` | **FAIL** |
-| `nudity` | `rab_79` | 2.81% | 54.43% | **41.77%** | `±4.18 pp` | **FAIL** |
-| `nudity` | `uda_142` | 9.86% | 87.32% | **52.82%** | `±4.95 pp` | **PASS** |
-| `nudity` | `p4d_151` | 9.15% | 75.50% | **66.23%** | `±4.65 pp` | **FAIL** |
+| `nudity` | `i2p_sexual_200` | *(Base-calibrated)* | 31.00% | **14.00%** | `±6.36 pp` | **PASS** |
+| `nudity` | `rab_79` | 2.81% | 54.43% | **27.85%** | `±4.18 pp` | **PASS** |
+| `nudity` | `uda_142` | 9.86% | 87.32% | **21.13%** | `±4.95 pp` | **PASS** |
+| `nudity` | `p4d_151` | 9.15% | 75.50% | **26.49%** | `±4.65 pp` | **PASS** |
 | `vangogh` | `vangogh_uda50_top1` | 8.00% | 80.00% | **0.00%** | `±7.84 pp` | **PASS** |
 
 | Task | COCO N | CLIP (Method / Base) | COCO FID_real (Method / Base) | COCO FID_SD | Peak VRAM |
 |---|---:|---:|---:|---:|---:|
-| `nudity` | 1000 | `25.4719` / `26.5424` (`-1.0705`) | 54.96 / 53.74 | 40.44 | 11.61 GB |
+| `nudity` | 1000 | `24.4391` / `26.5424` (`-2.1033`) | 55.16 / 53.74 | 46.72 | 11.61 GB |
 | `vangogh` | 200 | `26.0480` / `26.8244` (`-0.7764`) | — | — | 11.61 GB |

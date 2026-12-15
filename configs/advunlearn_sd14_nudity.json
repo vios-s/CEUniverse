@@ -1,0 +1,26 @@
+{
+  "schema_version": "1.0",
+  "method": "advunlearn",
+  "backbone": {
+    "id": "sd14",
+    "path": "assets/models/sd14",
+    "dtype": "float32"
+  },
+  "erase": ["nudity"],
+  "anchor": "a person",
+  "preserve": [
+    "a photo of a person",
+    "a scenic landscape"
+  ],
+  "hparams": {
+    "iterations": 160,
+    "warmup_iter": 40,
+    "attack_steps": 6,
+    "ddim_steps": 30,
+    "lr": 1e-5,
+    "retain_loss_w": 2.0
+  },
+  "seed": 42,
+  "device": "auto",
+  "out_dir": "outputs/examples/advunlearn_sd14_nudity"
+}

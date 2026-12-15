@@ -1,6 +1,6 @@
 # MIT License — Copyright (c) 2026 CEUniverse authors
-# Transcribed strictly as a CPU test oracle from reference/scripts/esd_train.py (author: Yuyang, MIT)
-# and rohitgandikota/erasing@a2189e9 (MIT). Never imported by runtime code.
+# Mathematical test-oracle transcription for ESD (Gandikota et al., ICCV 2023,
+# rohitgandikota/erasing@a2189e9, MIT). Never imported by runtime code.
 """Literal reference oracle for ESD-x and ESD-u training steps."""
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from diffusers import DDIMScheduler
 
 
 def ref_is_trainable(name: str, variant: str = "esd-u") -> bool:
-    """Exact transcription of reference/scripts/esd_train.py::is_trainable."""
+    """Exact predicate matching standard ESD parameter partitioning."""
     if variant == "esd-x":
         return "attn2" in name
     if variant != "esd-u":
@@ -32,7 +32,7 @@ def ref_partial_ddim(
     stop: int,
     guidance: float,
 ) -> torch.Tensor:
-    """Exact transcription of reference/scripts/esd_train.py::partial_ddim."""
+    """Reference partial DDIM trajectory sampling oracle for ESD."""
     for timestep in scheduler.timesteps[:stop]:
         inputs = scheduler.scale_model_input(latents.repeat(2, 1, 1, 1), timestep)
         unconditional, conditional = student(

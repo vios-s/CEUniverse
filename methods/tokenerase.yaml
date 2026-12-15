@@ -35,7 +35,7 @@ original:
   licence: "None stated in repo"
   checkpoints: []
 ported_from:
-  - "third_party/erase-eval-upstream/train_methods/{train_token_erase,utils_token_erase}.py (No LICENSE file)"
+  - "fmp453/erase-eval/train_methods/{train_token_erase,utils_token_erase}.py (No LICENSE file)"
 cost_card:
   reported_steps: 500
 status: repro-fail

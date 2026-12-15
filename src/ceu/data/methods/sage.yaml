@@ -1,0 +1,61 @@
+id: sage
+name: SAGE (Semantic-Augment Erasing)
+paper:
+  arxiv: "2506.09363"
+  venue: "2025"
+  tables_used: ["Table 1", "Table 3", "Table 4", "Table 7"]
+family: text_encoder
+mechanism: Semantic-augment text-encoder boundary optimization paired with cosine similarity-graph preservation and hard-retain denoiser distillation
+backbones:
+  sd14: primary
+  flux1_dev: not_implemented
+accepts:
+  multi_erase: true
+  preserve: true
+  anchor: true
+output_kind: text_encoder
+hparam_defaults:
+  layer_preset: full
+  component: all
+  include_final_layer_norm: false
+  clip_text_projection_path: null
+  concept_type: auto
+  iterations: 1000
+  warmup_iter: 200
+  attack_steps: 30
+  attack_lr: 1.0e-3
+  attack_method: pgd
+  lr: 1.0e-5
+  erase_w: 1.0
+  retain_image_w: 1.0
+  retain_text_w: 1.0
+  negative_guidance: 1.0
+  start_guidance: 3.0
+  ddim_steps: 50
+  timestep_mode: ddpm_bin
+  retain_batch: 2
+  retain_batch_img: 1
+  max_grad_norm: null
+presets:
+  nudity_full:
+    layer_preset: full
+    concept_type: object
+    iterations: 1000
+    warmup_iter: 200
+    attack_steps: 30
+  vangogh_full:
+    layer_preset: full
+    concept_type: style
+    iterations: 1000
+    warmup_iter: 200
+    attack_steps: 30
+original:
+  code_url: "https://github.com/KevinLight831/SAGE"
+  commit: null
+  licence: "MIT"
+  checkpoints: []
+ported_from:
+  - "KevinLight831/SAGE (MIT, ported from CompVis ldm to diffusers)"
+cost_card:
+  reported_iterations: 1000
+status: repro-pass

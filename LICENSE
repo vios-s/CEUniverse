@@ -19,3 +19,15 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---
+
+Dual-Boundary Exception for `src/ceu/methods_nc/`:
+- All core framework modules (`src/ceu/backbones/`, `src/ceu/ops/`, `src/ceu/eval/`,
+  `src/ceu/methods/`, CLI, runner, and scripts) are licensed under the MIT License above.
+- The isolated subpackage `src/ceu/methods_nc/` (`mace.py` and `ant.py`) is adapted
+  from upstream NTU research code under non-commercial research-only licences
+  (S-Lab License 1.0 / NTU NTUITIVE Non-Commercial). See
+  `src/ceu/methods_nc/LICENSE-NONCOMMERCIAL.md` for full terms. Commercial users
+  can disable loading `src/ceu/methods_nc/` at runtime via `CEU_DISABLE_NC=1` or
+  remove `src/ceu/methods_nc/` cleanly without affecting any of the 45 MIT/Apache/BSD methods.

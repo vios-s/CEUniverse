@@ -60,7 +60,7 @@ original:
   licence: "None stated in repo"
   checkpoints: []
 ported_from:
-  - "third_party/EraseFlow (MIT)"
+  - "Abhiramkns/EraseFlow (MIT)"
 cost_card:
   reported_epochs: 40
 status: repro-pass

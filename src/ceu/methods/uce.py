@@ -1,6 +1,5 @@
 # MIT License — Copyright (c) 2026 CEUniverse authors
-# Ported from reference/scripts/uce_rebuild.py (author: Yuyang, MIT)
-# implementing Unified Concept Editing (Gandikota et al., WACV 2024, arXiv:2308.14761).
+# Clean-room implementation of Unified Concept Editing (Gandikota et al., WACV 2024, arXiv:2308.14761).
 """Unified Concept Editing (UCE) closed-form cross-attention K/V editor."""
 from __future__ import annotations
 

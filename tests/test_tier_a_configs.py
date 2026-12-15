@@ -85,3 +85,20 @@ def test_tier_a_specs_cover_all_40_methods_and_validate_hparams() -> None:
             assert t_name in ta.TASK_DEFS
             hp = mod.HParams(**t_cfg["hparams"])
             assert hp is not None
+
+
+def test_flux_repro_specs_validate_against_method_hparams() -> None:
+    path = REPO_ROOT / "scripts" / "eval" / "gpu_repro_flux.py"
+    spec = importlib.util.spec_from_file_location("gpu_repro_flux", path)
+    assert spec is not None and spec.loader is not None
+    flux = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(flux)
+
+    expected = {"uce", "rece", "speed", "esd", "eraseflow", "eraseanything", "mosaic"}
+    assert set(flux.FLUX_SPECS.keys()) == expected
+    for method_id, entry in flux.FLUX_SPECS.items():
+        mod = get_method_module(method_id)
+        for t_cfg in entry["tasks"]:
+            assert t_cfg["task"] in flux.FLUX_TASK_DEFS
+            hp = mod.HParams(**t_cfg["hparams"])
+            assert hp is not None

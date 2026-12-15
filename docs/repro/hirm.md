@@ -3,7 +3,7 @@
 - **Method ID:** `hirm`
 - **Paper / Source:** Unlearning via CLIP representation misdirection (`third_party/HiRM/train.py`, MIT-compatible implementation referencing HuggingFace Textual Inversion & WMDP RMU).
 - **Family / Output:** `text_encoder` / `text_encoder` (steers final encoder layer `self_attn.out_proj` activations toward a positive random unit vector scaled by `steering_coeff`, tuning early transformer blocks while keeping UNet frozen).
-- **Ported / Clean-Room Source:** Reimplemented cleanly from `third_party/HiRM/train.py` & `utils.py`, replacing hardcoded `layers[11]` with dynamic `layers[target_layer]` (`-1`), safe module prefix matching, and guaranteed hook removal.
+- **Ported / Clean-Room Source:** Reimplemented cleanly from `HiRM/train.py` & `utils.py`, replacing hardcoded `layers[11]` with dynamic `layers[target_layer]` (`-1`), safe module prefix matching, and guaranteed hook removal.
 
 ## CPU Equivalence Status
 

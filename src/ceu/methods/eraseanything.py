@@ -23,6 +23,7 @@ from diffusers import FlowMatchEulerDiscreteScheduler
 from pydantic import BaseModel, ConfigDict, Field
 
 from ceu.backbones.base import TextCond
+from ceu.backbones.flux_mmdit import set_flux_scheduler_timesteps
 from ceu.ops.attention import capture_flux_cross_attention
 from ceu.ops.lora import (
     attach_peft_lora,
@@ -30,7 +31,6 @@ from ceu.ops.lora import (
     merge_and_unload_peft_lora,
 )
 from ceu.ops.params import (
-    clone_frozen_unet,
     snapshot_parameters_cpu,
     summarize_parameter_edits,
 )
@@ -66,6 +66,7 @@ class HParams(BaseModel):
     adv_eps: float = Field(default=0.1, ge=0.0)
     sampling_steps: int = Field(default=28, ge=1)
     max_grad_norm: float = Field(default=1.0, ge=0.0)
+    gradient_checkpointing: bool | None = None
 
 
 def _resolve_anchors(spec: RunSpec) -> list[str]:
@@ -191,12 +192,12 @@ def run(backbone: Any, spec: RunSpec, hp: HParams, logger: logging.Logger) -> di
         vae.requires_grad_(False)
 
     orig_dtype = backbone.transformer.dtype
-    if orig_dtype != torch.float32:
+    work_dtype = orig_dtype
+    if backbone.device.type == "cpu" and orig_dtype != torch.float32:
         backbone.transformer.to(dtype=torch.float32)
+        work_dtype = torch.float32
 
-    teacher = clone_frozen_unet(backbone)
     before_cpu = snapshot_parameters_cpu(backbone)
-    base_tr_snapshot = {k: p.detach().cpu().clone() for k, p in backbone.transformer.named_parameters()}
 
     init_arg: bool | str = "gaussian" if hp.init_lora_weights == "gaussian" else True
     peft_tr = attach_peft_lora(
@@ -206,6 +207,13 @@ def run(backbone: Any, spec: RunSpec, hp: HParams, logger: logging.Logger) -> di
         lora_alpha=hp.lora_alpha,
         init_lora_weights=init_arg,
     )
+    use_gc = (
+        hp.gradient_checkpointing
+        if hp.gradient_checkpointing is not None
+        else backbone.device.type != "cpu"
+    )
+    if use_gc and hasattr(peft_tr, "enable_gradient_checkpointing"):
+        peft_tr.enable_gradient_checkpointing()
     backbone.transformer = peft_tr
     lora_params = [p for p in peft_tr.parameters() if p.requires_grad]
     if not lora_params:
@@ -221,16 +229,16 @@ def run(backbone: Any, spec: RunSpec, hp: HParams, logger: logging.Logger) -> di
         if not prompt_list:
             return []
         c = backbone.encode(prompt_list, grad=False)
-        txt_ids = c.extras["txt_ids"].detach().to(device=backbone.device, dtype=torch.float32)
+        txt_ids = c.extras["txt_ids"].detach().to(device=backbone.device, dtype=work_dtype)
         out: list[TextCond] = []
         for idx in range(len(prompt_list)):
             out.append(
                 TextCond(
-                    tokens=c.tokens[idx : idx + 1].detach().to(device=backbone.device, dtype=torch.float32),
-                    pooled=c.pooled[idx : idx + 1].detach().to(device=backbone.device, dtype=torch.float32),
+                    tokens=c.tokens[idx : idx + 1].detach().to(device=backbone.device, dtype=work_dtype),
+                    pooled=c.pooled[idx : idx + 1].detach().to(device=backbone.device, dtype=work_dtype),
                     mask=c.mask[idx : idx + 1].detach(),
                     eot_index=c.eot_index[idx : idx + 1].detach(),
-                    extras={"txt_ids": txt_ids, "img_ids": img_ids.to(device=backbone.device, dtype=torch.float32)},
+                    extras={"txt_ids": txt_ids, "img_ids": img_ids.to(device=backbone.device, dtype=work_dtype)},
                 )
             )
         return out
@@ -246,14 +254,23 @@ def run(backbone: Any, spec: RunSpec, hp: HParams, logger: logging.Logger) -> di
             e_emb, e_ids, e_mask = backbone.token_embeddings([p])
             erase_tok_data.append(
                 (
-                    e_emb.detach().to(device=backbone.device, dtype=torch.float32),
+                    e_emb.detach().to(device=backbone.device, dtype=work_dtype),
                     e_ids.detach().to(device=backbone.device),
                     e_mask.detach().to(device=backbone.device),
                 )
             )
 
+    offloaded_mods: list[nn.Module] = []
+    if backbone.device.type != "cpu" and hp.adv_steps == 0:
+        for mod in (*backbone.text_encoders(), getattr(backbone, "vae", None)):
+            if mod is not None:
+                mod.to("cpu")
+                offloaded_mods.append(mod)
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+
     scheduler = FlowMatchEulerDiscreteScheduler.from_config(backbone.scheduler.config)
-    scheduler.set_timesteps(hp.sampling_steps, device=backbone.device)
+    set_flux_scheduler_timesteps(scheduler, hp.sampling_steps, backbone.device, image_seq_len=shape[1])
     num_train_t = int(getattr(scheduler.config, "num_train_timesteps", 1000))
 
     optimizer = torch.optim.AdamW(lora_params, lr=hp.lr, betas=(0.9, 0.999), eps=1e-8)
@@ -265,28 +282,30 @@ def run(backbone: Any, spec: RunSpec, hp: HParams, logger: logging.Logger) -> di
         for step_idx in range(hp.iterations):
             c_idx = 0 if len(erase_prompts) == 1 else rng.randrange(len(erase_prompts))
             t_idx = rng.randrange(len(scheduler.timesteps))
-            t_val = scheduler.timesteps[t_idx].to(device=backbone.device, dtype=torch.float32)
+            t_val = scheduler.timesteps[t_idx].to(device=backbone.device, dtype=work_dtype)
 
-            x0 = torch.randn(shape, generator=gen, dtype=torch.float32).to(backbone.device)
-            noise = torch.randn(shape, generator=gen, dtype=torch.float32).to(backbone.device)
-            x_t = backbone.add_noise(x0, noise, t_val)
+            x0 = torch.randn(shape, generator=gen, dtype=work_dtype).to(backbone.device)
+            noise = torch.randn(shape, generator=gen, dtype=work_dtype).to(backbone.device)
+            x_t = backbone.add_noise(x0, noise, t_val).to(dtype=work_dtype)
 
             erase_c = erase_conds[c_idx]
             anchor_c = anchor_conds[c_idx]
 
+            peft_tr.eval()
             with torch.no_grad():
-                v_anchor_t = _predict_flux_model(
-                    teacher, x_t, t_val, anchor_c, hp.guidance_scale, num_train_t
-                )
-                v_erase_t = _predict_flux_model(
-                    teacher, x_t, t_val, erase_c, hp.guidance_scale, num_train_t
-                )
+                with peft_tr.disable_adapter():
+                    v_anchor_t = _predict_flux_model(
+                        peft_tr, x_t, t_val, anchor_c, hp.guidance_scale, num_train_t
+                    )
+                    v_erase_t = _predict_flux_model(
+                        peft_tr, x_t, t_val, erase_c, hp.guidance_scale, num_train_t
+                    )
 
             # Bi-level inner adversary: perturb active concept token embeddings to evade erasure
             active_cond = erase_c
             if hp.adv_steps > 0 and hp.adv_eps > 0.0:
                 base_emb, t5_ids, t5_mask = erase_tok_data[c_idx]
-                active_mask = t5_mask.unsqueeze(-1).to(dtype=torch.float32)
+                active_mask = t5_mask.unsqueeze(-1).to(dtype=work_dtype)
                 delta = torch.zeros_like(base_emb, requires_grad=True)
                 peft_tr.eval()
                 for _adv_it in range(hp.adv_steps):
@@ -295,7 +314,7 @@ def run(backbone: Any, spec: RunSpec, hp: HParams, logger: logging.Logger) -> di
                         pert_emb, t5_ids, t5_mask, pooled=erase_c.pooled
                     )
                     adv_c = TextCond(
-                        tokens=adv_c_raw.tokens,
+                        tokens=adv_c_raw.tokens.to(dtype=work_dtype),
                         pooled=erase_c.pooled,
                         mask=t5_mask,
                         eot_index=adv_c_raw.eot_index,
@@ -315,60 +334,72 @@ def run(backbone: Any, spec: RunSpec, hp: HParams, logger: logging.Logger) -> di
                         base_emb + delta * active_mask, t5_ids, t5_mask, pooled=erase_c.pooled
                     )
                     active_cond = TextCond(
-                        tokens=final_raw.tokens.detach(),
+                        tokens=final_raw.tokens.detach().to(dtype=work_dtype),
                         pooled=erase_c.pooled,
                         mask=t5_mask,
                         eot_index=final_raw.eot_index.detach(),
                         extras=erase_c.extras,
                     )
 
-            peft_tr.train()
             optimizer.zero_grad(set_to_none=True)
+
+            pres_loss_val = 0.0
+            if preserve_conds:
+                p_cond = preserve_conds[step_idx % len(preserve_conds)]
+                with torch.no_grad():
+                    with peft_tr.disable_adapter():
+                        v_pres_t = _predict_flux_model(
+                            peft_tr, x_t, t_val, p_cond, hp.guidance_scale, num_train_t
+                        )
+                peft_tr.train()
+                v_pres_s = _predict_flux_model(
+                    peft_tr, x_t, t_val, p_cond, hp.guidance_scale, num_train_t
+                )
+                l_pres = F.mse_loss(v_pres_s.float(), v_pres_t.float().detach())
+                pres_loss_val = float(hp.preserve_weight) * float(l_pres.detach().item())
+                if float(hp.preserve_weight) != 0.0:
+                    (float(hp.preserve_weight) * l_pres).backward()
+
+            peft_tr.train()
             with capture_flux_cross_attention(peft_tr) as attn_maps:
                 v_student = _predict_flux_model(
                     peft_tr, x_t, t_val, active_cond, hp.guidance_scale, num_train_t
                 )
-
-            v_pres_s: torch.Tensor | None = None
-            v_pres_t: torch.Tensor | None = None
-            if preserve_conds:
-                p_cond = preserve_conds[step_idx % len(preserve_conds)]
-                with torch.no_grad():
-                    v_pres_t = _predict_flux_model(
-                        teacher, x_t, t_val, p_cond, hp.guidance_scale, num_train_t
-                    )
-                v_pres_s = _predict_flux_model(
-                    peft_tr, x_t, t_val, p_cond, hp.guidance_scale, num_train_t
+                loss_main, _lf, _la, _ = compute_eraseanything_loss(
+                    v_student,
+                    v_anchor_t,
+                    v_erase_t,
+                    attn_maps,
+                    active_cond.mask,
+                    negative_guidance=hp.negative_guidance,
+                    attn_reg_weight=hp.attn_reg_weight,
+                    v_pres_student=None,
+                    v_pres_teacher=None,
+                    preserve_weight=0.0,
                 )
+                loss_main.backward()
+                attn_maps.clear()
 
-            loss, _lf, _la, _lp = compute_eraseanything_loss(
-                v_student,
-                v_anchor_t,
-                v_erase_t,
-                attn_maps,
-                active_cond.mask,
-                negative_guidance=hp.negative_guidance,
-                attn_reg_weight=hp.attn_reg_weight,
-                v_pres_student=v_pres_s,
-                v_pres_teacher=v_pres_t,
-                preserve_weight=hp.preserve_weight,
-            )
-            loss.backward()
             if hp.max_grad_norm > 0:
                 torch.nn.utils.clip_grad_norm_(lora_params, hp.max_grad_norm)
             optimizer.step()
-            losses.append(float(loss.detach().item()))
+            losses.append(float(loss_main.detach().item()) + pres_loss_val)
     finally:
-        del teacher
+        if use_gc and hasattr(peft_tr, "disable_gradient_checkpointing"):
+            peft_tr.disable_gradient_checkpointing()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+        for mod in offloaded_mods:
+            mod.to(backbone.device)
 
     lora_sd, lora_cfg = extract_peft_lora_artifacts(peft_tr)
     merged_tr, edited_keys = merge_and_unload_peft_lora(
-        peft_tr, base_tr_snapshot, prefix="transformer."
+        peft_tr, before_cpu, prefix="transformer."
     )
     backbone.transformer = merged_tr
     backbone.transformer.eval()
     edit_summary = summarize_parameter_edits(before_cpu, backbone, edited_keys)
-    if orig_dtype != torch.float32:
+    if backbone.transformer.dtype != orig_dtype:
         backbone.transformer.to(dtype=orig_dtype)
 
     wall_s = time.perf_counter() - t0

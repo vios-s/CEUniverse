@@ -41,8 +41,8 @@ original:
   licence: "None stated in repo"
   checkpoints: []
 ported_from:
-  - "third_party/HiRM/train.py"
-  - "third_party/HiRM/utils.py"
+  - "upstream HiRM/train.py"
+  - "upstream HiRM/utils.py"
 cost_card:
   reported_epochs: 50
 status: repro-pass

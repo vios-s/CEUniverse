@@ -1,6 +1,6 @@
 # MIT License — Copyright (c) 2026 CEUniverse authors
-# Clean-room implementation of EraseFlow (GFlowNet Concept Erasure, NeurIPS 2025;
-# MIT reference: third_party/EraseFlow).
+# Clean-room implementation of EraseFlow (GFlowNet Concept Erasure, NeurIPS 2025,
+# https://github.com/Abhiramkns/EraseFlow).
 """EraseFlow: GFlowNet trajectory-balance LoRA concept erasure."""
 from __future__ import annotations
 
@@ -15,12 +15,14 @@ from diffusers import DDIMScheduler, FlowMatchEulerDiscreteScheduler
 from pydantic import BaseModel, ConfigDict, Field
 
 from ceu.backbones.base import TextCond
+from ceu.backbones.flux_mmdit import set_flux_scheduler_timesteps
 
 from ceu.ops.lora import (
     attach_peft_lora,
     extract_peft_lora_artifacts,
     merge_and_unload_peft_lora,
 )
+from ceu.ops.params import snapshot_parameters_cpu
 from ceu.ops.targets import cfg_combine
 from ceu.spec import RunSpec
 
@@ -388,9 +390,7 @@ def _run_eraseflow_flux(
         vae.eval()
         vae.requires_grad_(False)
 
-    base_snapshot_cpu = {
-        k: p.detach().cpu().clone() for k, p in backbone.transformer.named_parameters()
-    }
+    before_cpu = snapshot_parameters_cpu(backbone)
     flux_targets = (
         ["add_q_proj", "add_k_proj", "add_v_proj", "to_add_out", "to_q", "to_k", "to_v", "to_out.0"]
         if hp.target_modules == ["to_q", "to_k", "to_v", "to_out.0"]
@@ -404,6 +404,8 @@ def _run_eraseflow_flux(
         lora_alpha=hp.lora_alpha,
         init_lora_weights=init_arg,
     )
+    if backbone.device.type != "cpu" and hasattr(peft_tr, "enable_gradient_checkpointing"):
+        peft_tr.enable_gradient_checkpointing()
     backbone.transformer = peft_tr
     lora_params = [p for p in peft_tr.parameters() if p.requires_grad]
     if not lora_params:
@@ -419,8 +421,9 @@ def _run_eraseflow_flux(
         eps=1e-8,
     )
 
+    shape, img_ids = backbone.default_packed_latent_shape(hp.batch_size)
     scheduler = FlowMatchEulerDiscreteScheduler.from_config(backbone.scheduler.config)
-    scheduler.set_timesteps(hp.num_steps, device=backbone.device)
+    set_flux_scheduler_timesteps(scheduler, hp.num_steps, backbone.device, image_seq_len=shape[1])
     num_train_t = int(getattr(scheduler.config, "num_train_timesteps", 1000))
 
     anchor_str = (
@@ -430,8 +433,6 @@ def _run_eraseflow_flux(
     )
     if not anchor_str:
         anchor_str = "a person"
-
-    shape, img_ids = backbone.default_packed_latent_shape(hp.batch_size)
 
     def _batch_cond(prompt_text: str) -> TextCond:
         c = backbone.encode([prompt_text] * hp.batch_size, grad=False)
@@ -448,65 +449,78 @@ def _run_eraseflow_flux(
 
     anchor_cond = _batch_cond(anchor_str)
     erase_conds = [_batch_cond(c) for c in spec.erase]
+    offloaded_mods: list[nn.Module] = []
+    if backbone.device.type != "cpu":
+        for mod in (*backbone.text_encoders(), getattr(backbone, "vae", None)):
+            if mod is not None:
+                mod.to("cpu")
+                offloaded_mods.append(mod)
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+
     rng = random.Random(spec.seed)
     gen = torch.Generator("cpu").manual_seed(spec.seed)
     cached_traj: tuple[torch.Tensor, torch.Tensor, torch.Tensor] | None = None
     losses: list[float] = []
 
-    for epoch in range(hp.num_epochs):
-        if hp.switch_epoch is None or epoch <= hp.switch_epoch or cached_traj is None:
-            with torch.no_grad():
-                x = torch.randn(shape, generator=gen, dtype=backbone.dtype).to(backbone.device)
-                peft_tr.eval()
-                traj = [x]
-                for ts in scheduler.timesteps:
-                    v_pred = _predict_flux_tr(
-                        peft_tr, x, ts, anchor_cond, hp.guidance_scale, num_train_t
-                    )
-                    x, _ = flux_sde_step_with_logprob(
-                        scheduler, v_pred, ts, x, noise_level=0.7, generator=gen
-                    )
-                    traj.append(x)
-                stacked = torch.stack(traj, dim=1)
-                ts_mat = scheduler.timesteps.to(device=backbone.device).unsqueeze(0).repeat(hp.batch_size, 1)
-                cached_traj = (stacked[:, :-1], stacked[:, 1:], ts_mat)
+    try:
+        for epoch in range(hp.num_epochs):
+            if hp.switch_epoch is None or epoch <= hp.switch_epoch or cached_traj is None:
+                with torch.no_grad():
+                    x = torch.randn(shape, generator=gen, dtype=backbone.dtype).to(backbone.device)
+                    peft_tr.eval()
+                    traj = [x]
+                    for ts in scheduler.timesteps:
+                        v_pred = _predict_flux_tr(
+                            peft_tr, x, ts, anchor_cond, hp.guidance_scale, num_train_t
+                        )
+                        x, _ = flux_sde_step_with_logprob(
+                            scheduler, v_pred, ts, x, noise_level=0.7, generator=gen
+                        )
+                        traj.append(x)
+                    stacked = torch.stack(traj, dim=1)
+                    ts_mat = scheduler.timesteps.to(device=backbone.device).unsqueeze(0).repeat(hp.batch_size, 1)
+                    cached_traj = (stacked[:, :-1], stacked[:, 1:], ts_mat)
 
-        latents, next_latents, timesteps = cached_traj
-        peft_tr.train()
-        for c_idx, erase_cond in enumerate(erase_conds):
-            indices = _select_substep_indices(
-                hp.num_steps, hp.early_pool, hp.early_substeps, hp.late_substeps, rng
-            )
-            flow_sum = torch.zeros(latents.shape[0], device=latents.device, dtype=torch.float32)
-            for j in indices:
-                j_lat = latents[:, j]
-                next_lat = next_latents[:, j]
-                t_j = timesteps[:, j]
-                v_pred = _predict_flux_tr(
-                    peft_tr, j_lat, t_j, erase_cond, hp.guidance_scale, num_train_t
+            latents, next_latents, timesteps = cached_traj
+            peft_tr.train()
+            for c_idx, erase_cond in enumerate(erase_conds):
+                indices = _select_substep_indices(
+                    hp.num_steps, hp.early_pool, hp.early_substeps, hp.late_substeps, rng
                 )
-                _, log_pf, log_pb = flux_sde_step_with_logprob(
-                    scheduler,
-                    v_pred,
-                    t_j,
-                    j_lat,
-                    noise_level=0.7,
-                    prev_sample=next_lat,
-                    calculate_pb=True,
-                )
-                flow_sum = flow_sum + (log_pf - log_pb)
-            loss = torch.mean((flow_sum + (z_model.float() - float(hp.logbeta))).pow(2))
-            optimizer.zero_grad(set_to_none=True)
-            loss.backward()
-            if hp.max_grad_norm > 0:
-                torch.nn.utils.clip_grad_norm_(lora_params, hp.max_grad_norm)
-                torch.nn.utils.clip_grad_norm_([z_model], hp.max_grad_norm)
-            optimizer.step()
-            losses.append(float(loss.detach().item()))
+                flow_sum = torch.zeros(latents.shape[0], device=latents.device, dtype=torch.float32)
+                for j in indices:
+                    j_lat = latents[:, j]
+                    next_lat = next_latents[:, j]
+                    t_j = timesteps[:, j]
+                    v_pred = _predict_flux_tr(
+                        peft_tr, j_lat, t_j, erase_cond, hp.guidance_scale, num_train_t
+                    )
+                    _, log_pf, log_pb = flux_sde_step_with_logprob(
+                        scheduler,
+                        v_pred,
+                        t_j,
+                        j_lat,
+                        noise_level=0.7,
+                        prev_sample=next_lat,
+                        calculate_pb=True,
+                    )
+                    flow_sum = flow_sum + (log_pf - log_pb)
+                loss = torch.mean((flow_sum + (z_model.float() - float(hp.logbeta))).pow(2))
+                optimizer.zero_grad(set_to_none=True)
+                loss.backward()
+                if hp.max_grad_norm > 0:
+                    torch.nn.utils.clip_grad_norm_(lora_params, hp.max_grad_norm)
+                    torch.nn.utils.clip_grad_norm_([z_model], hp.max_grad_norm)
+                optimizer.step()
+                losses.append(float(loss.detach().item()))
+    finally:
+        for mod in offloaded_mods:
+            mod.to(backbone.device)
 
     lora_sd, lora_cfg = extract_peft_lora_artifacts(peft_tr)
     merged_tr, edited_keys = merge_and_unload_peft_lora(
-        peft_tr, base_snapshot_cpu, prefix="transformer."
+        peft_tr, before_cpu, prefix="transformer."
     )
     backbone.transformer = merged_tr
     backbone.transformer.eval()

@@ -1,0 +1,43 @@
+id: safetydpo
+name: "SafetyDPO (Diffusion Direct Preference Optimization for Concept Erasure)"
+paper:
+  arxiv: "2412.10438"
+  venue: "arXiv 2024"
+  tables_used: ["Table 1", "Table 2"]
+family: finetune
+mechanism: PEFT LoRA fine-tuning optimizing Bradley-Terry log-sigmoid preference margin between safe anchor trajectories and harmful trajectories against frozen reference UNet
+backbones:
+  sd14: primary
+  sdxl: planned
+accepts:
+  multi_erase: true
+  preserve: true
+  anchor: true
+output_kind: lora
+hparam_defaults:
+  lora_rank: 4
+  lora_alpha: 4
+  steps: 40
+  lr: 0.0001
+  beta_dpo: 2500.0
+  pair_pool_size: 2
+  ddim_steps: 10
+  max_grad_norm: 1.0
+  target_modules: ["to_k", "to_q", "to_v", "to_out.0"]
+presets:
+  nudity_sd14:
+    lora_rank: 4
+    lora_alpha: 4
+    steps: 60
+    lr: 0.0001
+    beta_dpo: 2500.0
+original:
+  code_url: "https://github.com/AIDC-AI/SafetyDPO"
+  commit: "5f71f8d"
+  licence: "MIT"
+  checkpoints: []
+ported_from:
+  - "Clean-room reimplementation of SafetyDPO (arXiv:2412.10438, MIT)"
+cost_card:
+  reported_time_s: 45.0
+status: repro-fail

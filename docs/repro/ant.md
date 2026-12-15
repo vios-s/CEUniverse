@@ -3,7 +3,7 @@
 - **Method ID:** `ant` (`src/ceu/methods_nc/ant.py` — isolated NTU Non-Commercial)
 - **Paper:** Li et al., *"Set You Straight: Auto-Steering Denoising Trajectories to Sidestep Unwanted Concepts"*, ACM MM 2025.
 - **Family / Output:** `finetune` / `delta` (splits early trajectory `loss_1` positive-direction steering from late trajectory `loss_3` negative-guidance steering, regularized by unconditional consistency `loss_2` + `loss_4` and optional in-memory saliency gradient masking).
-- **Ported / Clean-Room Source:** Adapted from `third_party/erase-eval/train_methods/train_ant.py` under `src/ceu/methods_nc/`. Fixes an upstream `no_grad()` wrapper around `e_n0_plus`/`e_n0_minus` (`detach_uncond_reg=False` default restores gradient flow through unconditional regularization; `True` matches raw upstream behavior) and replaces two-run disk gradient files with in-memory `mask_top_ratio`.
+- **Ported / Clean-Room Source:** Adapted from `fmp453/erase-eval/train_methods/train_ant.py` under `src/ceu/methods_nc/`. Fixes an upstream `no_grad()` wrapper around `e_n0_plus`/`e_n0_minus` (`detach_uncond_reg=False` default restores gradient flow through unconditional regularization; `True` matches raw upstream behavior) and replaces two-run disk gradient files with in-memory `mask_top_ratio`.
 
 ## CPU Equivalence Status
 

@@ -1,7 +1,7 @@
 # MIT License — Copyright (c) 2026 CEUniverse authors
-# Literal test-oracle transcription of MIT OPTML-Group/Unlearn-Saliency
-# (SD/train-scripts/{generate_mask,random_label,nsfw_removal}.py) and
-# third_party/erase-eval/train_methods/train_salun.py.
+# Mathematical test-oracle transcription for OPTML-Group/Unlearn-Saliency
+# (SD/train-scripts/{generate_mask,random_label,nsfw_removal}.py, MIT) and
+# masked-ESD compatibility preset (fmp453/erase-eval@37426f4, no LICENSE file).
 """Reference oracles for SalUn saliency mask, random-label, and masked-ESD tests."""
 from __future__ import annotations
 

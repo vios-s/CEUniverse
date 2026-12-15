@@ -1,0 +1,61 @@
+id: cpe
+name: "CPE (Concept Pinpoint Eraser via Residual Attention Gate)"
+paper:
+  arxiv: "2409.00000"
+  venue: "NeurIPS / GitHub"
+  tables_used: ["Table 1", "Table 2"]
+family: gated_adapter
+mechanism: Dynamic Residual Attention Gate routing per-concept rank-1 LoRA edits across attn2 to_k/to_v with spectral-norm Lipschitz weighting and adversarial soft-prompt stages
+backbones:
+  sd14: primary
+  flux1_dev: planned
+accepts:
+  multi_erase: true
+  preserve: true
+  anchor: true
+output_kind: lora
+hparam_defaults:
+  rank: 1
+  alpha: 1.0
+  gate_rank: 16
+  n_head: 1
+  num_stages: 10
+  iterations: 450
+  factor_init_iter: 4
+  lr: 3.0e-5
+  factor_init_lr: 10.0
+  lr_scheduler_num_cycles: 1
+  factor_init_lr_cycle: 2
+  lr_warmup_steps: 5
+  do_adv_learn: true
+  adv_iters: 450
+  adv_lr: 1.0e-2
+  num_add_prompts: 16
+  adv_coef: 1.0
+  pal: 1.0e4
+  guidance_scale: 1.0
+  sampling_batch_size: 4
+  noise_scale: 0.0
+  mixup: true
+  max_grad_norm: 0.0
+  max_anchor_pool: 64
+  use_wk_key_proj: true
+presets:
+  artist_sd14:
+    rank: 1
+    gate_rank: 16
+    num_stages: 10
+    iterations: 450
+    pal: 1.0e4
+    do_adv_learn: true
+original:
+  code_url: "https://github.com/Hyun1A/CPE"
+  commit: null
+  licence: "MIT"
+  checkpoints: []
+ported_from:
+  - "fmp453/erase-eval/train_methods/train_cpe.py (No LICENSE file)"
+  - "fmp453/erase-eval/train_methods/utils_cpe.py (No LICENSE file)"
+cost_card:
+  reported_stages: 10
+status: repro-pass

@@ -2,10 +2,10 @@
 # MIT License — Copyright (c) 2026 CEUniverse authors
 set -euo pipefail
 
-ROOT="."
+ROOT="${CEU_REPO_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 LOCK_FILE="$ROOT/requirements/cu126.lock"
 
-unset HF_HUB_ENABLE_HF_TRANSFER
+unset HF_HUB_ENABLE_HF_TRANSFER || true
 export UV_CACHE_DIR="/tmp/uv-cache"
 export UV_LINK_MODE="copy"
 mkdir -p "$UV_CACHE_DIR"

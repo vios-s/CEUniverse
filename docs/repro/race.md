@@ -3,7 +3,7 @@
 - **Method ID:** `race`
 - **Paper:** Kim et al., *"RACE: Robust Adversarial Concept Erasure for Secure Text-to-Image Diffusion Model"*, ECCV 2024 (`arXiv:2405.16341`).
 - **Family / Output:** `finetune` / `delta` (UNet fine-tuning under bounded PGD attacks in text-embedding space with optional L1 weight Lasso regularization).
-- **Ported / Clean-Room Source:** Reimplemented cleanly from `third_party/erase-eval/train_methods/train_race.py` with seeded PGD perturbations and dynamic tensor resolution.
+- **Ported / Clean-Room Source:** Reimplemented cleanly from `fmp453/erase-eval/train_methods/train_race.py` with seeded PGD perturbations and dynamic tensor resolution.
 
 ## CPU Equivalence Status
 

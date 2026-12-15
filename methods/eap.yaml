@@ -47,11 +47,11 @@ original:
   commit: null
   licence: "None stated in repo"
   checkpoints:
-    - "/path/to/reference/outputs/checkpoints/erase_eval/sd14/nudity/eap/diffusion_pytorch_model.safetensors"
-    - "/path/to/reference/outputs/checkpoints/erase_eval/sd14/church/eap/diffusion_pytorch_model.safetensors"
-    - "/path/to/reference/outputs/checkpoints/erase_eval/sd14/Van-Gogh/eap/diffusion_pytorch_model.safetensors"
+    - "assets/ref_checkpoints/erase_eval/sd14/nudity/eap/diffusion_pytorch_model.safetensors"
+    - "assets/ref_checkpoints/erase_eval/sd14/church/eap/diffusion_pytorch_model.safetensors"
+    - "assets/ref_checkpoints/erase_eval/sd14/Van-Gogh/eap/diffusion_pytorch_model.safetensors"
 ported_from:
-  - "third_party/erase-eval/train_methods/train_eap.py (No LICENSE file)"
+  - "fmp453/erase-eval/train_methods/train_eap.py (No LICENSE file)"
 cost_card:
   reported_iterations: 1000
 status: repro-fail

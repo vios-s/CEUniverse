@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+title: "CEUniverse: Unified Concept-Erasure Reimplementation and Benchmarking Framework"
+message: "If you use CEUniverse in your research, please cite this repository."
+type: software
+authors:
+  - family-names: "Xue"
+    given-names: "Yuyang"
+license: MIT
+version: 0.1.0
+date-released: "2026-12-14"
+repository-code: "https://github.com/CEUniverse/CEUniverse"
+keywords:
+  - concept-erasure
+  - machine-unlearning
+  - diffusion-models
+  - stable-diffusion
+  - flux

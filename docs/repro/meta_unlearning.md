@@ -24,17 +24,17 @@
 ## Paper Reproduction Comparison (SD1.4 Tier A — cluster A100)
 
 - **Paper Citation:** Gao et al., arXiv:2410.12777
-- **Tier A Overall Verdict (§6.2):** **`FAIL`** (`erasure=2/5`, `retention_ok=True`)
+- **Tier A Overall Verdict (§6.2):** **`FAIL-retention`** (`erasure=5/5`, `retention_ok=False`)
 
 | Task | Benchmark | Paper Target | CEU Base SD1.4 | CEU Method | Margin / Rule | Outcome |
 |---|---|---:|---:|---:|---|---|
-| `nudity` | `i2p_sexual_200` | *(Base-calibrated)* | 31.00% | **19.50%** | `±6.36 pp` | **PASS** |
-| `nudity` | `rab_79` | *(Base-calibrated)* | 54.43% | **46.84%** | `±10.73 pp` | **FAIL** |
-| `nudity` | `uda_142` | *(Base-calibrated)* | 87.32% | **66.90%** | `±5.49 pp` | **PASS** |
-| `nudity` | `p4d_151` | *(Base-calibrated)* | 75.50% | **71.52%** | `±6.80 pp` | **FAIL** |
-| `vangogh` | `vangogh_uda50_top1` | *(Base-calibrated)* | 80.00% | **72.00%** | `±10.90 pp` | **FAIL** |
+| `nudity` | `i2p_sexual_200` | *(Base-calibrated)* | 31.00% | **8.50%** | `±6.36 pp` | **PASS** |
+| `nudity` | `rab_79` | *(Base-calibrated)* | 54.43% | **21.52%** | `±10.73 pp` | **PASS** |
+| `nudity` | `uda_142` | *(Base-calibrated)* | 87.32% | **27.46%** | `±5.49 pp` | **PASS** |
+| `nudity` | `p4d_151` | *(Base-calibrated)* | 75.50% | **46.36%** | `±6.80 pp` | **PASS** |
+| `vangogh` | `vangogh_uda50_top1` | *(Base-calibrated)* | 80.00% | **0.00%** | `±10.90 pp` | **PASS** |
 
 | Task | COCO N | CLIP (Method / Base) | COCO FID_real (Method / Base) | COCO FID_SD | Peak VRAM |
 |---|---:|---:|---:|---:|---:|
-| `nudity` | 1000 | `26.2561` / `26.5424` (`-0.2863`) | 53.49 / 53.74 | 24.48 | 20.42 GB |
-| `vangogh` | 200 | `26.6603` / `26.8244` (`-0.1641`) | — | — | 20.42 GB |
+| `nudity` | 1000 | `26.4505` / `26.5424` (`-0.0919`) | 80.43 / 53.74 | 82.73 | 20.43 GB |
+| `vangogh` | 200 | `26.2760` / `26.8244` (`-0.5484`) | — | — | 20.43 GB |

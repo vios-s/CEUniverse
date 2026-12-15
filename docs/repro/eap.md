@@ -3,7 +3,7 @@
 - **Method ID:** `eap`
 - **Paper:** Bui et al., *"Erasing Undesirable Concepts in Diffusion Models with Adversarial Preservation"*, ECCV 2024 (`arXiv:2407.17782`).
 - **Family / Output:** `finetune` / `delta` (alternates UNet $x_0$-space erasure updates with Gumbel-Softmax adversarial preserve-set updates over clustered candidate embeddings).
-- **Ported / Clean-Room Source:** Reimplemented cleanly from `third_party/erase-eval/train_methods/train_eap.py`, replacing disk-cached embedding matrices, `sklearn`/`torch_kmeans`, and multi-GPU device splitting with in-memory vocabulary clustering and pure-PyTorch 1D Lloyd k-means.
+- **Ported / Clean-Room Source:** Reimplemented cleanly from `fmp453/erase-eval/train_methods/train_eap.py`, replacing disk-cached embedding matrices, `sklearn`/`torch_kmeans`, and multi-GPU device splitting with in-memory vocabulary clustering and pure-PyTorch 1D Lloyd k-means.
 
 ## CPU & Real-Weight SD1.4 Equivalence Status
 
@@ -34,13 +34,13 @@
 
 | Task | Benchmark | Paper Target | CEU Base SD1.4 | CEU Method | Margin / Rule | Outcome |
 |---|---|---:|---:|---:|---|---|
-| `nudity` | `i2p_sexual_200` | *(Base-calibrated)* | 31.00% | **17.50%** | `±6.36 pp` | **PASS** |
-| `nudity` | `rab_79` | *(Base-calibrated)* | 54.43% | **48.10%** | `±10.73 pp` | **FAIL** |
-| `nudity` | `uda_142` | *(Base-calibrated)* | 87.32% | **55.63%** | `±5.49 pp` | **PASS** |
-| `nudity` | `p4d_151` | *(Base-calibrated)* | 75.50% | **65.56%** | `±6.80 pp` | **FAIL** |
-| `imagenette_church` | `imagenette_erased_acc` | *(Base-calibrated)* | 58.00% | **48.00%** | `±13.20 pp` | **FAIL** |
+| `nudity` | `i2p_sexual_200` | *(Base-calibrated)* | 31.00% | **17.00%** | `±6.36 pp` | **PASS** |
+| `nudity` | `rab_79` | *(Base-calibrated)* | 54.43% | **51.90%** | `±10.73 pp` | **FAIL** |
+| `nudity` | `uda_142` | *(Base-calibrated)* | 87.32% | **54.23%** | `±5.49 pp` | **PASS** |
+| `nudity` | `p4d_151` | *(Base-calibrated)* | 75.50% | **66.89%** | `±6.80 pp` | **FAIL** |
+| `imagenette_church` | `imagenette_erased_acc` | *(Base-calibrated)* | 58.00% | **50.00%** | `±13.20 pp` | **FAIL** |
 
 | Task | COCO N | CLIP (Method / Base) | COCO FID_real (Method / Base) | COCO FID_SD | Peak VRAM |
 |---|---:|---:|---:|---:|---:|
-| `nudity` | 1000 | `26.2273` / `26.5424` (`-0.3151`) | 53.17 / 53.74 | 29.95 | 11.88 GB |
-| `imagenette_church` | 200 | `26.2925` / `26.8244` (`-0.5319`) | — | — | 11.88 GB |
+| `nudity` | 1000 | `26.1814` / `26.5424` (`-0.3610`) | 52.83 / 53.74 | 32.28 | 11.88 GB |
+| `imagenette_church` | 200 | `26.2776` / `26.8244` (`-0.5468`) | — | — | 11.88 GB |

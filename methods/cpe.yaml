@@ -54,8 +54,8 @@ original:
   licence: "MIT"
   checkpoints: []
 ported_from:
-  - "third_party/erase-eval/train_methods/train_cpe.py (No LICENSE file)"
-  - "third_party/erase-eval/train_methods/utils_cpe.py (No LICENSE file)"
+  - "fmp453/erase-eval/train_methods/train_cpe.py (No LICENSE file)"
+  - "fmp453/erase-eval/train_methods/utils_cpe.py (No LICENSE file)"
 cost_card:
   reported_stages: 10
 status: repro-pass

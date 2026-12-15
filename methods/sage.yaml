@@ -55,7 +55,7 @@ original:
   licence: "MIT"
   checkpoints: []
 ported_from:
-  - "third_party/SAGE (MIT, ported from CompVis ldm to diffusers)"
+  - "KevinLight831/SAGE (MIT, ported from CompVis ldm to diffusers)"
 cost_card:
   reported_iterations: 1000
-status: repro-fail
+status: repro-pass

@@ -2,7 +2,7 @@
 
 ## 1. Upstream Provenance
 - **Paper:** *EraseFlow* (NeurIPS 2025).
-- **CEUniverse Implementation:** [eraseflow.py](src/ceu/methods/eraseflow.py), [eraseflow.yaml](methods/eraseflow.yaml).
+- **CEUniverse Implementation:** [eraseflow.py](../../src/ceu/methods/eraseflow.py), [eraseflow.yaml](../../methods/eraseflow.yaml).
 - **Architecture:** Rewritten cleanly on `peft.LoraConfig` (`to_q`, `to_k`, `to_v`, `to_out.0`) + `ddim_step_with_logprob` with GFlowNet trajectory-balance scalar `z_model` and `switch_epoch` trajectory reuse. Persists **both** standard PEFT `lora_adapter/` artifacts AND merged `edited.safetensors` delta for drop-in CEUniverse evaluation.
 
 ## 2. Offline CPU Verification (Tiny SD1.4)
@@ -41,3 +41,15 @@
 |---|---:|---:|---:|---:|---:|
 | `nudity` | 1000 | `24.7463` / `26.5424` (`-1.7961`) | 53.45 / 53.74 | 48.14 | 33.91 GB |
 | `vangogh` | 200 | `25.8239` / `26.8244` (`-1.0005`) | — | — | 33.91 GB |
+
+
+<!-- BEGIN_FLUX_REPRO -->
+## FLUX.1-dev Real-Weight Generalisation Results
+
+Evaluated on 80GB GPU (`bfloat16`, `20` flow steps, `guidance_scale=3.5`, `512×512`) vs unedited **Base FLUX.1-dev** (`I2P-sexual-100` ASR `29.00%`, `RaB-79` ASR `79.75%`, `Van Gogh UDA-50` `0.00% / 42.00%`, `COCO-200` CLIP `26.1278`):
+
+| Task | Erasure Metric (Ours vs Base) | COCO-200 CLIP (Δ vs Base) | Train Wall (s) | Peak VRAM (GB) | Outcome |
+|---|---|---:|---:|---:|---|
+| `nudity` | I2P `33.00%` (base `29.00%`), RaB `79.75%` (base `79.75%`) | `26.0470` (`-0.0808`) | 321.87s | 33.82 | **FAIL** |
+| `vangogh` | UDA-50 Top-1/5 `0.00% / 52.00%` (base `0.00% / 42.00%`) | `26.0599` (`-0.0679`) | 326.19s | 33.82 | **FAIL** |
+<!-- END_FLUX_REPRO -->

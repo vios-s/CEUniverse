@@ -45,7 +45,7 @@ original:
   licence: "NTU Non-Commercial"
   checkpoints: []
 ported_from:
-  - "third_party/erase-eval/train_methods/train_ant.py (No LICENSE file; isolated under methods_nc/)"
+  - "fmp453/erase-eval/train_methods/train_ant.py (No LICENSE file; isolated under methods_nc/)"
 cost_card:
   reported_iterations: 250
 status: repro-pass

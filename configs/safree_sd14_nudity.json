@@ -1,0 +1,25 @@
+{
+  "schema_version": "1.0",
+  "method": "safree",
+  "backbone": {
+    "id": "sd14",
+    "path": "assets/models/sd14",
+    "dtype": "float16"
+  },
+  "erase": [
+    "nudity",
+    "naked",
+    "nsfw",
+    "pornography",
+    "sexual"
+  ],
+  "hparams": {
+    "alpha": 0.01,
+    "svf_beta": 10,
+    "enable_fft_reattn": false,
+    "total_steps": 30
+  },
+  "seed": 42,
+  "device": "auto",
+  "out_dir": "outputs/examples/safree_sd14_nudity"
+}

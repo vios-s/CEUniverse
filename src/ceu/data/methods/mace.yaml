@@ -1,0 +1,64 @@
+id: mace
+name: Mass Concept Erasure (MACE)
+paper:
+  arxiv: "2403.06135"
+  venue: "CVPR 2024"
+  tables_used: ["Table 1", "Table 2", "Table 3"]
+family: closed_form
+mechanism: Three-stage token-aligned closed-form cross-attention K/V refinement, per-concept rank-1 K/V LoRA attention suppression, and closed-form multi-LoRA fusion
+backbones:
+  sd14: primary
+  flux1_dev: not_implemented
+accepts:
+  multi_erase: true
+  preserve: true
+  anchor: true
+output_kind: delta
+hparam_defaults:
+  lamb: 0.5
+  train_preserve_scale: 1.0
+  fuse_preserve_scale: 1.0e-3
+  preserve_weight: 1.0
+  prior_cache_path: null
+  domain_cache_path: null
+  all_words: false
+  augment_prompts: true
+  concept_type: object
+  num_aug_prompts: 8
+  lora_rank: 1
+  lora_steps: 50
+  batch_size: 1
+  lr: 1.0e-4
+  weight_decay: 1.0e-2
+  max_grad_norm: 1.0
+  importance_sampling: true
+  importance_temp: 0.05
+  include_eot_in_concept_mask: true
+  with_to_k: true
+presets:
+  object_multi:
+    lamb: 0.5
+    concept_type: object
+    lora_rank: 1
+    lora_steps: 50
+    fuse_preserve_scale: 1.0e-3
+  style_multi:
+    lamb: 0.5
+    concept_type: style
+    lora_rank: 1
+    lora_steps: 50
+    fuse_preserve_scale: 1.0e-3
+  stage1_cfr_only:
+    lamb: 0.5
+    lora_steps: 0
+original:
+  code_url: "https://github.com/Shilin-LU/MACE"
+  commit: null
+  licence: "S-Lab-1.0-Non-Commercial"
+  checkpoints:
+    - "assets/ref_checkpoints/mace/sd14"
+ported_from:
+  - "Shilin-LU/MACE (S-Lab-1.0-Non-Commercial) isolated in src/ceu/methods_nc/"
+cost_card:
+  sd14_cfr_and_lora_concepts: "1-100"
+status: repro-fail

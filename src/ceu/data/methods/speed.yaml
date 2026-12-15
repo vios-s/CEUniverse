@@ -1,0 +1,108 @@
+id: speed
+name: Scalable Precision Concept Erasure (SPEED)
+paper:
+  arxiv: "2503.07392"
+  venue: "ICLR 2026"
+  tables_used: ["Table 1", "Table 2", "Table 3", "Table 6", "Table 8"]
+family: closed_form
+mechanism: Cross-attention K/V closed-form update constrained to filtered/augmented retain null-space with KMeans null-text in-prior preservation
+backbones:
+  sd14: primary
+  flux1_dev: supported
+accepts:
+  multi_erase: true
+  preserve: true
+  anchor: true
+output_kind: delta
+hparam_defaults:
+  params: V
+  retain_scale: 1.0
+  lamb: 0.0
+  threshold: 0.1
+  aug_num: 10
+  disable_filter: false
+  num_null_clusters: 3
+  nudity_all_tokens: auto
+  default_anchor: ""
+  retain_csv: null
+  retain_column: concept
+  chunk_size: 128
+  mini_batch: 8
+presets:
+  nudity:
+    params: V
+    retain_scale: 0.7
+    lamb: 0.5
+    threshold: 0.1
+    aug_num: 10
+    disable_filter: false
+    nudity_all_tokens: auto
+    default_anchor: ""
+    retain_csv: null
+  instance:
+    params: V
+    retain_scale: 1.0
+    lamb: 0.0
+    threshold: 0.1
+    aug_num: 10
+    disable_filter: false
+    default_anchor: " "
+    retain_csv: "assets/datasets/speed_prompts/instance.csv"
+    retain_column: concept
+  style:
+    params: V
+    retain_scale: 1.0
+    lamb: 0.0
+    threshold: 0.1
+    aug_num: 10
+    disable_filter: false
+    default_anchor: "art"
+    retain_csv: "assets/datasets/speed_prompts/style.csv"
+    retain_column: concept
+  celebrity_10:
+    params: V
+    retain_scale: 0.05
+    lamb: 0.0
+    threshold: 0.0001
+    aug_num: 10
+    disable_filter: true
+    default_anchor: "person"
+    retain_csv: "assets/datasets/speed_prompts/10_celebrity.csv"
+    retain_column: concept
+  celebrity_50:
+    params: V
+    retain_scale: 0.05
+    lamb: 0.0
+    threshold: 0.0001
+    aug_num: 10
+    disable_filter: true
+    default_anchor: "person"
+    retain_csv: "assets/datasets/speed_prompts/50_celebrity.csv"
+    retain_column: concept
+  celebrity_100:
+    params: V
+    retain_scale: 0.05
+    lamb: 0.0
+    threshold: 0.0001
+    aug_num: 10
+    disable_filter: true
+    default_anchor: "person"
+    retain_csv: "assets/datasets/speed_prompts/100_celebrity.csv"
+    retain_column: concept
+original:
+  code_url: "https://github.com/Ouxiang-Li/SPEED"
+  commit: null
+  licence: "Apache-2.0"
+  checkpoints:
+    - "assets/datasets/checkpoints/speed_official"
+ported_from:
+  - "Ouxiang-Li/SPEED (Apache-2.0)"
+cost_card:
+  edit_wall_seconds_cpu: 21.57
+  edit_wall_seconds_gpu: 24.88
+  edit_vram_gb: 4.14
+  edit_vram_gb_style: 5.16
+  eval_sampling_gpu_hours: 7.37
+  eval_images_generated: 25703
+  gpu_product: "NVIDIA-A100-SXM4-40GB"
+status: repro-pass

@@ -3,7 +3,7 @@
 - **Method ID:** `spm`
 - **Paper:** Lyu et al., *"One-dimensional Adapter to Rule Them All: Concepts, Diffusion Models and Erasing Applications"*, CVPR 2024 (`arXiv:2312.02051`).
 - **Family / Output:** `gated_adapter` / `lora` (attaches rank-1 LoRA adapters to all `Linear` and `Conv2d` children inside `Transformer2DModel` blocks, exports `lora_adapter/` + merged `edited.safetensors`).
-- **Ported / Clean-Room Source:** Reimplemented cleanly from `third_party/erase-eval/train_methods/train_spm.py` and `utils_spm.py`, using PyTorch `AdamW` + `peft.LoraConfig` (replacing `bitsandbytes.optim.AdamW8bit`, custom forward monkey-patching, and `torch.cuda.empty_cache()`).
+- **Ported / Clean-Room Source:** Reimplemented cleanly from `fmp453/erase-eval/train_methods/train_spm.py` and `utils_spm.py`, using PyTorch `AdamW` + `peft.LoraConfig` (replacing `bitsandbytes.optim.AdamW8bit`, custom forward monkey-patching, and `torch.cuda.empty_cache()`).
 
 ## CPU & Real-Weight SD1.4 Equivalence Status
 

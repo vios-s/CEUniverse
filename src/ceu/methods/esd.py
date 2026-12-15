@@ -1,6 +1,6 @@
 # MIT License — Copyright (c) 2026 CEUniverse authors
 # Clean-room implementation of Erased Stable Diffusion (Gandikota et al., ICCV 2023,
-# arXiv:2303.07345; MIT reference: rohitgandikota/erasing & reference/scripts/esd_train.py).
+# arXiv:2303.07345; MIT reference: rohitgandikota/erasing).
 """ESD-x (cross-attention) and ESD-u (non-cross-attention) denoiser fine-tuning."""
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from diffusers import DDIMScheduler, FlowMatchEulerDiscreteScheduler
 from pydantic import BaseModel, ConfigDict, Field
 
 from ceu.backbones.base import TextCond
+from ceu.backbones.flux_mmdit import set_flux_scheduler_timesteps
 
 from ceu.ops.params import (
     TrainParamSelector,
@@ -131,14 +132,19 @@ def _run_esd_flux(
     selector: TrainParamSelector = "xattn" if hparams.variant == "esd-x" else "noxattn"
 
     orig_dtype = backbone.transformer.dtype
-    if orig_dtype != torch.float32:
+    work_dtype = orig_dtype
+    if backbone.device.type == "cpu" and orig_dtype != torch.float32:
         backbone.transformer.to(dtype=torch.float32)
+        work_dtype = torch.float32
 
     teacher = clone_frozen_unet(backbone)
     selected_keys, params = configure_trainable_params(backbone, selector)
     before_cpu = snapshot_parameters_cpu(backbone)
     student = backbone.transformer
-    if hparams.gradient_checkpointing and hasattr(student, "enable_gradient_checkpointing"):
+    use_gc = hparams.gradient_checkpointing or (
+        backbone.device.type != "cpu" and sum(p.numel() for p in student.parameters()) > 100_000_000
+    )
+    if use_gc and hasattr(student, "enable_gradient_checkpointing"):
         student.enable_gradient_checkpointing()
 
     unique_prompts = list(dict.fromkeys([""] + erase_prompts + anchor_prompts))
@@ -148,30 +154,39 @@ def _run_esd_flux(
     shape, img_ids = backbone.default_packed_latent_shape(1)
     for idx, txt in enumerate(unique_prompts):
         cond_map[txt] = TextCond(
-            tokens=cond_all.tokens[idx : idx + 1].detach().to(device=backbone.device, dtype=torch.float32),
+            tokens=cond_all.tokens[idx : idx + 1].detach().to(device=backbone.device, dtype=work_dtype),
             pooled=(
-                cond_all.pooled[idx : idx + 1].detach().to(device=backbone.device, dtype=torch.float32)
+                cond_all.pooled[idx : idx + 1].detach().to(device=backbone.device, dtype=work_dtype)
                 if cond_all.pooled is not None
                 else None
             ),
             mask=cond_all.mask[idx : idx + 1].detach(),
             eot_index=cond_all.eot_index[idx : idx + 1].detach(),
             extras={
-                "txt_ids": txt_ids.to(device=backbone.device, dtype=torch.float32) if txt_ids is not None else None,
-                "img_ids": img_ids.to(device=backbone.device, dtype=torch.float32),
+                "txt_ids": txt_ids.to(device=backbone.device, dtype=work_dtype) if txt_ids is not None else None,
+                "img_ids": img_ids.to(device=backbone.device, dtype=work_dtype),
             },
         )
     uncond_cond = cond_map[""]
 
+    offloaded_mods: list[nn.Module] = []
+    if backbone.device.type != "cpu":
+        for mod in (*backbone.text_encoders(), getattr(backbone, "vae", None)):
+            if mod is not None:
+                mod.to("cpu")
+                offloaded_mods.append(mod)
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+
     scheduler = FlowMatchEulerDiscreteScheduler.from_config(backbone.scheduler.config)
-    scheduler.set_timesteps(hparams.sampling_steps, device=backbone.device)
+    set_flux_scheduler_timesteps(scheduler, hparams.sampling_steps, backbone.device, image_seq_len=shape[1])
     num_train = float(getattr(scheduler.config, "num_train_timesteps", 1000))
     use_guid = bool(getattr(student.config, "guidance_embeds", False))
 
     def _predict_tr(model: nn.Module, x_in: torch.Tensor, t_val: torch.Tensor, c: TextCond, g_scale: float | None) -> torch.Tensor:
-        t_norm = t_val.to(device=x_in.device, dtype=torch.float32).reshape(-1).expand(x_in.shape[0]) / num_train
+        t_norm = t_val.to(device=x_in.device, dtype=work_dtype).reshape(-1).expand(x_in.shape[0]) / num_train
         g_arg = (
-            torch.full((x_in.shape[0],), float(g_scale if g_scale is not None else 3.5), device=x_in.device, dtype=torch.float32)
+            torch.full((x_in.shape[0],), float(g_scale if g_scale is not None else 3.5), device=x_in.device, dtype=work_dtype)
             if use_guid
             else None
         )
@@ -197,18 +212,18 @@ def _run_esd_flux(
 
     try:
         for step_idx in range(n_steps):
-            scheduler.set_timesteps(hparams.sampling_steps, device=backbone.device)
+            set_flux_scheduler_timesteps(scheduler, hparams.sampling_steps, backbone.device, image_seq_len=shape[1])
             if step_schedule is not None:
                 stop_idx, z_T_raw, c_idx = step_schedule[step_idx]
-                z_T = z_T_raw.to(device=backbone.device, dtype=torch.float32)
+                z_T = z_T_raw.to(device=backbone.device, dtype=work_dtype)
             else:
                 c_idx = 0 if len(erase_prompts) == 1 else rng.randrange(len(erase_prompts))
                 stop_idx = rng.randrange(len(scheduler.timesteps))
-                z_T = torch.randn(shape, generator=lat_gen, dtype=torch.float32).to(backbone.device)
+                z_T = torch.randn(shape, generator=lat_gen, dtype=work_dtype).to(backbone.device)
 
             erase_c = cond_map[erase_prompts[c_idx]]
             anchor_c = cond_map[anchor_prompts[c_idx]]
-            timestep = scheduler.timesteps[stop_idx].to(device=backbone.device, dtype=torch.float32)
+            timestep = scheduler.timesteps[stop_idx].to(device=backbone.device, dtype=work_dtype)
 
             with torch.no_grad():
                 latents = z_T
@@ -225,7 +240,7 @@ def _run_esd_flux(
                             v_p = vu + float(hparams.start_guidance) * (vc - vu)
                         sig_cur = scheduler.sigmas[i].to(device=latents.device, dtype=torch.float32)
                         sig_next = scheduler.sigmas[i + 1].to(device=latents.device, dtype=torch.float32)
-                        latents = latents + (sig_next - sig_cur) * v_p
+                        latents = (latents.float() + (sig_next - sig_cur) * v_p.float()).to(dtype=work_dtype)
                 finally:
                     student.train(was_tr)
 
@@ -245,14 +260,16 @@ def _run_esd_flux(
             losses.append(float(loss.detach().item()))
             grad_norms.append(float(grad_norm.item()))
     finally:
-        if hparams.gradient_checkpointing and hasattr(student, "disable_gradient_checkpointing"):
+        if use_gc and hasattr(student, "disable_gradient_checkpointing"):
             student.disable_gradient_checkpointing()
         student.eval()
         student.requires_grad_(False)
         del teacher
+        for mod in offloaded_mods:
+            mod.to(backbone.device)
 
     edit_summary = summarize_parameter_edits(before_cpu, backbone, selected_keys)
-    if orig_dtype != torch.float32:
+    if student.dtype != orig_dtype:
         student.to(dtype=orig_dtype)
 
     return {

@@ -44,7 +44,7 @@ original:
   licence: "None stated in repo"
   checkpoints: []
 ported_from:
-  - "third_party/erase-eval-upstream/train_methods/mce_models/hooks/ (No LICENSE file)"
+  - "fmp453/erase-eval/train_methods/mce_models/hooks/ (No LICENSE file)"
 cost_card:
   reported_steps: 400
 status: repro-fail

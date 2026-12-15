@@ -3,7 +3,7 @@
 - **Method ID:** `age`
 - **Paper:** Bui et al., *"Hiding and Seeking Concepts: Concept Unlearning in Diffusion Models via Adaptive Guided Erasure"*, ICML 2024 (`arXiv:2401.10300`).
 - **Family / Output:** `finetune` / `delta` (alternating UNet $x_0$-space unlearning with top-$k$ sparse Gumbel-Softmax surrogate concept anchoring `emb_0 = emb_c_t.detach()`).
-- **Ported / Clean-Room Source:** Reimplemented cleanly from `third_party/erase-eval/train_methods/train_age.py`, sharing in-memory candidate clustering & 1D Lloyd k-means with `eap` and removing disk caches / external clustering packages.
+- **Ported / Clean-Room Source:** Reimplemented cleanly from `fmp453/erase-eval/train_methods/train_age.py`, sharing in-memory candidate clustering & 1D Lloyd k-means with `eap` and removing disk caches / external clustering packages.
 
 ## CPU Equivalence Status
 

@@ -1,0 +1,18 @@
+{
+  "schema_version": "1.0",
+  "method": "esd",
+  "backbone": {
+    "id": "sd14",
+    "path": "assets/models/sd14",
+    "dtype": "float32"
+  },
+  "erase": ["nudity"],
+  "anchor": "a person",
+  "preset": "esd_x_1",
+  "hparams": {
+    "iterations": 400
+  },
+  "seed": 42,
+  "device": "auto",
+  "out_dir": "outputs/examples/esd_sd14_nudity"
+}

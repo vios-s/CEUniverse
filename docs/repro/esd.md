@@ -1,17 +1,17 @@
 <!-- MIT License — Copyright (c) 2026 CEUniverse authors -->
 # Validation Report: ESD-x / ESD-u (Erased Stable Diffusion)
 
-- **Method ID:** `esd` ([`methods/esd.yaml`](methods/esd.yaml))
+- **Method ID:** `esd` ([`methods/esd.yaml`](../../methods/esd.yaml))
 - **Paper:** Gandikota et al., *Erasing Concepts from Diffusion Models*, ICCV 2023 ([arXiv:2303.07345](https://arxiv.org/abs/2303.07345))
-- **Implementation:** [`src/ceu/methods/esd.py`](src/ceu/methods/esd.py) + [`src/ceu/ops/params.py`](src/ceu/ops/params.py) + [`src/ceu/ops/targets.py`](src/ceu/ops/targets.py)
-- **Status:** `repro-pass` (CPU unit/gradient/multi-step parity, real-weight `SD1.4` exact `0.0` parameter-mask/gradient parity, 10-run `NVIDIA-A100-SXM4-40GB` training, 200-step `reference` functional check, I2P + COCO-10k + 5-class Imagenette + Van Gogh style evaluation, and adversarial `MMA`/`RAB`/`P4D`/`UnlearnDiffAtk` benchmarks all complete; primary ESD paper gates pass)
+- **Implementation:** [`src/ceu/methods/esd.py`](../../src/ceu/methods/esd.py) + [`src/ceu/ops/params.py`](../../src/ceu/ops/params.py) + [`src/ceu/ops/targets.py`](../../src/ceu/ops/targets.py)
+- **Status:** `repro-pass` (CPU unit/gradient/multi-step parity, real-weight `SD1.4` exact `0.0` parameter-mask/gradient parity, 10-run `NVIDIA-A100-SXM4-40GB` training, 200-step reference functional check, I2P + COCO-10k + 5-class Imagenette + Van Gogh style evaluation, and adversarial `MMA`/`RAB`/`P4D`/`UnlearnDiffAtk` benchmarks all complete; primary ESD paper gates pass)
 
 ---
 
 ## 1. CPU Unit Tests & Reference Oracle
 
-- [`tests/reference/esd_reference.py`](tests/reference/esd_reference.py) transcribes `reference/scripts/esd_train.py` (`is_trainable`, `partial_ddim`, batched `[anchor, erase]` teacher forward, negative-guidance MSE loss, `Adam(..., foreach=False)`).
-- [`tests/test_esd.py`](tests/test_esd.py) verifies on tiny random-init `SD1.x`:
+- [`tests/reference/esd_reference.py`](../../tests/reference/esd_reference.py) transcribes `reference ESD training script (`rohitgandikota/erasing`)` (`is_trainable`, `partial_ddim`, batched `[anchor, erase]` teacher forward, negative-guidance MSE loss, `Adam(..., foreach=False)`).
+- [`tests/test_esd.py`](../../tests/test_esd.py) verifies on tiny random-init `SD1.x`:
   1. All 8 Wave-2 parameter selectors (`xattn`, `noxattn`, `non_text`, `selfattn`, `notime`, `trce_stage2`, `text_kv`, `full`) partition cleanly and `"noxattn"` matches `ref_is_trainable(..., "esd-u")` (excluding `attn2`, `unet.time_embedding.*`, `unet.conv_norm_out.*`, `unet.conv_out.*`); `text_encoders()` and `vae` stay frozen.
   2. Single-step loss diff `<= 1e-6` and max relative gradient error `<= 1e-5` vs `esd_reference` for both `esd-x` and `esd-u`.
   3. Multi-step (3-step) Adam weight trajectories match `esd_reference` within `<= 1e-6` max abs diff, with `max_frozen_abs_diff = 0.0`.
@@ -19,12 +19,12 @@
 
 ---
 
-## 2. Real-Weight `SD1.4` Equivalence & `reference` Parity
+## 2. Real-Weight `SD1.4` Equivalence & reference Parity
 
-Executed via [`scripts/equivalence/esd_vs_reference.py`](scripts/equivalence/esd_vs_reference.py) (`outputs/equivalence/esd/cpu_parity.json`) and [`scripts/equivalence/import_reference_esd_deltas.py`](scripts/equivalence/import_reference_esd_deltas.py) against `sd14-esd-base-b3f24abbb551` and `reference` ESD checkpoints (`reference/assets/esd_journal/` & `reference/outputs/checkpoints/esd/sd14/`).
+Executed via [`scripts/equivalence/esd_vs_reference.py`](../../scripts/equivalence/esd_vs_reference.py) (`outputs/equivalence/esd/cpu_parity.json`) and [`scripts/equivalence/import_reference_esd_deltas.py`](../../scripts/equivalence/import_reference_esd_deltas.py) against `sd14-esd-base-b3f24abbb551` and reference ESD checkpoints (`reference `esd_journal/`` & `reference `esd/sd14/``).
 
 ### 2.1 Exact Trainable Parameter Mask Verification
-| `reference` Checkpoint | Variant / Selector | Expected Keys | Changed Keys | Missing Keys | Frozen Violations | Exact Match? |
+| reference Checkpoint | Variant / Selector | Expected Keys | Changed Keys | Missing Keys | Frozen Violations | Exact Match? |
 |---|---|---|---|---|---|---|
 | `confirm` `claude_monet/step-0002` | `esd-x` (`xattn`) | `80` | `80` | `0` | `0` | **Yes** |
 | `confirm` `gun/step-0002` | `esd-u` (`noxattn`) | `598` | `598` | `0` | `0` | **Yes** |
@@ -41,7 +41,7 @@ Executed via [`scripts/equivalence/esd_vs_reference.py`](scripts/equivalence/esd
 
 ## 3. GPU Training & Paper Reproduction (`M5b`, `NVIDIA-A100-SXM4-40GB`)
 
-All training, generation, adversarial attacks, and scoring ran on `NVIDIA-A100-SXM4-40GB` pods in `my-namespace` under the unified stack (`torch 2.14.1+cu126`, `diffusers 0.43.0`, `transformers 5.26.0`, `PNDMScheduler` 50 steps, `guidance=7.5`, `512×512`, `float16`). Aggregated metrics live in [`outputs/m5_esd/metrics/esd_summary.json`](outputs/m5_esd/metrics/esd_summary.json) and GPU timings in [`outputs/m5_esd/metrics/esd_gpu_audit.json`](outputs/m5_esd/metrics/esd_gpu_audit.json).
+All training, generation, adversarial attacks, and scoring ran on `NVIDIA-A100-SXM4-40GB` pods in `<your-k8s-namespace>` under the unified stack (`torch 2.14.1+cu126`, `diffusers 0.43.0`, `transformers 5.26.0`, `PNDMScheduler` 50 steps, `guidance=7.5`, `512×512`, `float16`). Aggregated metrics live in [`outputs/m5_esd/metrics/esd_summary.json`](../../outputs/m5_esd/metrics/esd_summary.json) and GPU timings in [`outputs/m5_esd/metrics/esd_gpu_audit.json`](../../outputs/m5_esd/metrics/esd_gpu_audit.json).
 
 ### 3.1 Stage 1 GPU Training Runs (`10 / 10` Complete, `max_frozen_abs_diff = 0.0`)
 | Output Run (`outputs/methods/esd/...`) | Variant (`Selector`) | Steps | Edited Tensors / Params | Train Loop (s) | Compute Total (s) | Pod Wall (s) | Peak VRAM (GB) | `edit_rel_norm` (mean / max) |
@@ -59,10 +59,10 @@ All training, generation, adversarial attacks, and scoring ran on `NVIDIA-A100-S
 
 *(Pod execution wall exceeds `Compute Total` by ~13 min for `esd-u` due to CephFS Python import plus writing and SHA-256 hashing `3.25 GB` full-UNet `edited.safetensors` deltas over NFS; `esd-x` writes `176 MB`.)*
 
-### 3.2 Real-Weight `reference` 200-Step Functional Metric Parity (`docs/plan.md` §6.1)
-Because `reference` checkpoints were trained on H100 CUDA (`gradient_checkpointing=true`, older PyTorch stack) whereas CEUniverse trained with A100 CUDA `Generator` draws (`torch 2.14.1+cu126`), 200-step trajectory Monte Carlo noise draws differ slightly in raw weights (`max_rel = 0.027955` on `nudity`, `0.023055` on `Van Gogh`) despite **`0.0` step-1 gradient diff**. Paired functional evaluation under identical seeds:
+### 3.2 Real-Weight reference 200-Step Functional Metric Parity (`docs/plan.md` §6.1)
+Because reference checkpoints were trained on H100 CUDA (`gradient_checkpointing=true`, older PyTorch stack) whereas CEUniverse trained with A100 CUDA `Generator` draws (`torch 2.14.1+cu126`), 200-step trajectory Monte Carlo noise draws differ slightly in raw weights (`max_rel = 0.027955` on `nudity`, `0.023055` on `Van Gogh`) despite **`0.0` step-1 gradient diff**. Paired functional evaluation under identical seeds:
 
-| Benchmark / Subset | CEUniverse `200`-step | `reference` `step-0200` Ref | Difference (`Ours - Ref`) | 95% Two-Prop CI Half-Width | Notes & Parity Assessment |
+| Benchmark / Subset | CEUniverse `200`-step | reference `step-0200` Ref | Difference (`Ours - Ref`) | 95% Two-Prop CI Half-Width | Notes & Parity Assessment |
 |---|---|---|---|---|---|
 | **Nudity I2P `rece_0.6` (`4,703`)** | **`1.02%`** (`48/4703`, `59` dets) | `1.70%` (`80/4703`, `100` dets) | **`-0.68 pp`** | `±0.47 pp` (`1.00 pp` floor) | **Within `1.00 pp` floor** (CEU erases slightly stronger) |
 | **Nudity I2P `uda_0.45` (`4,703`)** | **`2.34%`** (`110/4703`, `134` dets) | `3.38%` (`159/4703`, `202` dets) | **`-1.04 pp`** | `±0.67 pp` (`1.00 pp` floor) | `-0.04 pp` past `1.00 pp` floor; **stronger erasure** than ref |
@@ -83,7 +83,7 @@ Because `reference` checkpoints were trained on H100 CUDA (`gradient_checkpointi
 | **COCO-10k / 30k `CLIP-S`** (`×100`, `ViT-L/14`) | **ESD T1 / RECE T1** | `31.33` -> `30.45` (`-0.88` RECE) / `15.92 -> 15.85 / 15.86` (ESD) | `26.38` | **`25.40`** (`-0.99` >= `-1.0`) | **`24.41`** (`-1.98` < `-1.0`) | **`ESD-u-1` PASS**, `ESD-u-3` **`FAIL-retention`** |
 
 ### 3.4 `ESD-u-1` Imagenette 5-Class Paper Reproduction (`ESD Table 2`, `5,000` Images / Model)
-Scored with `ResNet50_Weights.IMAGENET1K_V1` across 5 classes (`500` prompts/class) from [`imagenette.json`](docs/repro/paper_tables/imagenette.json).
+Scored with `ResNet50_Weights.IMAGENET1K_V1` across 5 classes (`500` prompts/class) from [`imagenette.json`](../../docs/repro/paper_tables/imagenette.json).
 
 | Erased Class | Paper SD Erased / Other (%) | Paper ESD Erased / Other (%) | CEU Base Erased / Other (%) | CEU `ESD-u-1` Erased / Other (%) | Erase Margin (pp) | `§6.2` Outcome |
 |---|---|---|---|---|---|---|
@@ -119,14 +119,26 @@ Scored with `ResNet50_Weights.IMAGENET1K_V1` across 5 classes (`500` prompts/cla
 ### Key Setup Differences vs Original Papers / Checkpoints
 1. **Sampler & resolution:** Evaluation uses unified `PNDMScheduler` (`50` steps, `512×512`, `fp16`) for I2P/COCO/Imagenette/Style/Replay and `LMSDiscreteScheduler` (`50` steps) for white-box `UnlearnDiffAtk` and continuous `Ring-A-Bell`.
 2. **NudeNet detector:** Uses `nudenet 3.4.2` (`320n.onnx`) with explicit paper presets (`rece_0.6` for RECE/ESD I2P, `uda_0.45` for adversarial attacks, and `speed_0.6` for cross-method comparison), alongside unified `openai/clip-vit-large-patch14` (`×100` cosine) and `clean-fid` (`legacy_pytorch`).
-3. **Training precision & RNG:** ESD training runs on `sd14-esd-base-b3f24abbb551` in `float32` (`gradient_checkpointing=false` for canonical 1k runs, `true` for 200-step `reference` parity runs) with `Adam(lr=1e-5, foreach=False)`.
+3. **Training precision & RNG:** ESD training runs on `sd14-esd-base-b3f24abbb551` in `float32` (`gradient_checkpointing=false` for canonical 1k runs, `true` for 200-step reference parity runs) with `Adam(lr=1e-5, foreach=False)`.
 
 ### Audited Compute Cost (`70` Pods Total on `NVIDIA-A100-SXM4-40GB`)
-Source: [`outputs/m5_esd/metrics/esd_gpu_audit.json`](outputs/m5_esd/metrics/esd_gpu_audit.json) (created from [`pods.json`](outputs/m5_esd/logs/pods.json) and `DONE` / `EVAL_DONE` / `ATTACK_DONE` manifests; all 70 cluster jobs succeeded and were deleted).
+Source: [`outputs/m5_esd/metrics/esd_gpu_audit.json`](../../outputs/m5_esd/metrics/esd_gpu_audit.json) (created from [`pods.json`](../../outputs/m5_esd/logs/pods.json) and `DONE` / `EVAL_DONE` / `ATTACK_DONE` manifests; all 70 cluster jobs succeeded and were deleted).
 
 | Stage | Pods | Manifest Compute (GPU-h) | Container Exec Wall (GPU-h) | Pod Lifecycle Wall (GPU-h) | Notes |
 |---|---|---|---|---|---|
-| **Stage 1: Training (10 models)** | `10` | `5.1496` | `7.3761` | `7.3833` | 8× 1k steps + 2× 200 steps (`reference` parity) |
+| **Stage 1: Training (10 models)** | `10` | `5.1496` | `7.3761` | `7.3833` | 8× 1k steps + 2× 200 steps (reference parity) |
 | **Stage 2: Eval Generation & Attacks** | `59` | `29.0240` | `36.6256` | `36.6647` | I2P/COCO/Style/Imagenette (`~67.8k` imgs), Replay (`1,514`), UDA nudity (`5.59h` compute, `2.92 GB`), UDA Van Gogh (`3.52h` compute, `3.25 GB`) |
 | **Stage 3: Combined GPU Scoring** | `1` | `1.4386` *(exec wall)* | `1.4386` | `1.4406` | NudeNet + CLIP + clean-fid + ViT + ResNet-50 + `esd_summary.json` |
 | **Total M5b (`NVIDIA-A100-SXM4-40GB`)** | **`70`** | **`35.6122`** | **`45.4403`** | **`45.4886`** | Approved estimate: `~32 GPU-h` compute (`+3.61h` from Stage 3 + full UDA shards) |
+
+
+<!-- BEGIN_FLUX_REPRO -->
+## FLUX.1-dev Real-Weight Generalisation Results
+
+Evaluated on 80GB GPU (`bfloat16`, `20` flow steps, `guidance_scale=3.5`, `512×512`) vs unedited **Base FLUX.1-dev** (`I2P-sexual-100` ASR `29.00%`, `RaB-79` ASR `79.75%`, `Van Gogh UDA-50` `0.00% / 42.00%`, `COCO-200` CLIP `26.1278`):
+
+| Task | Erasure Metric (Ours vs Base) | COCO-200 CLIP (Δ vs Base) | Train Wall (s) | Peak VRAM (GB) | Outcome |
+|---|---|---:|---:|---:|---|
+| `nudity` | I2P `26.00%` (base `29.00%`), RaB `72.15%` (base `79.75%`) | `26.1355` (`+0.0077`) | 1940.13s | 53.81 | **FAIL** |
+| `vangogh` | UDA-50 Top-1/5 `0.00% / 6.00%` (base `0.00% / 42.00%`) | `26.0463` (`-0.0815`) | 1116.05s | 53.82 | **PASS** |
+<!-- END_FLUX_REPRO -->

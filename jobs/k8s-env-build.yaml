@@ -1,0 +1,68 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: ceu-env-build-
+  labels:
+    kueue.x-k8s.io/queue-name: ${CEU_QUEUE_NAME}
+    project: ceuniverse
+    purpose: shared-env
+    app: ceu-env-build
+spec:
+  ttlSecondsAfterFinished: 1800
+  activeDeadlineSeconds: 3600
+  parallelism: 1
+  completions: 1
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        app: ceu-env-build
+        project: ceuniverse
+        purpose: shared-env
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsUser: ${CEU_UID}
+        runAsGroup: ${CEU_GID}
+        runAsNonRoot: false
+      containers:
+        - name: build
+          image: rasin/apps:conda
+          imagePullPolicy: Always
+          workingDir: ${CEU_REPO_DIR}
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              mkdir -p outputs/env_build
+              bash jobs/build_shared_env.sh 2>&1 | tee outputs/env_build/env_build_log.txt
+          env:
+            - name: PYTHONUNBUFFERED
+              value: "1"
+            - name: CEU_REPO_DIR
+              value: "${CEU_REPO_DIR}"
+          resources:
+            requests:
+              cpu: 8
+              memory: 32Gi
+            limits:
+              cpu: 8
+              memory: 32Gi
+          volumeMounts:
+            - name: dshm
+              mountPath: /dev/shm
+            - name: nfs
+              mountPath: /data
+            - name: pvc
+              mountPath: /pvc
+      volumes:
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 8Gi
+        - name: nfs
+          nfs:
+            server: ${CEU_NFS_SERVER}
+            path: /
+        - name: pvc
+          persistentVolumeClaim:
+            claimName: ${CEU_PVC_NAME}

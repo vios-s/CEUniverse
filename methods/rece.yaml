@@ -67,7 +67,7 @@ original:
   licence: "Apache-2.0"
   checkpoints: []
 ported_from:
-  - "third_party/RECE (Apache-2.0)"
+  - "CharlesGong12/RECE (Apache-2.0)"
 cost_card:
   edit_wall_seconds_cpu: 90.73
   edit_vram_gb: 0.0

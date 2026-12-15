@@ -1,0 +1,50 @@
+id: mce
+name: "MCE (Minimalist Concept Erasure via Pruning Masks)"
+paper:
+  arxiv: "2507.13386"
+  venue: "ICML 2025"
+  tables_used: ["Table 1", "Table 2"]
+family: inference_hook
+mechanism: Learnable Hard-Concrete / Sigmoid neuron pruning forward hooks across UNet FFN and output projections with global/local binarization
+backbones:
+  sd14: primary
+  flux1_dev: planned
+accepts:
+  multi_erase: true
+  preserve: true
+  anchor: true
+output_kind: hook_config
+hparam_defaults:
+  target_suffixes: ["ff.net.2", "attn2.to_out.0"]
+  masking: hard_discrete
+  init_lambda: 3.0
+  steps: 50
+  lr: 0.5
+  beta_retain: 0.1
+  reg_alpha: 0.4
+  epsilon_noise: 0.0
+  binarize: true
+  binarize_scope: global
+  keep_ratio: 0.95
+  ddim_steps: 20
+  start_guidance: 3.0
+  negative_guidance: 1.0
+  resolution: null
+presets:
+  nudity_sd14:
+    steps: 50
+    lr: 0.5
+    beta_retain: 0.1
+    reg_alpha: 0.4
+    keep_ratio: 0.95
+    resolution: 512
+original:
+  code_url: "https://github.com/YaNgZhAnG-V5/minimalist_concept_erasure"
+  commit: null
+  licence: "None stated in repo"
+  checkpoints: []
+ported_from:
+  - "fmp453/erase-eval/train_methods/mce_models/hooks/ (No LICENSE file)"
+cost_card:
+  reported_steps: 400
+status: repro-fail

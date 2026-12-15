@@ -3,7 +3,7 @@
 - **Method ID:** `mce`
 - **Paper:** Zhang et al., *"Minimalist Concept Erasure in Generative Models"*, ICML 2025 (`arXiv:2507.13386`).
 - **Family / Output:** `inference_hook` / `hook_config` (Hard-Concrete / Sigmoid forward-hook neuron masks over UNet FFN/output projections with global or local top-ratio binarization; keeps UNet weights frozen).
-- **Ported / Clean-Room Source:** Reimplemented cleanly from `third_party/erase-eval-upstream/train_methods/mce_models/hooks/{base,linear_layer}.py` without requiring `cc3m` metadata TSVs.
+- **Ported / Clean-Room Source:** Reimplemented cleanly from `fmp453/erase-eval/train_methods/mce_models/hooks/{base,linear_layer}.py` without requiring `cc3m` metadata TSVs.
 
 ## CPU Equivalence Status
 

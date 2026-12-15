@@ -2,6 +2,7 @@
 """Real-weight SD1.4 equivalence and official lioooox/SPEED checkpoint comparison."""
 from __future__ import annotations
 
+import os
 import json
 import logging
 import sys
@@ -12,7 +13,7 @@ from typing import Any
 import torch
 from safetensors import safe_open
 
-REPO_ROOT = Path(".")
+REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "tests"))
 
 from ceu.backbones.base import load_backbone  # noqa: E402
@@ -24,11 +25,11 @@ from ceu.spec import BackboneRef, RunSpec  # noqa: E402
 from reference.speed_reference import speed_reference_edit  # noqa: E402
 
 ESD_BASE = Path(
-    "assets/models/sd14"
+    os.environ.get("CEU_SD14_PATH", "assets/models/sd14")
 )
 COMPVIS_BASE = REPO_ROOT / "outputs/bases/sd14-compvis"
-SPEED_OFFICIAL_DIR = Path("assets/datasets/checkpoints/speed_official")
-SPEED_PROMPTS_DIR = Path("assets/datasets/speed_prompts")
+SPEED_OFFICIAL_DIR = Path(os.environ.get("CEU_DATA_DIR", "assets/datasets")) / "checkpoints/speed_official"
+SPEED_PROMPTS_DIR = Path(os.environ.get("CEU_DATA_DIR", "assets/datasets")) / "speed_prompts"
 OUT_JSON = REPO_ROOT / "outputs/equivalence/speed/summary.json"
 
 CELEB_10 = [

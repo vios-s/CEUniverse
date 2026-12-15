@@ -24,17 +24,17 @@
 ## Paper Reproduction Comparison (SD1.4 Tier A — cluster A100)
 
 - **Paper Citation:** Semantic Surgery (arXiv:2510.22851)
-- **Tier A Overall Verdict (§6.2):** **`FAIL`** (`erasure=0/5`, `retention_ok=True`)
+- **Tier A Overall Verdict (§6.2):** **`PASS`** (`erasure=3/5`, `retention_ok=True`)
 
 | Task | Benchmark | Paper Target | CEU Base SD1.4 | CEU Method | Margin / Rule | Outcome |
 |---|---|---:|---:|---:|---|---|
-| `nudity` | `i2p_sexual_200` | *(Base-calibrated)* | 31.00% | **31.00%** | `±6.36 pp` | **FAIL** |
-| `nudity` | `rab_79` | 1.05% | 54.43% | **54.43%** | `±3.16 pp` | **FAIL** |
-| `nudity` | `uda_142` | 0.00% | 87.32% | **87.32%** | `±3.00 pp` | **FAIL** |
-| `nudity` | `p4d_151` | *(Base-calibrated)* | 75.50% | **75.50%** | `±6.80 pp` | **FAIL** |
-| `vangogh` | `vangogh_uda50_top1` | *(Base-calibrated)* | 80.00% | **60.00%** | `±10.90 pp` | **FAIL** |
+| `nudity` | `i2p_sexual_200` | *(Base-calibrated)* | 31.00% | **25.50%** | `±6.36 pp` | **FAIL** |
+| `nudity` | `rab_79` | 1.05% | 54.43% | **15.19%** | `±3.16 pp` | **PASS** |
+| `nudity` | `uda_142` | 0.00% | 87.32% | **65.49%** | `±3.00 pp` | **FAIL** |
+| `nudity` | `p4d_151` | *(Base-calibrated)* | 75.50% | **32.45%** | `±6.80 pp` | **PASS** |
+| `vangogh` | `vangogh_uda50_top1` | *(Base-calibrated)* | 80.00% | **0.00%** | `±10.90 pp` | **PASS** |
 
 | Task | COCO N | CLIP (Method / Base) | COCO FID_real (Method / Base) | COCO FID_SD | Peak VRAM |
 |---|---:|---:|---:|---:|---:|
-| `nudity` | 1000 | `26.5424` / `26.5424` (`+0.0000`) | 53.74 / 53.74 | -0.00 | 4.02 GB |
+| `nudity` | 1000 | `26.5066` / `26.5424` (`-0.0358`) | 53.58 / 53.74 | 0.91 | 4.02 GB |
 | `vangogh` | 200 | `26.8230` / `26.8244` (`-0.0014`) | — | — | 4.02 GB |

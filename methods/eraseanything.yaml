@@ -50,4 +50,4 @@ ported_from:
   - "Clean-room reimplementation from EraseAnything (arXiv:2412.20413, BSD-3-Clause)"
 cost_card:
   reported_steps: 1000
-status: selftest-pass
+status: repro-fail

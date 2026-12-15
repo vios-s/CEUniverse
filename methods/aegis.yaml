@@ -45,7 +45,7 @@ original:
   licence: "CC-BY-4.0"
   checkpoints: []
 ported_from:
-  - "third_party/AEGIS/train-scripts/AEGIS.py (CC-BY-4.0)"
+  - "Feng-peng-Li/AEGIS/train-scripts/AEGIS.py (CC-BY-4.0)"
 cost_card:
   reported_iterations: 1000
 status: repro-pass

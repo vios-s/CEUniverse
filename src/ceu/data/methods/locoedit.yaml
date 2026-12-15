@@ -1,0 +1,43 @@
+id: locoedit
+name: "LocoEdit / LocoGen (Localized Closed-Form Editing)"
+paper:
+  arxiv: "2405.01008"
+  venue: "ICML 2024"
+  tables_used: ["Table 1"]
+family: closed_form
+mechanism: Closed-form ridge edit mapping subject token embeddings to neutral anchor embeddings across a causally localized contiguous window of cross-attention K/V projections
+backbones:
+  sd14: primary
+  flux1_dev: planned
+accepts:
+  multi_erase: true
+  preserve: false
+  anchor: true
+output_kind: delta
+hparam_defaults:
+  concept_type: object
+  start_loc: 7
+  seq: 4
+  reg_key: 1.0
+  use_eos: false
+presets:
+  style_sd14:
+    concept_type: style
+    start_loc: 7
+    seq: 4
+    reg_key: 1.0
+  object_sd14:
+    concept_type: object
+    start_loc: 7
+    seq: 4
+    reg_key: 1.0
+original:
+  code_url: "https://github.com/samyadeepbasu/LocoGen"
+  commit: null
+  licence: "MIT"
+  checkpoints: []
+ported_from:
+  - "fmp453/erase-eval/train_methods/train_locogen.py (No LICENSE file)"
+cost_card:
+  reported_time_s: 1.0
+status: repro-fail

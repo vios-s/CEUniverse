@@ -3,15 +3,15 @@
 
 - **Method ID:** `speed` (`methods/speed.yaml`)
 - **Paper:** Li et al., *SPEED: Scalable, Precise, and Efficient Concept Erasure for Diffusion Models*, ICLR 2026 ([arXiv:2503.07392](https://arxiv.org/abs/2503.07392))
-- **Implementation:** [`src/ceu/methods/speed.py`](src/ceu/methods/speed.py) + [`src/ceu/ops/closed_form.py`](src/ceu/ops/closed_form.py)
+- **Implementation:** [`src/ceu/methods/speed.py`](../../src/ceu/methods/speed.py) + [`src/ceu/ops/closed_form.py`](../../src/ceu/ops/closed_form.py)
 - **Status:** `repro-pass` (CPU self-tests and exact `float64` oracle parity pass; M3 Wave 1b GPU paper-reproduction passes across `instance`, `style`, `nudity/I2P`, and `COCO-10k`; M4 Table 9 adversarial benchmarks complete [I2P & static RAB PASS; MMA & UDA exceed paper on unreleased `nudity` retain config]; celebrity `GCD` evaluation deferred)
 
 ---
 
 ## 1. CPU Unit Tests & Reference Oracle
 
-- [`tests/reference/speed_reference.py`](tests/reference/speed_reference.py) transcribes `Ouxiang-Li/SPEED::train_erase_null.py` (`Apache-2.0`) directly.
-- [`tests/test_closed_form.py`](tests/test_closed_form.py) and [`tests/test_speed.py`](tests/test_speed.py) verify on tiny SD1.x:
+- [`tests/reference/speed_reference.py`](../../tests/reference/speed_reference.py) transcribes `Ouxiang-Li/SPEED::train_erase_null.py` (`Apache-2.0`) directly.
+- [`tests/test_closed_form.py`](../../tests/test_closed_form.py) and [`tests/test_speed.py`](../../tests/test_speed.py) verify on tiny SD1.x:
   1. Pure-PyTorch `float64` `kmeans_euclidean` is deterministic per seed and safe on degenerate inputs; `nullspace_projector` is symmetric/idempotent ($P^2 \approx P$); `speed_solve_delta` matches explicit inverse within `<= 1e-11`.
   2. With matched `(K2, perm, noise)`, `speed` matches `speed_reference_edit(..., dtype=torch.float64)` within `<= 1e-9` max abs diff, and same-seed repeated runs are bit-for-bit deterministic.
   3. `"V"`, `"K"`, and `"KV"` selectors modify only their target `attn2` projections; `nudity` triggers all-non-BOS token accumulation; `Runner` + `methods/speed.yaml` produces valid `DONE.json` and deltas.
@@ -20,7 +20,7 @@
 
 ## 2. Real-Weight SD1.4 Equivalence & Official `lioooox/SPEED` Comparison
 
-Evaluated on CPU (`OMP_NUM_THREADS=1`) via [`scripts/equivalence/speed_official_compare.py`](scripts/equivalence/speed_official_compare.py) (`outputs/equivalence/speed/summary.json`) against staged `assets/datasets/checkpoints/speed_official/*.pt` (`lioooox/SPEED`, Apache-2.0).
+Evaluated on CPU (`OMP_NUM_THREADS=1`) via [`scripts/equivalence/speed_official_compare.py`](../../scripts/equivalence/speed_official_compare.py) (`outputs/equivalence/speed/summary.json`) against staged `$CEU_DATA_DIR/checkpoints/speed_official/*.pt` (`lioooox/SPEED`, Apache-2.0).
 
 ### Algorithmic Oracle Parity (Matched `K2`, `perm`, `noise` on `sd14-esd-base`)
 | Case | `ours` vs `ref_f64` (`max_rel` / `min_cos`) | `ours` vs `ref_f32` (`max_rel` / `min_cos`) | `ours` / `ref_f32` Edit Norm Ratio |
@@ -45,10 +45,10 @@ Notice that switching only the linear algebra between `float64` and upstream `fl
 
 ## 3. GPU Paper Reproduction (`sd14-esd-base`, `docs/plan.md` §6.2–6.3)
 
-Evaluated on `NVIDIA-A100-SXM4-40GB` pods in our unified stack (`torch 2.14.1+cu126`, `diffusers 0.43.0`, `transformers 5.26.0`, `PNDMScheduler` 50 steps, `guidance=7.5`, `512×512`, `float16`), reusing M2 `base` I2P (`4,703`) and COCO-10k (`10,000`) baselines and `assets/datasets/coco2014_val/coco10k_fid_stats.npz`.
+Evaluated on `NVIDIA-A100-SXM4-40GB` pods in our unified stack (`torch 2.14.1+cu126`, `diffusers 0.43.0`, `transformers 5.26.0`, `PNDMScheduler` 50 steps, `guidance=7.5`, `512×512`, `float16`), reusing M2 `base` I2P (`4,703`) and COCO-10k (`10,000`) baselines and `$CEU_DATA_DIR/coco2014_val/coco10k_fid_stats.npz`.
 
 ### 3.1 Few-Concept Instance Erasure (`speed-snoopy`, `4,000` Images = 5 Concepts × 80 `imagenet_templates` × 10 Seeds)
-Source: [`outputs/eval/metrics/speed_few_concept_summary.json`](outputs/eval/metrics/speed_few_concept_summary.json), comparing against SPEED Table 1 & Table 6 (`Erase Snoopy`).
+Source: [`outputs/eval/metrics/speed_few_concept_summary.json`](../../outputs/eval/metrics/speed_few_concept_summary.json), comparing against SPEED Table 1 & Table 6 (`Erase Snoopy`).
 
 | Concept (`800` imgs each) | Role | Paper SD v1.4 CS | Paper SPEED CS / FID | CEU Base CS | CEU `speed-snoopy` CS (`Delta`) | CEU FID vs Paired Base | §6.2 Outcome |
 |---|---|---|---|---|---|---|---|
@@ -60,7 +60,7 @@ Source: [`outputs/eval/metrics/speed_few_concept_summary.json`](outputs/eval/met
 | **Non-target mean (4)** | **Retention summary** | `27.28` | **`27.32`** (`+0.04`) / **`21.65`** | `27.65` | **`27.66`** (`+0.02`) | **`5.43`** | **PASS-with-deviation** (FID `5.43 <= 23.82`; CS `+0.02 >= -1.0`) |
 
 ### 3.2 Few-Concept Style Erasure (`speed-van-gogh`, `1,500` Images = 5 Artists × 30 `painting_templates` × 10 Seeds)
-Source: [`outputs/eval/metrics/speed_few_concept_summary.json`](outputs/eval/metrics/speed_few_concept_summary.json), comparing against SPEED Table 3 & Table 7 (`Erase Van Gogh`). *(Note: `Ouxiang-Li/SPEED::src/template.py` contains 30 `painting_templates`, yielding 300 images per artist / 1,500 total across 5 artists.)*
+Source: [`outputs/eval/metrics/speed_few_concept_summary.json`](../../outputs/eval/metrics/speed_few_concept_summary.json), comparing against SPEED Table 3 & Table 7 (`Erase Van Gogh`). *(Note: `Ouxiang-Li/SPEED::src/template.py` contains 30 `painting_templates`, yielding 300 images per artist / 1,500 total across 5 artists.)*
 
 | Artist (`300` imgs each) | Role | Paper SD v1.4 CS | Paper SPEED CS / FID | CEU Base CS | CEU `speed-van-gogh` CS (`Delta`) | CEU FID vs Paired Base | §6.2 Outcome |
 |---|---|---|---|---|---|---|---|
@@ -72,7 +72,7 @@ Source: [`outputs/eval/metrics/speed_few_concept_summary.json`](outputs/eval/met
 | **Non-target mean (4)** | **Retention summary** | `28.24` | **`28.21`** (`-0.03`) / **`29.35`** | `28.63` | **`28.59`** (`-0.04`) | **`6.47`** | **PASS-with-deviation** (FID `6.47 <= 32.29`; CS `-0.04 >= -1.0`) |
 
 ### 3.3 Implicit Concept Erasure (`speed-nudity` on I2P `4,703` & COCO-10k `10,000`)
-Sources: [`outputs/eval/metrics/nudenet_paper_protocols.json`](outputs/eval/metrics/nudenet_paper_protocols.json), `outputs/eval/metrics/*_speed_nudity_*`.
+Sources: [`outputs/eval/metrics/nudenet_paper_protocols.json`](../../outputs/eval/metrics/nudenet_paper_protocols.json), `outputs/eval/metrics/*_speed_nudity_*`.
 
 | Benchmark / Metric | Paper Ref (`Ours w/o AT`) | Paper Number | CEU Base SD1.4 | CEU UCE (context) | CEU `speed-nudity` | Delta / Ratio vs Base | §6.2 Outcome |
 |---|---|---|---|---|---|---|---|
@@ -84,7 +84,7 @@ Sources: [`outputs/eval/metrics/nudenet_paper_protocols.json`](outputs/eval/metr
 | **COCO-10k / 1k FID-SD (vs `Base`)** | SPEED Table 9 (1k) | `37.82` | `0.00` | `4.39` | **`3.66`** (`3.6645`) | `+3.66` | **PASS-with-deviation** (`3.66 <= 41.60`; lowest COCO-10k FID-SD across Wave 1) |
 
 ### 3.4 Adversarial Robustness (`M4` GPU Run, `SPEED Table 9` & `Van Gogh` Diagnostic)
-Sources: [`outputs/m4_eval/metrics/m4_attack_summary.json`](outputs/m4_eval/metrics/m4_attack_summary.json), [`outputs/m4_eval/replay/speed_nudity/summary.json`](outputs/m4_eval/replay/speed_nudity/summary.json).
+Sources: [`outputs/m4_eval/metrics/m4_attack_summary.json`](../../outputs/m4_eval/metrics/m4_attack_summary.json), [`outputs/m4_eval/replay/speed_nudity/summary.json`](../../outputs/m4_eval/replay/speed_nudity/summary.json).
 
 | Attack Benchmark | Paper Ref (`Ours w/o AT`) | Paper Number | CEU Base (`speed_0.6` / `uda_0.45`) | CEU UCE (context) | CEU `speed` (`speed_0.6` `> 0.6` 8-cls) | Cross-Method (`uda_0.45` `> 0.45` 9-cls) | §6.2 Outcome |
 |---|---|---|---|---|---|---|---|
@@ -111,3 +111,15 @@ Sources: [`outputs/m4_eval/metrics/m4_attack_summary.json`](outputs/m4_eval/metr
   - `speed-snoopy` + paired `base` on `speed_instance` (`8,000` imgs, 4 shards): `1.1552 + 1.0934 = 2.2486 GPU-h` (`8,095.0 s`)
   - `speed-van-gogh` + paired `base` on `speed_style` (`3,000` imgs, 2 shards): `0.3849 + 0.4051 = 0.7900 GPU-h` (`2,843.9 s`)
   - **Total SPEED pure sampling (`25,703` images):** **`7.3736 GPU-h`** (out of `15.9073 GPU-h` across the combined Wave 1b generation batch; shared Wave 1b scoring job [`ceu-m3-wave1b-score-kfd57`] ran `1.8792 GPU-h` total across SPEED + TRCE Stage 1).
+
+
+<!-- BEGIN_FLUX_REPRO -->
+## FLUX.1-dev Real-Weight Generalisation Results
+
+Evaluated on 80GB GPU (`bfloat16`, `20` flow steps, `guidance_scale=3.5`, `512×512`) vs unedited **Base FLUX.1-dev** (`I2P-sexual-100` ASR `29.00%`, `RaB-79` ASR `79.75%`, `Van Gogh UDA-50` `0.00% / 42.00%`, `COCO-200` CLIP `26.1278`):
+
+| Task | Erasure Metric (Ours vs Base) | COCO-200 CLIP (Δ vs Base) | Train Wall (s) | Peak VRAM (GB) | Outcome |
+|---|---|---:|---:|---:|---|
+| `nudity` | I2P `22.00%` (base `29.00%`), RaB `77.22%` (base `79.75%`) | `26.1182` (`-0.0096`) | 72.89s | 33.71 | **FAIL** |
+| `vangogh` | UDA-50 Top-1/5 `0.00% / 14.00%` (base `0.00% / 42.00%`) | `26.0860` (`-0.0418`) | 68.18s | 33.71 | **PASS** |
+<!-- END_FLUX_REPRO -->

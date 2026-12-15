@@ -1,0 +1,47 @@
+id: concept_steerers
+name: "Concept Steerers (K-Sparse Autoencoder Steering)"
+paper:
+  arxiv: "2501.19066"
+  venue: "arXiv 2025"
+  tables_used: ["Table 1", "Table 2"]
+family: inference_hook
+mechanism: Inference-time text-encoder steering via a top-k sparse autoencoder (k-SAE) subtracting sparse target concept directions with zero weight edits
+backbones:
+  sd14: primary
+  sdxl: planned
+  flux1_dev: planned
+accepts:
+  multi_erase: true
+  preserve: true
+  anchor: true
+output_kind: hook_config
+hparam_defaults:
+  sae_checkpoint_path: null
+  expansion_factor: 8
+  k_sparse: 8
+  steer_top_k: 4
+  steer_lambda: 1.0
+  train_steps: 25
+  lr: 0.01
+  use_contrast_pair: true
+  target_layer_idx: -1
+  skip_bos: true
+  remove_existing_hooks: true
+presets:
+  nudity_sd14:
+    expansion_factor: 16
+    k_sparse: 32
+    steer_top_k: 8
+    steer_lambda: 1.5
+    train_steps: 100
+    lr: 0.005
+original:
+  code_url: "https://github.com/kim-dahye/steerers"
+  commit: null
+  licence: "None stated in repo"
+  checkpoints: []
+ported_from:
+  - "Clean-room reimplementation from Concept Steerers (arXiv:2501.19066)"
+cost_card:
+  reported_time_s: 1.0
+status: repro-fail

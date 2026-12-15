@@ -69,8 +69,8 @@ original:
   commit: null
   licence: "CC-BY-4.0"
   checkpoints:
-    - "/path/to/reference/outputs/checkpoints/advunlearn/sd14/nudity_unlearned"
-    - "/path/to/reference/outputs/checkpoints/advunlearn/sd14/vangogh_unlearned"
+    - "assets/ref_checkpoints/advunlearn/sd14/nudity_unlearned"
+    - "assets/ref_checkpoints/advunlearn/sd14/vangogh_unlearned"
 ported_from:
   - "OPTML-Group/AdvUnlearn (CC-BY-4.0)"
   - "erase-eval/train_methods/train_adv.py (reference oracle)"

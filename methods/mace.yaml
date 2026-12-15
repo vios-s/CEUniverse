@@ -56,7 +56,7 @@ original:
   commit: null
   licence: "S-Lab-1.0-Non-Commercial"
   checkpoints:
-    - "/path/to/reference/outputs/checkpoints/mace/sd14"
+    - "assets/ref_checkpoints/mace/sd14"
 ported_from:
   - "Shilin-LU/MACE (S-Lab-1.0-Non-Commercial) isolated in src/ceu/methods_nc/"
 cost_card:

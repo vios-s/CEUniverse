@@ -19,7 +19,7 @@ TrainParamSelector = Literal[
     "full",
 ]
 
-# Matches rohitgandikota/erasing (ESD-u noxattn), reference, and FLUX MMDiT non-text exclusions.
+# Matches rohitgandikota/erasing (ESD-u noxattn) and FLUX MMDiT non-text exclusions.
 NOXATTN_EXCLUDED_PREFIXES: tuple[str, ...] = (
     "unet.time_embedding.",
     "unet.conv_norm_out.",

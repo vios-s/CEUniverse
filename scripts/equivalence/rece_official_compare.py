@@ -2,6 +2,7 @@
 """Safe conversion, cross-base diagnostics, and apples-to-apples equivalence vs official ChaoGong/RECE checkpoints."""
 from __future__ import annotations
 
+import os
 import json
 from pathlib import Path
 from typing import Any
@@ -15,12 +16,12 @@ from ceu.manifest import component_hashes, sha256_file, versions
 from ceu.runner import run as run_spec
 from ceu.spec import BackboneRef, RunSpec
 
-REPO_ROOT = Path(".")
+REPO_ROOT = Path(__file__).resolve().parents[2]
 ESD_BASE = Path(
-    "assets/models/sd14"
+    os.environ.get("CEU_SD14_PATH", "assets/models/sd14")
 )
 COMPVIS_BASE = REPO_ROOT / "outputs/bases/sd14-compvis"
-OFFICIAL_DIR = Path("assets/datasets/checkpoints/rece_official")
+OFFICIAL_DIR = Path(os.environ.get("CEU_DATA_DIR", "assets/datasets")) / "checkpoints/rece_official"
 OUT_DELTA_ROOT = REPO_ROOT / "outputs/methods/rece_official"
 OUT_COMPVIS_RECE_ROOT = REPO_ROOT / "outputs/equivalence/rece/compvis_base"
 OUT_JSON = REPO_ROOT / "outputs/equivalence/rece/official_compare.json"

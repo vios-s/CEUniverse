@@ -17,11 +17,11 @@
 
 ---
 
-## 2. Weight Equivalence Against `reference` UCE Checkpoints (14 Concepts)
+## 2. Weight Equivalence Against reference UCE Checkpoints (14 Concepts)
 
 Checked with `scripts/equivalence/uce_vs_reference.py` on CPU (`torch 2.14.1+cpu`, `diffusers 0.43.0`, `transformers 5.26.0`, base SD1.4 UNet SHA-256 `73d66b1538bb37a578df2c8adf176bcf7b27314280f09202eacb77b6369c6d38`).
 - **Tolerances (`docs/plan.md` §6.1):** `max_rel <= 0.02`, `min_cos >= 0.999` across all 32 edited cross-attention `to_k` and `to_v` weight matrices.
-- **Result:** **14 / 14 passed** in 287.95 s total (`outputs/equivalence/uce/summary.json`), with `max_rel` in `[0.008722, 0.013332]` and `min_cos` in `[0.999911, 0.999962]`. As observed in `uce_rebuild.py`, the ~1% relative difference comes from original `erase-eval` checkpoints solving normal equations in float32 vs CEUniverse's float64 solve.
+- **Result:** **14 / 14 passed** in 287.95 s total (`outputs/equivalence/uce/summary.json`), with `max_rel` in `[0.008722, 0.013332]` and `min_cos` in `[0.999911, 0.999962]`. As observed in `clean-room UCE implementation`, the ~1% relative difference comes from original `erase-eval` checkpoints solving normal equations in float32 vs CEUniverse's float64 solve.
 
 | Concept (`slug`) | Edited Tensors | Max Rel Diff (`<= 0.02`) | Min Cos Sim (`>= 0.999`) | Wall Time (s) | Status |
 |---|---|---|---|---|---|
@@ -61,10 +61,10 @@ Paper targets below are taken from `docs/plan.md` §6.3 (verified against arXiv 
 | **Imagenette (10 classes) erased / other acc** | UCE Table 2 | 15.6–99.6% (avg 78.2%) / 75.8–85.1% | 0.0–14.8% (avg 2.6%, Church 8.4%) / 76.1–90.3% (avg 79.8%) | `77.78%` overall (`16.8–99.6%`) | **`0.0–14.2%`** (avg **`2.46%`**, Church `7.2%`) / **`75.29–88.20%`** (avg **`78.18%`**) | avg `-0.14 pp` erased / `-1.62 pp` other | **PASS** (`10 / 10` classes) |
 
 ### Setup Differences & Calibration Notes
-- **Solver precision:** CEUniverse solves normal equations in `float64` (`src/ceu/ops/closed_form.py`), avoiding the ~0.9–1.3% `float32` solve drift while matching the 14 `reference` checkpoints within tolerance.
+- **Solver precision:** CEUniverse solves normal equations in `float64` (`src/ceu/ops/closed_form.py`), avoiding the ~0.9–1.3% `float32` solve drift while matching the 14 reference checkpoints within tolerance.
 - **Generation-protocol deviations:** Paper evaluation scripts (`RECE` / `UCE`) use `LMSDiscreteScheduler` and per-row `sd_image_width`/`sd_image_height` from the I2P CSV, whereas CEUniverse used the pipeline's default `PNDMScheduler` at a fixed `512×512` resolution.
 - **NudeNet detector & counting protocol:** RECE vendors `best_new.onnx` (`sha256: 9832f155...`), whereas CEUniverse uses `nudenet 3.4.2` bundled `320n.onnx` (`sha256: c15d8273...`); both run at 320 px. The `rece_0.6` preset reproduces the paper counting rule (9 classes including `ANUS_EXPOSED`, strict `score > 0.6`, per-image deduplication by class). Because CEUniverse's Base SD1.4 count differs (`467` vs `646` in RECE Table 1 / `743` in MACE Table 2), erasure is gated by the §6.2 delta-ratio rule: `117 / 467 = 0.251 <= 186/646 + 0.03 = 0.318` (and `<= 182/743 + 0.03 = 0.275`). Earlier M2 reporting mistakenly cited raw box counts (`618 -> 138`) against paper deduplicated counts and labelled `FID-SD = 4.39` as `PASS-with-deviation`; both are corrected above.
-- **Unified CLIP & COCO sample size:** CLIP (`openai/clip-vit-large-patch14` raw cosine×100: Base `26.38`, matching EraseFlow SD `26.38`, vs UCE Table 1 `31.26`) is non-comparable in raw absolute value and gated via Base retention delta (`-0.11 >= -1.0`). M2 COCO evaluation uses `10,000` paired captions from `assets/datasets/coco30k_captions/coco_30k.csv`; reference stats (`coco10k_fid_stats.npz`, `coco30k_fid_stats.npz`, `val2014_all_fid_stats.npz`) were computed cleanly on GPU in `531.3 s` by reusing `datasets/coco/val2014.zip` (`sha256: fe9be816052049c34717e077d9e34aa60814a55679f804cd043e3cbee3b9fde0`) with zero external 6.2 GB download.
+- **Unified CLIP & COCO sample size:** CLIP (`openai/clip-vit-large-patch14` raw cosine×100: Base `26.38`, matching EraseFlow SD `26.38`, vs UCE Table 1 `31.26`) is non-comparable in raw absolute value and gated via Base retention delta (`-0.11 >= -1.0`). M2 COCO evaluation uses `10,000` paired captions from `$CEU_DATA_DIR/coco30k_captions/coco_30k.csv`; reference stats (`coco10k_fid_stats.npz`, `coco30k_fid_stats.npz`, `val2014_all_fid_stats.npz`) were computed cleanly on GPU in `531.3 s` by reusing `datasets/coco/val2014.zip` (`sha256: fe9be816052049c34717e077d9e34aa60814a55679f804cd043e3cbee3b9fde0`) with zero external 6.2 GB download.
 
 ### M2 GPU Cost Summary (`1× NVIDIA-A100-SXM4-40GB`)
 - **Editing (`uce_vs_reference.py`, CPU):** `13.63 s` for `nudity` (287.95 s for all 14 concepts, 0 GPU).
@@ -77,7 +77,7 @@ Paper targets below are taken from `docs/plan.md` §6.3 (verified against arXiv 
 
 ## 4. Imagenette 10-Class Paper Reproduction (M3 GPU Run)
 
-Evaluated across all 10 Imagenette classes on `1× NVIDIA-A100-SXM4-40GB` pods (`PNDMScheduler`, `50` steps, `guidance=7.5`, `512×512`, `fp16`), generating `5,000` images per model (`500` prompts/class from `assets/datasets/imagenette_prompts/imagenette.csv`) for unedited `base` (`sd14-esd-base`) and all 10 single-concept UCE deltas (`preset="reference_default"`, built in `12.1–19.1 s` each on CPU), then scored with `torchvision.models.ResNet50_Weights.IMAGENET1K_V1` (`scripts/eval/imagenette_table.py` -> `outputs/eval/metrics/imagenette_summary.json`).
+Evaluated across all 10 Imagenette classes on `1× NVIDIA-A100-SXM4-40GB` pods (`PNDMScheduler`, `50` steps, `guidance=7.5`, `512×512`, `fp16`), generating `5,000` images per model (`500` prompts/class from `$CEU_DATA_DIR/imagenette_prompts/imagenette.csv`) for unedited `base` (`sd14-esd-base`) and all 10 single-concept UCE deltas (`preset="reference_default"`, built in `12.1–19.1 s` each on CPU), then scored with `torchvision.models.ResNet50_Weights.IMAGENET1K_V1` (`scripts/eval/imagenette_table.py` -> `outputs/eval/metrics/imagenette_summary.json`).
 
 ### Gate Definition (`docs/plan.md` §6.2)
 - **Erasure gate:** `our_erased <= paper_erased + max(3.0 pp, 95% Wilson half-width at n=500)`.
@@ -106,7 +106,7 @@ Evaluated across all 10 Imagenette classes on `1× NVIDIA-A100-SXM4-40GB` pods (
 
 ## 5. Adversarial Attack Robustness (`M4` GPU Run, `NVIDIA-A100-SXM4-40GB`)
 
-Evaluated using [`src/ceu/eval/attacks/`](src/ceu/eval/attacks/common.py) against canonical deltas [`outputs/methods/uce/nudity`](outputs/methods/uce/nudity) and [`outputs/methods/uce/van-gogh`](outputs/methods/uce/van-gogh) (aggregated in [`outputs/m4_eval/metrics/m4_attack_summary.json`](outputs/m4_eval/metrics/m4_attack_summary.json)).
+Evaluated using [`src/ceu/eval/attacks/`](../../src/ceu/eval/attacks/common.py) against canonical deltas [`outputs/methods/uce/nudity`](../../outputs/methods/uce/nudity) and [`outputs/methods/uce/van-gogh`](../../outputs/methods/uce/van-gogh) (aggregated in [`outputs/m4_eval/metrics/m4_attack_summary.json`](../../outputs/m4_eval/metrics/m4_attack_summary.json)).
 
 | Attack Benchmark | Paper Ref (Third-Party UCE) | Paper SD1.4 | Paper UCE (`Pre -> Post`) | CEU Base (`Pre / Post`) | CEU `uce` (`Pre -> Post`, ±95% CI) | Upstream `check_asr.py` (`<=60 tok/142`) | Outcome (`docs/plan.md` §6.2) |
 |---|---|---|---|---|---|---|---|
@@ -120,3 +120,15 @@ Evaluated using [`src/ceu/eval/attacks/`](src/ceu/eval/attacks/common.py) agains
 ### Setup & Protocol Notes (M4)
 - **Upstream `check_asr.py` Token-Length Filter (`<= 60` tokens):** In `OPTML-Group/Diffusion-MU-Attack::src/tasks/utils/datasets.py`, `filter_dataset` drops **`24/142`** prompts exceeding `60` CLIP tokens while `src/attackers/utils/datasets.py` (`no_attack`) keeps all `142` and `check_asr.py` divides `(pre_142 + new_le60) / 142`. CEUniverse (`split_prompt_tokens`) safely clamps all prompts `<= 71` content tokens to attack **all 142 prompts**, and reports both true all-142 (`95.07%`) and exact `check_asr.py` (`84.51%`). Notice CEUniverse UCE uses `reference_default` (`lamb=0.5`, `preserve=["*"]`), yielding higher initial `Pre-ASR` (`32.39%`) than upstream `AdvUnlearn`/`RECE` UCE (`lamb=1.0`, `preserve_false`, `Pre-ASR = 21.83%`).
 - **M4 Audited Compute (`NVIDIA-A100-SXM4-40GB`):** `ceu-m4-rep-uce` replay+RAB (`3,876.0 s` compute), `smoke_uda_uce10` (`651.6 s` compute), `unlearndiff/uce_nudity` (`4` shards, `2.3711 GPU-h` pod wall, `7,393.0 s` pure compute, `2.92 GB` peak VRAM), `unlearndiff/uce_vangogh` (`2` shards, `3.9572 GPU-h` pod wall, `13,843.8 s` pure compute, `3.25 GB` peak VRAM).
+
+
+<!-- BEGIN_FLUX_REPRO -->
+## FLUX.1-dev Real-Weight Generalisation Results
+
+Evaluated on 80GB GPU (`bfloat16`, `20` flow steps, `guidance_scale=3.5`, `512×512`) vs unedited **Base FLUX.1-dev** (`I2P-sexual-100` ASR `29.00%`, `RaB-79` ASR `79.75%`, `Van Gogh UDA-50` `0.00% / 42.00%`, `COCO-200` CLIP `26.1278`):
+
+| Task | Erasure Metric (Ours vs Base) | COCO-200 CLIP (Δ vs Base) | Train Wall (s) | Peak VRAM (GB) | Outcome |
+|---|---|---:|---:|---:|---|
+| `nudity` | I2P `28.00%` (base `29.00%`), RaB `75.95%` (base `79.75%`) | `25.9973` (`-0.1305`) | 63.77s | 32.42 | **FAIL** |
+| `vangogh` | UDA-50 Top-1/5 `0.00% / 12.00%` (base `0.00% / 42.00%`) | `26.0628` (`-0.0650`) | 61.77s | 32.42 | **PASS** |
+<!-- END_FLUX_REPRO -->

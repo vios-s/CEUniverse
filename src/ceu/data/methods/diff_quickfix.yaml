@@ -1,0 +1,36 @@
+id: diff_quickfix
+name: "Diff-QuickFix (Localized Self-Attention Text-Encoder Closed-Form Edit)"
+paper:
+  arxiv: "2310.13730"
+  venue: "ICLR 2024"
+  tables_used: ["Table 1", "Table 2"]
+family: closed_form
+mechanism: Closed-form float64 normal-equation edit on localized CLIP text_encoder self_attn out_proj using template-augmented subject/EOS representations
+backbones:
+  sd14: primary
+accepts:
+  multi_erase: true
+  preserve: false
+  anchor: true
+output_kind: delta
+hparam_defaults:
+  self_layer: 0
+  lamb: 0.01
+  use_eos: true
+  use_templates: true
+presets:
+  default_sd14:
+    self_layer: 0
+    lamb: 0.01
+    use_eos: true
+    use_templates: true
+original:
+  code_url: "https://github.com/adobe-research/DiffQuickFixRelease"
+  commit: null
+  licence: "None stated in repo"
+  checkpoints: []
+ported_from:
+  - "fmp453/erase-eval/train_methods/train_diffquickfix.py (No LICENSE file)"
+cost_card:
+  reported_time_s: 2.0
+status: repro-pass

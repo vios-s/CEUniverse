@@ -99,9 +99,9 @@ original:
   commit: null
   licence: "MIT"
   checkpoints:
-    - "/path/to/reference/outputs/checkpoints/erase_eval/sd14"
+    - "assets/ref_checkpoints/erase_eval/sd14"
 ported_from:
   - "OPTML-Group/Unlearn-Saliency (MIT)"
-  - "third_party/erase-eval/train_methods/train_salun.py (no LICENSE; test oracle & compatibility preset)"
+  - "fmp453/erase-eval/train_methods/train_salun.py (no LICENSE; test oracle & compatibility preset)"
 cost_card: {}
 status: repro-pass

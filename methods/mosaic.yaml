@@ -43,4 +43,4 @@ ported_from:
   - "Clean-room reimplementation of Mosaic (arXiv:2605.25574)"
 cost_card:
   reported_steps: 100
-status: selftest-pass
+status: repro-fail

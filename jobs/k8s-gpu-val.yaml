@@ -1,0 +1,89 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: ${CEU_JOB_NAME}-
+  labels:
+    kueue.x-k8s.io/queue-name: ${CEU_QUEUE_NAME}
+    project: ceuniverse
+    purpose: gpu-val
+    app: ${CEU_JOB_NAME}
+spec:
+  ttlSecondsAfterFinished: 3600
+  activeDeadlineSeconds: 10800
+  parallelism: 1
+  completions: 1
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        app: ${CEU_JOB_NAME}
+        project: ceuniverse
+        purpose: gpu-val
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsUser: ${CEU_UID}
+        runAsGroup: ${CEU_GID}
+        runAsNonRoot: false
+      containers:
+        - name: main
+          image: rasin/apps:conda
+          imagePullPolicy: Always
+          workingDir: ${CEU_REPO_DIR}
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              set -euo pipefail
+              unset HF_HUB_ENABLE_HF_TRANSFER || true
+              /pvc/envs/ceu-cu126/bin/python scripts/eval/gpu_validate_method.py $ARGS_STR
+          env:
+            - name: PYTHONUNBUFFERED
+              value: "1"
+            - name: OMP_NUM_THREADS
+              value: "2"
+            - name: MKL_NUM_THREADS
+              value: "2"
+            - name: OPENBLAS_NUM_THREADS
+              value: "2"
+            - name: HF_HOME
+              value: "/pvc/hf"
+            - name: TORCH_HOME
+              value: "/pvc/cache"
+            - name: PYTHONPATH
+              value: "${CEU_REPO_DIR}/src"
+            - name: CEU_DATA_DIR
+              value: "${CEU_DATA_DIR}"
+            - name: CEU_SD14_PATH
+              value: "${CEU_SD14_PATH}"
+            - name: ARGS_STR
+              value: "${CEU_ARGS}"
+          resources:
+            requests:
+              cpu: 4
+              memory: 40Gi
+              nvidia.com/gpu: 1
+            limits:
+              cpu: 6
+              memory: 40Gi
+              nvidia.com/gpu: 1
+          volumeMounts:
+            - name: dshm
+              mountPath: /dev/shm
+            - name: nfs
+              mountPath: /data
+            - name: pvc
+              mountPath: /pvc
+      volumes:
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 16Gi
+        - name: nfs
+          nfs:
+            server: ${CEU_NFS_SERVER}
+            path: /
+        - name: pvc
+          persistentVolumeClaim:
+            claimName: ${CEU_PVC_NAME}
+      nodeSelector:
+        nvidia.com/gpu.product: NVIDIA-A100-SXM4-40GB

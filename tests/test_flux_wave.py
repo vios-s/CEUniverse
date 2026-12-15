@@ -2,6 +2,8 @@
 """CPU tests for FluxBackbone and FLUX generalisation wave (UCE, RECE, SPEED, ESD, EraseFlow)."""
 from __future__ import annotations
 
+import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -170,3 +172,110 @@ def test_flux_finetune_methods_esd_and_eraseflow(tiny_flux_dir: Path, tmp_path: 
     assert (out_ef / "lora_adapter" / "adapter_model.safetensors").is_file()
     assert (out_ef / "edited.safetensors").is_file()
     assert done_ef.metrics["n_merged_edited_keys"] > 0
+
+
+def test_flux_dynamic_shifting_scheduler_across_flow_methods(tiny_flux_dir: Path, tmp_path: Path) -> None:
+    dyn_dir = tmp_path / "tiny_flux_dynamic_shift"
+    shutil.copytree(tiny_flux_dir, dyn_dir)
+    sched_cfg_path = dyn_dir / "scheduler" / "scheduler_config.json"
+    cfg = json.loads(sched_cfg_path.read_text(encoding="utf-8"))
+    cfg.update(
+        {
+            "use_dynamic_shifting": True,
+            "base_image_seq_len": 256,
+            "max_image_seq_len": 4096,
+            "base_shift": 0.5,
+            "max_shift": 1.15,
+            "shift": 3.0,
+        }
+    )
+    sched_cfg_path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+
+    bb = load_backbone(BackboneRef(id="tiny-flux-dyn", path=dyn_dir, dtype="float32"), device="cpu")
+    assert bb.timesteps(4).shape == (4,)
+    den = bb.denoise_to(1, bb.encode(["cat"], grad=False), seed=0, n_steps=4, guidance_scale=3.5)
+    assert torch.isfinite(den).all()
+
+    method_cases = [
+        ("esd", {"variant": "esd-x", "iterations": 1, "sampling_steps": 4, "lr": 1e-4}),
+        (
+            "eraseflow",
+            {
+                "lora_rank": 2,
+                "lora_alpha": 2,
+                "num_epochs": 1,
+                "switch_epoch": 1,
+                "num_steps": 4,
+                "early_pool": 2,
+                "early_substeps": 1,
+                "late_substeps": 1,
+            },
+        ),
+        (
+            "eraseanything",
+            {"lora_rank": 2, "lora_alpha": 2, "iterations": 1, "sampling_steps": 4, "adv_steps": 0},
+        ),
+        ("mosaic", {"lora_rank": 2, "lora_alpha": 2, "steps": 2, "sampling_steps": 4}),
+    ]
+    for method_id, hparams in method_cases:
+        out_dir = tmp_path / f"run_dyn_{method_id}"
+        spec = RunSpec.model_validate(
+            {
+                "method": method_id,
+                "backbone": {"id": "tiny-flux-dyn", "path": str(dyn_dir), "dtype": "float32"},
+                "erase": ["cat"],
+                "anchor": "dog",
+                "seed": 123,
+                "device": "cpu",
+                "out_dir": str(out_dir),
+                "hparams": hparams,
+            }
+        )
+        done = run_spec(spec)
+        assert done.status == "ok", f"{method_id} failed on dynamic shifting FLUX"
+        assert (out_dir / "edited.safetensors").is_file()
+
+
+def test_flux_gradient_checkpointing_with_attention_capture(tiny_flux_dir: Path, tmp_path: Path) -> None:
+    for method_id, hparams, extra in [
+        (
+            "eraseanything",
+            {
+                "lora_rank": 2,
+                "lora_alpha": 2,
+                "iterations": 2,
+                "sampling_steps": 4,
+                "adv_steps": 0,
+                "gradient_checkpointing": True,
+            },
+            {"preserve": ["a scenic landscape"]},
+        ),
+        (
+            "mosaic",
+            {
+                "lora_rank": 2,
+                "lora_alpha": 2,
+                "steps": 2,
+                "sampling_steps": 4,
+                "gradient_checkpointing": True,
+            },
+            {"preserve": ["a scenic landscape"]},
+        ),
+    ]:
+        out_dir = tmp_path / f"run_gc_{method_id}"
+        spec = RunSpec.model_validate(
+            {
+                "method": method_id,
+                "backbone": {"id": "tiny-flux", "path": str(tiny_flux_dir), "dtype": "float32"},
+                "erase": ["cat"],
+                "anchor": "dog",
+                "seed": 124,
+                "device": "cpu",
+                "out_dir": str(out_dir),
+                "hparams": hparams,
+                **extra,
+            }
+        )
+        done = run_spec(spec)
+        assert done.status == "ok"
+        assert (out_dir / "edited.safetensors").is_file()

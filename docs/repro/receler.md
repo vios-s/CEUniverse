@@ -3,7 +3,7 @@
 - **Method ID:** `receler`
 - **Paper:** Huang et al., *"Receler: Reliable Concept Erasing of Text-to-Image Diffusion Models via Lightweight Erasers"*, ECCV 2024 (`arXiv:2311.17717`).
 - **Family / Output:** `gated_adapter` / `lora` (residual bottleneck `AdapterEraser` modules hooked onto UNet `attn2` outputs, trained with adversarial soft-prompt loops and attention-mask localized regularization without mutating base UNet weights).
-- **Ported / Clean-Room Source:** Reimplemented cleanly from `third_party/erase-eval/train_methods/train_receler.py` using `capture_differentiable_attention` and dynamic resolution fallback when `16x16` maps are absent (e.g. `tiny_sd`).
+- **Ported / Clean-Room Source:** Reimplemented cleanly from `fmp453/erase-eval/train_methods/train_receler.py` using `capture_differentiable_attention` and dynamic resolution fallback when `16x16` maps are absent (e.g. `tiny_sd`).
 
 ## CPU Equivalence Status
 

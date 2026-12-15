@@ -2,6 +2,7 @@
 """Build Wave 1b canonical deltas (SPEED & TRCE Stage 1) on sd14-esd-base and cross-check caches."""
 from __future__ import annotations
 
+import os
 import argparse
 import json
 from pathlib import Path
@@ -13,11 +14,11 @@ from safetensors import safe_open
 from ceu.runner import run as run_spec
 from ceu.spec import BackboneRef, RunSpec
 
-REPO_ROOT = Path(".")
+REPO_ROOT = Path(__file__).resolve().parents[2]
 ESD_BASE = Path(
-    "assets/models/sd14"
+    os.environ.get("CEU_SD14_PATH", "assets/models/sd14")
 )
-MIT_CACHE_DIR = Path("assets/datasets/caches/trce_mit_coco30k")
+MIT_CACHE_DIR = Path(os.environ.get("CEU_DATA_DIR", "assets/datasets")) / "caches/trce_mit_coco30k"
 
 
 def _load_tensors(path: Path) -> dict[str, torch.Tensor]:

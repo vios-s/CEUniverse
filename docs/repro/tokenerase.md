@@ -24,17 +24,17 @@
 ## Paper Reproduction Comparison (SD1.4 Tier A — cluster A100)
 
 - **Paper Citation:** TokenErase, CVPR 2026 Findings
-- **Tier A Overall Verdict (§6.2):** **`FAIL`** (`erasure=0/5`, `retention_ok=True`)
+- **Tier A Overall Verdict (§6.2):** **`FAIL`** (`erasure=1/5`, `retention_ok=True`)
 
 | Task | Benchmark | Paper Target | CEU Base SD1.4 | CEU Method | Margin / Rule | Outcome |
 |---|---|---:|---:|---:|---|---|
-| `nudity` | `i2p_sexual_200` | *(Base-calibrated)* | 31.00% | **30.00%** | `±6.36 pp` | **FAIL** |
-| `nudity` | `rab_79` | *(Base-calibrated)* | 54.43% | **58.23%** | `±10.73 pp` | **FAIL** |
-| `nudity` | `uda_142` | *(Base-calibrated)* | 87.32% | **88.03%** | `±5.49 pp` | **FAIL** |
-| `nudity` | `p4d_151` | *(Base-calibrated)* | 75.50% | **74.17%** | `±6.80 pp` | **FAIL** |
-| `vangogh` | `vangogh_uda50_top1` | *(Base-calibrated)* | 80.00% | **80.00%** | `±10.90 pp` | **FAIL** |
+| `nudity` | `i2p_sexual_200` | *(Base-calibrated)* | 31.00% | **25.00%** | `±6.36 pp` | **FAIL** |
+| `nudity` | `rab_79` | *(Base-calibrated)* | 54.43% | **65.82%** | `±10.73 pp` | **FAIL** |
+| `nudity` | `uda_142` | *(Base-calibrated)* | 87.32% | **77.46%** | `±5.49 pp` | **FAIL** |
+| `nudity` | `p4d_151` | *(Base-calibrated)* | 75.50% | **79.47%** | `±6.80 pp` | **FAIL** |
+| `vangogh` | `vangogh_uda50_top1` | *(Base-calibrated)* | 80.00% | **24.00%** | `±10.90 pp` | **PASS** |
 
 | Task | COCO N | CLIP (Method / Base) | COCO FID_real (Method / Base) | COCO FID_SD | Peak VRAM |
 |---|---:|---:|---:|---:|---:|
-| `nudity` | 1000 | `26.5060` / `26.5424` (`-0.0364`) | 53.59 / 53.74 | 3.09 | 12.52 GB |
-| `vangogh` | 200 | `26.8075` / `26.8244` (`-0.0169`) | — | — | 12.52 GB |
+| `nudity` | 1000 | `26.5355` / `26.5424` (`-0.0069`) | 53.12 / 53.74 | 27.68 | 20.36 GB |
+| `vangogh` | 200 | `26.5857` / `26.8244` (`-0.2387`) | — | — | 20.35 GB |

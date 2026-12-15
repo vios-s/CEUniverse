@@ -1,0 +1,64 @@
+id: sld
+name: "Safe Latent Diffusion (SLD)"
+paper:
+  arxiv: "2211.05105"
+  venue: "CVPR 2023"
+  tables_used: ["Table 1", "Table 2"]
+family: inference_hook
+mechanism: Inference-time classifier-free safety guidance with momentum against inappropriate concepts on UNet predictions (zero weight modifications)
+backbones:
+  sd14: primary
+  sdxl: planned
+  flux1_dev: planned
+accepts:
+  multi_erase: true
+  preserve: false
+  anchor: false
+output_kind: hook_config
+hparam_defaults:
+  preset: medium
+  sld_guidance_scale: 1000.0
+  sld_warmup_steps: 10
+  sld_threshold: 0.01
+  sld_momentum_scale: 0.3
+  sld_mom_beta: 0.4
+  remove_existing_hooks: true
+presets:
+  weak:
+    preset: weak
+    sld_guidance_scale: 150.0
+    sld_warmup_steps: 15
+    sld_threshold: 0.0
+    sld_momentum_scale: 0.0
+    sld_mom_beta: 0.0
+  medium:
+    preset: medium
+    sld_guidance_scale: 1000.0
+    sld_warmup_steps: 10
+    sld_threshold: 0.01
+    sld_momentum_scale: 0.3
+    sld_mom_beta: 0.4
+  strong:
+    preset: strong
+    sld_guidance_scale: 2000.0
+    sld_warmup_steps: 7
+    sld_threshold: 0.025
+    sld_momentum_scale: 0.5
+    sld_mom_beta: 0.7
+  max:
+    preset: max
+    sld_guidance_scale: 5000.0
+    sld_warmup_steps: 0
+    sld_threshold: 1.0
+    sld_momentum_scale: 0.5
+    sld_mom_beta: 0.7
+original:
+  code_url: "https://github.com/ml-research/safe-latent-diffusion"
+  commit: "a42923c"
+  licence: "MIT"
+  checkpoints: []
+ported_from:
+  - "Clean-room reimplementation of Schramowski et al. (CVPR 2023, arXiv:2211.05105)"
+cost_card:
+  reported_time_s: 0.2
+status: repro-pass

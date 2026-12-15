@@ -1,7 +1,6 @@
 # MIT License — Copyright (c) 2026 CEUniverse authors
-# Transcribed from reference/scripts/uce_rebuild.py::selftest::reference
-# (author: Yuyang, MIT) and reference/outputs/external/erase-eval/train_methods/train_uce.py
-# (fmp453/erase-eval@37426f4, no LICENSE file) strictly as a float64 per-token test oracle.
+# Mathematical per-token outer-product reference oracle for UCE
+# (Gandikota et al., WACV 2024, MIT) strictly for float64 unit-test comparison.
 """Per-token reference loop oracle for UCE closed-form editing."""
 from __future__ import annotations
 

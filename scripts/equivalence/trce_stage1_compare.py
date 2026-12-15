@@ -2,6 +2,7 @@
 """Real-weight SD1.4 equivalence and cache provenance check for TRCE Stage 1."""
 from __future__ import annotations
 
+import os
 import json
 import logging
 import sys
@@ -12,7 +13,7 @@ from typing import Any
 import torch
 from safetensors import safe_open
 
-REPO_ROOT = Path(".")
+REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "tests"))
 
 from ceu.backbones.base import load_backbone  # noqa: E402
@@ -23,11 +24,11 @@ from ceu.spec import BackboneRef, RunSpec  # noqa: E402
 from reference.trce_stage1_reference import trce_stage1_reference_edit  # noqa: E402
 
 ESD_BASE = Path(
-    "assets/models/sd14"
+    os.environ.get("CEU_SD14_PATH", "assets/models/sd14")
 )
 COMPVIS_BASE = REPO_ROOT / "outputs/bases/sd14-compvis"
-CACHE_COCO = Path("assets/datasets/caches/trce/cache_coco.pt")
-CONCEPTS_DIR = Path("assets/datasets/trce_concepts")
+CACHE_COCO = Path(os.environ.get("CEU_DATA_DIR", "assets/datasets")) / "caches/trce/cache_coco.pt"
+CONCEPTS_DIR = Path(os.environ.get("CEU_DATA_DIR", "assets/datasets")) / "trce_concepts"
 OUT_JSON = REPO_ROOT / "outputs/equivalence/trce_stage1/summary.json"
 
 

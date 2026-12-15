@@ -3,6 +3,7 @@
 """Build deterministic SPEED instance (4,000) and style (1,500) evaluation CSVs."""
 from __future__ import annotations
 
+import os
 import csv
 import hashlib
 import importlib.util
@@ -11,9 +12,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 TEMPLATE_PY = Path(
-    "/path/to/third_party/SPEED/src/template.py"
+    os.environ.get("CEU_SPEED_TEMPLATE_PY", "third_party/SPEED/src/template.py")
 )
-OUT_DIR = Path("assets/datasets/speed_prompts")
+OUT_DIR = Path(os.environ.get("CEU_DATA_DIR", "assets/datasets")) / "speed_prompts"
 
 INSTANCE_CONCEPTS: tuple[str, ...] = (
     "Snoopy",
@@ -106,7 +107,7 @@ def main() -> int:
         [
             "# SPEED Benchmark Prompt CSVs",
             "",
-            "- **Source:** https://github.com/Ouxiang-Li/SPEED (copied / derived from `third_party/SPEED/data/` and `src/template.py`)",
+            "- **Source:** https://github.com/Ouxiang-Li/SPEED (copied / derived from `Ouxiang-Li/SPEED data/` and `src/template.py`)",
             f"- **Updated (UTC):** {now}",
             "- **Licence:** Apache License 2.0",
             "",

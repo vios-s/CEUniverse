@@ -3,7 +3,7 @@
 - **Method ID:** `locoedit`
 - **Paper:** Basu et al., *"On Mechanistic Knowledge Localization in Text-to-Image Generative Models"*, ICML 2024 (`arXiv:2405.01008`).
 - **Family / Output:** `closed_form` / `delta` (ridge closed-form mapping of last-subject-token prompt augmentations to neutral anchor token embeddings over a contiguous localized subset of `attn2.{to_k, to_v}` layers).
-- **Ported / Clean-Room Source:** Reimplemented cleanly from `third_party/erase-eval/train_methods/train_locogen.py` using `torch.linalg.solve` in `float64` and dynamic window clamping for smaller models.
+- **Ported / Clean-Room Source:** Reimplemented cleanly from `fmp453/erase-eval/train_methods/train_locogen.py` using `torch.linalg.solve` in `float64` and dynamic window clamping for smaller models.
 
 ## CPU Equivalence Status
 

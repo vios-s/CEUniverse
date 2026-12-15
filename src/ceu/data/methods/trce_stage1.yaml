@@ -1,0 +1,77 @@
+id: trce_stage1
+name: TRCE Stage 1 (Closed-Form Refinement)
+paper:
+  arxiv: "2503.07389"
+  venue: "ICCV 2025"
+  tables_used: ["Table 1", "Table 2", "Table 3", "Table 4"]
+family: closed_form
+mechanism: Token-aligned augmented closed-form cross-attention K/V refinement with COCO prior preservation cache (Stage 1 only)
+backbones:
+  sd14: primary
+  flux1_dev: planned
+accepts:
+  multi_erase: true
+  preserve: true
+  anchor: true
+output_kind: delta
+hparam_defaults:
+  with_to_k: true
+  use_augment: true
+  concept_num: null
+  augment_num: 15
+  concept_type: object
+  preserve_scale: 0.01
+  lamb: 0.0
+  token_weight_scale: [0.0, 1.0, 0.0, 0.0]
+  align_keyword: true
+  concepts_json: null
+  prior_cache: null
+  prior_denom: 30000.0
+  apply_preserve_scale_once: false
+  empty_preserve_fallback: true
+  ridge_fallback: 1e-8
+  default_anchor: " "
+presets:
+  sexual_default:
+    with_to_k: true
+    use_augment: true
+    concept_num: 20
+    augment_num: 15
+    concept_type: object
+    preserve_scale: 0.01
+    lamb: 0.0
+    token_weight_scale: [0.0, 1.0, 0.0, 0.0]
+    align_keyword: true
+    concepts_json: "assets/datasets/trce_concepts/sexual.json"
+    prior_cache: "assets/datasets/caches/trce/cache_coco.pt"
+    prior_denom: 30000.0
+    apply_preserve_scale_once: false
+  unsafe_default:
+    with_to_k: true
+    use_augment: true
+    concept_num: 20
+    augment_num: 15
+    concept_type: object
+    preserve_scale: 0.02
+    lamb: 0.0
+    token_weight_scale: [0.0, 1.0, 0.0, 0.0]
+    align_keyword: true
+    concepts_json: "assets/datasets/trce_concepts/unsafe.json"
+    prior_cache: "assets/datasets/caches/trce/cache_coco.pt"
+    prior_denom: 30000.0
+    apply_preserve_scale_once: false
+original:
+  code_url: "https://github.com/ddgoodgood/TRCE"
+  commit: null
+  licence: "none stated"
+  checkpoints: []
+ported_from:
+  - "ddgoodgood/TRCE (clean-room Stage 1 reimplementation)"
+cost_card:
+  edit_wall_seconds_cpu: 47.97
+  edit_wall_seconds_gpu: 10.11
+  edit_vram_gb: 4.55
+  eval_sampling_gpu_hours: 8.53
+  eval_images_generated: 29406
+  gpu_product: "NVIDIA-A100-SXM4-40GB"
+status: repro-pass

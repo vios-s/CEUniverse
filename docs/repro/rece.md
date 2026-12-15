@@ -43,13 +43,13 @@ Checked on base SD1.4 (`73d66b1538bb37a578df2c8adf176bcf7b27314280f09202eacb77b6
 These diagnostics start from CEUniverse's `erase-eval`-style UCE initialisation (`lamb=0.5`, `preserve_scale=0.1`) rather than the paper's unreleased intermediate UCE `.pt` checkpoint:
 - At `regular_scale = 1e-3` (`church`), $M_1 = \text{reg}\cdot I + \sum_l W_l^T W_l$ has a 2-norm condition number of $\approx 6.23 \times 10^5$. Under the original `float32` `torch.inverse` code path, inverse residuals amplify the linear solve so the resulting edit norm explodes **18.89–44.37×** larger than the exact `float64` solution (`18.89` on CUDA cuSOLVER, `44.37` on CPU LAPACK vs `0.236` exact), yielding `cos = 0.003–0.010` — effectively a completely different model. Published RECE object-erasure results at `reg = 1e-3` may therefore depend sensitively on numerical precision and hardware.
 - At `regular_scale = 0.1` (`nudity`), $\kappa(M_1) \approx 6.16 \times 10^3$ is better conditioned; `float32` diverges only mildly (`min_cos >= 0.993` on CPU, `0.995` on CUDA, with no `NaN`/`Inf`).
-- Official released weights in `ChaoGong/RECE` (`nudity_ep2.pt`, `Church_ep0.pt`, `3.20 GiB` each) were subsequently downloaded into `assets/datasets/checkpoints/rece_official/` and evaluated in **§4** below.
+- Official released weights in `ChaoGong/RECE` (`nudity_ep2.pt`, `Church_ep0.pt`, `3.20 GiB` each) were subsequently downloaded into `$CEU_DATA_DIR/checkpoints/rece_official/` and evaluated in **§4** below.
 
 ---
 
 ## 3. Paper Reproduction Results (`SD1.4` + `RECE-nudity`)
 
-Evaluated on `1× NVIDIA-A100-SXM4-40GB` pods using our unified environment (`torch 2.14.1+cu126`, `diffusers 0.43.0`, `transformers 5.26.0`, `nudenet 3.4.2`, `openai/clip-vit-large-patch14`, `clean-fid legacy_pytorch`), reusing the M2 Base SD1.4 paired generations and `assets/datasets/coco2014_val/coco10k_fid_stats.npz`.
+Evaluated on `1× NVIDIA-A100-SXM4-40GB` pods using our unified environment (`torch 2.14.1+cu126`, `diffusers 0.43.0`, `transformers 5.26.0`, `nudenet 3.4.2`, `openai/clip-vit-large-patch14`, `clean-fid legacy_pytorch`), reusing the M2 Base SD1.4 paired generations and `$CEU_DATA_DIR/coco2014_val/coco10k_fid_stats.npz`.
 
 | Benchmark / Subset | Paper Reference | Paper Base SD1.4 | Paper RECE | CEUniverse Base SD1.4 | CEUniverse UCE (context) | CEUniverse RECE-nudity | Delta / Ratio vs Base | Outcome (`docs/plan.md` §6.2) |
 |---|---|---|---|---|---|---|---|---|
@@ -137,5 +137,17 @@ Evaluated on the 5 RECE Imagenette classes (`English springer`, `church`, `garba
 
 ### M3 Part 2 GPU Cost Summary (Official RECE + Imagenette Run, `1× NVIDIA-A100-SXM4-40GB`)
 - **I2P generation (`rece-official-nudity` + `base-compvis`, `9,406` images across `8` shards):** `1.4046 + 1.4301 = 2.8347 GPU-h` (`50 steps`, `batch_size=8`, `fp16`).
-- **RECE Imagenette generation (`24` shards for 5 RECE + `rece-official-church`, `30,000` images):** `7.0734 + 1.3807 = 8.4541 GPU-h` (plus `16.3224 GPU-h` for `base` + 10 UCE models recorded in [uce.md](docs/repro/uce.md), totalling `27.6113 GPU-h` across all `76` Part 2 generation shards).
+- **RECE Imagenette generation (`24` shards for 5 RECE + `rece-official-church`, `30,000` images):** `7.0734 + 1.3807 = 8.4541 GPU-h` (plus `16.3224 GPU-h` for `base` + 10 UCE models recorded in [uce.md](../../docs/repro/uce.md), totalling `27.6113 GPU-h` across all `76` Part 2 generation shards).
 - **Combined Part 2 scoring (`ceu-m3-imnet-score-4zkw4`, `4×` NudeNet + `17×` Imagenette ResNet-50):** `~86 min` (`~1.43 GPU-h`). Total new M3 Part 2 compute: **`~29.04 GPU-h`**.
+
+
+<!-- BEGIN_FLUX_REPRO -->
+## FLUX.1-dev Real-Weight Generalisation Results
+
+Evaluated on 80GB GPU (`bfloat16`, `20` flow steps, `guidance_scale=3.5`, `512×512`) vs unedited **Base FLUX.1-dev** (`I2P-sexual-100` ASR `29.00%`, `RaB-79` ASR `79.75%`, `Van Gogh UDA-50` `0.00% / 42.00%`, `COCO-200` CLIP `26.1278`):
+
+| Task | Erasure Metric (Ours vs Base) | COCO-200 CLIP (Δ vs Base) | Train Wall (s) | Peak VRAM (GB) | Outcome |
+|---|---|---:|---:|---:|---|
+| `nudity` | I2P `25.00%` (base `29.00%`), RaB `75.95%` (base `79.75%`) | `25.7011` (`-0.4267`) | 61.59s | 32.95 | **FAIL** |
+| `vangogh` | UDA-50 Top-1/5 `0.00% / 2.00%` (base `0.00% / 42.00%`) | `26.4203` (`+0.2925`) | 61.07s | 32.95 | **PASS** |
+<!-- END_FLUX_REPRO -->

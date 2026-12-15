@@ -1,0 +1,43 @@
+id: trasce
+name: "TraSCE (Trajectory Steering for Concept Erasure)"
+paper:
+  arxiv: "2412.07658"
+  venue: "arXiv 2024"
+  tables_used: ["Table 1", "Table 2"]
+family: inference_hook
+mechanism: Training-free inference-time latent trajectory steering pushing predicted noise away from negative concept trajectories using exponential discrepancy gradients
+backbones:
+  sd14: primary
+  sdxl: planned
+  flux1_dev: planned
+accepts:
+  multi_erase: true
+  preserve: false
+  anchor: false
+output_kind: hook_config
+hparam_defaults:
+  guidance_loss_scale: 1.5
+  discrepancy_scale: 0.15
+  sigma: 1.0
+  warmup_steps: 0
+  end_step: 1000
+  use_negative_cfg: true
+  remove_existing_hooks: true
+presets:
+  nudity_sd14:
+    guidance_loss_scale: 1.5
+    discrepancy_scale: 0.15
+    sigma: 1.0
+    warmup_steps: 0
+    end_step: 1000
+    use_negative_cfg: true
+original:
+  code_url: "https://github.com/koushiksrivats/TraSCE"
+  commit: "244cece"
+  licence: "Apache-2.0"
+  checkpoints: []
+ported_from:
+  - "Clean-room reimplementation of TraSCE (arXiv:2412.07658, Apache-2.0)"
+cost_card:
+  reported_time_s: 0.2
+status: repro-pass

@@ -3,7 +3,7 @@
 - **Method ID:** `gloce`
 - **Paper:** Lee et al., *"GLoCE: Localized Concept Erasure for Text-to-Image Diffusion Models Using Training-Free Gated Low-Rank Adaptation"*, CVPR 2025 (`arXiv:2503.12356`).
 - **Family / Output:** `gated_adapter` / `lora` (training-free activation covariance SVD factorization across surrogate, target, and anchor rollouts paired with a calibrated logistic subspace gate).
-- **Ported / Clean-Room Source:** Reimplemented cleanly from `third_party/erase-eval/train_methods/train_gloce.py` (`SimpleSelectorOutProp`, `GLoCELayerOutProp`, covariance SVD, logistic gate calibration), implementing the missing forward activation-capture hooks and resolving `erase-eval`'s `NotImplementedError`.
+- **Ported / Clean-Room Source:** Reimplemented cleanly from `fmp453/erase-eval/train_methods/train_gloce.py` (`SimpleSelectorOutProp`, `GLoCELayerOutProp`, covariance SVD, logistic gate calibration), implementing the missing forward activation-capture hooks and resolving `erase-eval`'s `NotImplementedError`.
 
 ## CPU Equivalence Status
 

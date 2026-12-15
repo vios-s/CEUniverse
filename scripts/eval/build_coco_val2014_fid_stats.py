@@ -7,7 +7,7 @@ writes `.npz` feature statistics for:
   - val2014_all_fid_stats.npz (all 40,504 val2014 images)
   - coco30k_fid_stats.npz     (exact 30,000 coco_id subset from coco_30k.csv)
   - coco10k_fid_stats.npz     (exact first 10,000 coco_id subset from coco_30k.csv)
-into `assets/datasets/coco2014_val/` with README.md, SHA256SUMS, and group permissions.
+into `$CEU_DATA_DIR/coco2014_val/` with README.md, SHA256SUMS, and group permissions.
 """
 from __future__ import annotations
 
@@ -90,8 +90,8 @@ def main() -> int:
     torch.set_num_threads(1)
     ap = argparse.ArgumentParser(description="Build MS-COCO val2014 FID stats from local val2014.zip")
     ap.add_argument("--zip", default="datasets/coco/val2014.zip")
-    ap.add_argument("--csv", default="assets/datasets/coco30k_captions/coco_30k.csv")
-    ap.add_argument("--out-dir", default="assets/datasets/coco2014_val")
+    ap.add_argument("--csv", default=os.environ.get("CEU_DATA_DIR", "assets/datasets") + "/coco30k_captions/coco_30k.csv")
+    ap.add_argument("--out-dir", default=str(Path(os.environ.get("CEU_DATA_DIR", "assets/datasets")) / "coco2014_val"))
     ap.add_argument("--tmp-root", default="/tmp")
     ap.add_argument("--batch-size", type=int, default=64)
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")

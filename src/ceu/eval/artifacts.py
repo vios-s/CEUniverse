@@ -135,23 +135,11 @@ def _attach_concept_steerers(backbone: Backbone, cfg: dict[str, Any], tensors: d
 
 
 def _attach_tokenerase(backbone: Backbone, cfg: dict[str, Any], tensors: dict[str, torch.Tensor]) -> None:
-    from ceu.methods.tokenerase import _make_tokenerase_runtime_hook
+    from ceu.methods.tokenerase import install_tokenerase_hook, remove_tokenerase_hooks
 
-    existing = getattr(backbone.text_encoder, "_ceu_tokenerase_hooks", None)
-    if existing:
-        for h in existing:
-            h.remove()
-        existing.clear()
-
+    remove_tokenerase_hooks(backbone)
     learned_vec = tensors["eraser_token_embed"].to(device=backbone.device)
-    handle = backbone.text_encoder.register_forward_hook(
-        _make_tokenerase_runtime_hook(learned_vec, float(cfg["default_inference_scale"]))
-    )
-    hooks = getattr(backbone.text_encoder, "_ceu_tokenerase_hooks", None)
-    if hooks is None:
-        hooks = []
-        setattr(backbone.text_encoder, "_ceu_tokenerase_hooks", hooks)
-    hooks.append(handle)
+    install_tokenerase_hook(backbone, learned_vec, float(cfg["default_inference_scale"]))
 
 
 def _attach_sld(backbone: Backbone, cfg: dict[str, Any], tensors: dict[str, torch.Tensor]) -> None:

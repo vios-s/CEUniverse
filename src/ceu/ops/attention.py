@@ -161,8 +161,8 @@ class DifferentiableFluxAttentionCaptureProcessor:
         probs = torch.softmax(scores, dim=-1)
 
         if encoder_hidden_states is not None and txt_len > 0:
-            # Slice image-query -> text-key probabilities without detaching so LoRA grads flow cleanly
-            self.storage[self.layer_name] = probs[:, :, txt_len:, :txt_len]
+            # Clone/contiguous slice releases the full [B, H, L_all, L_all] softmax storage while preserving grads.
+            self.storage[self.layer_name] = probs[:, :, txt_len:, :txt_len].contiguous()
 
         out = torch.matmul(probs, v_t).permute(0, 2, 1, 3).flatten(2, 3).to(query.dtype)
         if encoder_hidden_states is not None:

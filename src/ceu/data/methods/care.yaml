@@ -1,0 +1,47 @@
+id: care
+name: "CARE (Compositional Anchor & Co-Occurring Retain Erasure)"
+paper:
+  arxiv: "2606.24192"
+  venue: "ICLR 2026"
+  tables_used: ["Table 1", "Table 2"]
+family: finetune
+mechanism: Two-stage in-memory iterative adversarial inversion + float64 parallel/orthogonal normalized compositional guidance erasure with co-occurring retain consistency
+backbones:
+  sd14: primary
+accepts:
+  multi_erase: true
+  preserve: true
+  anchor: true
+output_kind: delta
+hparam_defaults:
+  selector: xattn
+  iterations: 500
+  lr: 1.0e-5
+  compositional_guidance_scale: 3.0
+  eta: 1.0
+  norm_threshold: 0.0
+  retain_weight: 1.0
+  ddim_steps: 50
+  start_guidance: 3.0
+  iti_rounds: 1
+  ti_steps: 10
+  ti_lr: 0.05
+  max_grad_norm: 1.0
+presets:
+  nudity_sd14:
+    selector: xattn
+    iterations: 500
+    lr: 1.0e-5
+    compositional_guidance_scale: 3.0
+    iti_rounds: 2
+    ti_steps: 20
+original:
+  code_url: "https://github.com/damilab/CARE"
+  commit: null
+  licence: "MIT"
+  checkpoints: []
+ported_from:
+  - "fmp453/erase-eval/train_methods/train_care.py (No LICENSE file)"
+cost_card:
+  reported_steps: 500
+status: repro-pass

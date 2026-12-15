@@ -3,16 +3,16 @@
 - **Method ID:** `cpe`
 - **Paper:** Lee et al., *"Concept Pinpoint Eraser for Text-to-Image Diffusion Models via Residual Attention Gate"* (upstream `Hyun1A/CPE`).
 - **Family / Output:** `gated_adapter` / `lora` (per-concept `AttentionGate` + rank-1 gated `attn2.{to_k, to_v}` LoRA trained across alternating erase + adversarial soft-prompt stages with spectral-norm Lipschitz weighting and Beta(1, 1) anchor mixup).
-- **Ported / Clean-Room Source:** Reimplemented cleanly from `third_party/erase-eval/train_methods/train_cpe.py` & `utils_cpe.py`, removing `xformers`, `bitsandbytes`, deprecated `torch.svd` (replaced with `torch.linalg.svdvals`), relative `../captions/*.csv` paths, and fixing the `utils_cpe.py:88` `wk -> wq` key-projection copy-paste typo (`use_wk_key_proj=True` default).
+- **Ported / Clean-Room Source:** Reimplemented cleanly from `fmp453/erase-eval/train_methods/train_cpe.py` & `utils_cpe.py`, removing `xformers`, `bitsandbytes`, deprecated `torch.svd` (replaced with `torch.linalg.svdvals`), relative `../captions/*.csv` paths, and fixing the `utils_cpe.py:88` `wk -> wq` key-projection copy-paste typo (`use_wk_key_proj=True` default).
 
 ## CPU Equivalence Status
 
 | Check | Scope | Result |
 |---|---|---|
 | CPU tiny-model self-test | `tests/test_cpe.py` (`AttentionGate` + `CPELayerResAG` forward parity `< 1e-6` vs reference, multi-stage + adv soft-prompt Runner export, zero base UNet mutation) | Pass |
-| Real-weight SD1.4 `reference` audit (`8` checkpoints) | `scripts/equivalence/cpe_vs_reference.py` vs `reference/outputs/checkpoints/cpe/sd14/*/cpe/model_last.safetensors` (`Andy-Warhol`, `Mickey-Mouse`, `Pablo-Picasso`, `Superman`, `Van-Gogh`, `airplane`, `bird`, `dog`) | **8 / 8 PASS** (`99` tensors, `32/32` `attn2.{to_k,to_v}` layers, `max_abs_diff = 0.0`, `min_cos >= 0.999997`, `max_frozen_abs_diff = 0.0`) |
+| Real-weight SD1.4 reference audit (`8` checkpoints) | `scripts/equivalence/cpe_vs_reference.py` vs `reference checkpoints/cpe/sd14/*/cpe/model_last.safetensors` (`Andy-Warhol`, `Mickey-Mouse`, `Pablo-Picasso`, `Superman`, `Van-Gogh`, `airplane`, `bird`, `dog`) | **8 / 8 PASS** (`99` tensors, `32/32` `attn2.{to_k,to_v}` layers, `max_abs_diff = 0.0`, `min_cos >= 0.999997`, `max_frozen_abs_diff = 0.0`) |
 
-### Real-Weight `reference` CPE Checkpoint Equivalence Table (`8` Concepts)
+### Real-Weight reference CPE Checkpoint Equivalence Table (`8` Concepts)
 
 | Concept (`slug`) | Mapped Layers (`to_k`/`to_v`) | `max_abs_diff` | `min_cos` (`>= 0.99999`) | `max_delta_norm` | Frozen Diff | Outcome |
 |---|---:|---:|---:|---:|---:|---|

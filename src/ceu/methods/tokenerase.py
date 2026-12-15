@@ -26,8 +26,64 @@ from ceu.ops.params import snapshot_parameters_cpu, summarize_parameter_edits
 from ceu.ops.targets import make_esd_ddim_scheduler
 from ceu.spec import RunSpec
 
+class _TokenEraseHookHandle:
+    """Logical handle wrapping both pre-hook and embedding-hook for clean removal."""
+
+    def __init__(self, handles: list[Any]) -> None:
+        self._handles = handles
+
+    def remove(self) -> None:
+        for h in self._handles:
+            h.remove()
+        self._handles.clear()
+
+
+def install_tokenerase_hook(
+    backbone: Any, learned_vec: torch.Tensor, inference_scale: float
+) -> _TokenEraseHookHandle:
+    """Attach reversible input-embedding EOT injection hook matching ``_encode_with_eraser``."""
+    state: dict[str, Any] = {"input_ids": None}
+    vec = learned_vec.detach().clone()
+    eos_token_id = getattr(getattr(backbone, "tokenizer", None), "eos_token_id", None)
+
+    def _pre_hook(_mod: nn.Module, args: tuple[Any, ...], kwargs: dict[str, Any]) -> None:
+        state["input_ids"] = args[0] if len(args) > 0 else kwargs.get("input_ids")
+
+    def _emb_hook(_emb_mod: nn.Module, _args: tuple[Any, ...], output: torch.Tensor) -> torch.Tensor:
+        input_ids = state.get("input_ids")
+        state["input_ids"] = None
+        if input_ids is None or output.ndim != 3 or output.shape[1] <= 1:
+            return output
+        steered = output.clone()
+        delta_vec = (vec.to(device=steered.device, dtype=steered.dtype) * float(inference_scale)).squeeze(0).squeeze(0)
+        bsz, seq_len, _ = steered.shape
+        for b in range(min(bsz, int(input_ids.shape[0]))):
+            row = input_ids[b]
+            if eos_token_id is not None:
+                matches = (row == int(eos_token_id)).nonzero(as_tuple=False)
+                pos = int(matches[0].item()) if matches.numel() > 0 else seq_len - 1
+                # Skip empty/unconditional prompt ("") whose first EOS sits at index <= 1
+                if pos <= 1:
+                    continue
+            else:
+                pos = seq_len - 1
+            steered[b, pos, :] = delta_vec
+        return steered
+
+    emb_mod = backbone.text_encoder.get_input_embeddings()
+    pre_h = backbone.text_encoder.register_forward_pre_hook(_pre_hook, with_kwargs=True)
+    emb_h = emb_mod.register_forward_hook(_emb_hook)
+    wrapper = _TokenEraseHookHandle([pre_h, emb_h])
+    hooks = getattr(backbone.text_encoder, "_ceu_tokenerase_hooks", None)
+    if hooks is None:
+        hooks = []
+        setattr(backbone.text_encoder, "_ceu_tokenerase_hooks", hooks)
+    hooks.append(wrapper)
+    return wrapper
+
+
 def _make_tokenerase_runtime_hook(learned_vec: torch.Tensor, inference_scale: float):
-    """Build forward hook adding ``learned_vec * inference_scale`` to text-encoder final token."""
+    """Legacy hidden-state fallback kept for backward compatibility; prefer ``install_tokenerase_hook``."""
 
     def _runtime_hook(_mod: nn.Module, _inputs: tuple[Any, ...], output: Any) -> Any:
         hs = output[0] if isinstance(output, (tuple, dict)) or hasattr(output, "last_hidden_state") else output
@@ -336,16 +392,9 @@ def run(backbone: Any, spec: RunSpec, hp: HParams, logger: logging.Logger) -> di
             optimizer.step()
             losses.append(float(loss.detach().item()))
 
-    # Attach reversible runtime text_encoder conditioning hook injecting eraser_vec * default_inference_scale
+    # Attach reversible runtime input-embedding EOT injection hook matching _encode_with_eraser
     learned_vec = eraser_vec.detach().clone()
-    handle = backbone.text_encoder.register_forward_hook(
-        _make_tokenerase_runtime_hook(learned_vec, float(hp.default_inference_scale))
-    )
-    hooks = getattr(backbone.text_encoder, "_ceu_tokenerase_hooks", None)
-    if hooks is None:
-        hooks = []
-        setattr(backbone.text_encoder, "_ceu_tokenerase_hooks", hooks)
-    hooks.append(handle)
+    install_tokenerase_hook(backbone, learned_vec, float(hp.default_inference_scale))
 
     max_diff = max(
         (float((p.detach().cpu() - all_before[k]).abs().max().item()) for k, p in backbone._all_param_map().items()),

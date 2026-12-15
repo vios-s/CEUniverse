@@ -2,7 +2,7 @@
 
 ## 1. Upstream Provenance & Bug Fix
 - **Paper:** Kim et al., *Towards Safe Self-Distillation of Internet-Scale Text-to-Image Diffusion Models*, NeurIPS 2023 Workshop (`arXiv:2305.10120`).
-- **CEUniverse Implementation:** [sdd.py](src/ceu/methods/sdd.py), [sdd.yaml](methods/sdd.yaml).
+- **CEUniverse Implementation:** [sdd.py](../../src/ceu/methods/sdd.py), [sdd.yaml](../../methods/sdd.yaml).
 - **Upstream Fix:** `erase-eval/train_methods/train_sdd.py` originally computed `F.mse_loss(e_0.detach(), e_s.detach())`, producing zero gradients on the student UNet. CEUniverse fixes this directly (`F.mse_loss(pred_erase.float(), pred_anchor.detach().float())`) and copies the EMA teacher (`ema_decay=0.998`) back into `backbone.unet` at the end of training.
 
 ## 2. Offline CPU Verification (Tiny SD1.4)

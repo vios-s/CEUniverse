@@ -1,0 +1,46 @@
+id: mosaic
+name: "Mosaic (Compositional Multi-Concept Erasure on FLUX)"
+paper:
+  arxiv: "2605.25574"
+  venue: "arXiv 2026"
+  tables_used: ["Table 1", "Table 2"]
+family: finetune
+mechanism: Bi-level FLUX MMDiT LoRA (add_k_proj, add_q_proj) alternating ESD + attention deactivation with preserve flow matching + Multi-Instance InfoNCE steering
+backbones:
+  flux1_dev: primary
+accepts:
+  multi_erase: true
+  preserve: true
+  anchor: true
+output_kind: lora
+hparam_defaults:
+  lora_rank: 4
+  lora_alpha: 4
+  steps: 12
+  lr: 0.0001
+  negative_guidance: 1.0
+  guidance_scale: 3.5
+  lamb_esd: 1.0
+  lamb_attn: 0.5
+  lamb_prior: 0.5
+  lamb_infonce: 0.2
+  temperature: 0.07
+  sampling_steps: 28
+  max_grad_norm: 1.0
+  target_modules: ["add_k_proj", "add_q_proj"]
+presets:
+  default_flux:
+    lora_rank: 8
+    lora_alpha: 8
+    steps: 40
+    lr: 0.0001
+original:
+  code_url: "https://github.com/hyeonho-jo/Mosaic"
+  commit: "4050c72"
+  licence: "None stated in repo"
+  checkpoints: []
+ported_from:
+  - "Clean-room reimplementation of Mosaic (arXiv:2605.25574)"
+cost_card:
+  reported_steps: 100
+status: repro-fail

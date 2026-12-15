@@ -1,0 +1,79 @@
+# Note: Literal float32 torch.inverse in original RECE diverges numerically at low regular_scale; see docs/repro/rece.md
+id: rece
+name: Reliable and Efficient Concept Erasure
+paper:
+  arxiv: "2407.12383"
+  venue: "ECCV 2024"
+  tables_used: ["Table 1", "Table 3", "Table 4", "Table C.1", "Table D.1"]
+family: closed_form
+mechanism: Iterative closed-form UCE alternating with analytic adversarial embedding recovery (reg-to-zero surrogate)
+backbones:
+  sd14: primary
+  flux1_dev: supported
+accepts:
+  multi_erase: true
+  preserve: true
+  anchor: true
+output_kind: delta
+hparam_defaults:
+  epochs: 3
+  regular_scale: 0.1
+  lamb: 0.1
+  erase_scale: 1.0
+  preserve_scale: 0.1
+  with_to_k: true
+  technique: replace
+  uce_init: run
+presets:
+  nudity:
+    epochs: 3
+    regular_scale: 0.1
+    lamb: 0.1
+    erase_scale: 1.0
+    preserve_scale: 0.1
+    with_to_k: true
+  unsafe:
+    epochs: 2
+    regular_scale: 0.1
+    lamb: 0.1
+    erase_scale: 1.0
+    preserve_scale: 0.1
+    with_to_k: true
+  artist:
+    epochs: 1
+    regular_scale: 0.001
+    lamb: 0.1
+    erase_scale: 1.0
+    preserve_scale: 0.1
+    with_to_k: true
+    default_anchor: art
+  object_hard:
+    epochs: 1
+    regular_scale: 0.001
+    lamb: 0.1
+    erase_scale: 1.0
+    preserve_scale: 0.1
+    with_to_k: true
+  object_easy:
+    epochs: 1
+    regular_scale: 0.1
+    lamb: 0.1
+    erase_scale: 1.0
+    preserve_scale: 0.1
+    with_to_k: true
+original:
+  code_url: "https://github.com/CharlesGong12/RECE"
+  commit: null
+  licence: "Apache-2.0"
+  checkpoints: []
+ported_from:
+  - "CharlesGong12/RECE (Apache-2.0)"
+cost_card:
+  edit_wall_seconds_cpu: 90.73
+  edit_vram_gb: 0.0
+  eval_generation_gpu_hours: 4.73
+  eval_scoring_gpu_hours: 0.45
+  eval_diagnostic_cuda_f32_gpu_hours: 0.08
+  eval_images_generated: 14703
+  gpu_product: "NVIDIA-A100-SXM4-40GB"
+status: repro-pass

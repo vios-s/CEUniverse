@@ -1,0 +1,46 @@
+id: adavd
+name: "AdaVD (Adaptive Value-Space Orthogonal Decomposition)"
+paper:
+  arxiv: "2411.12352"
+  venue: "CVPR 2025"
+  tables_used: ["Table 1", "Table 2"]
+family: inference_hook
+mechanism: Training-free runtime cross-attention value-space orthogonal complement subtraction with sigmoid gating and Gram-Schmidt multi-concept basis
+backbones:
+  sd14: primary
+  flux1_dev: planned
+accepts:
+  multi_erase: true
+  preserve: false
+  anchor: false
+output_kind: hook_config
+hparam_defaults:
+  atten_type: retain
+  record_type: values
+  sigmoid_a: 100.0
+  sigmoid_b: 0.93
+  sigmoid_c: 2.0
+  use_sigmoid: true
+  decomp_timestep: 0
+  total_timesteps: 30
+  guidance_scale: 7.5
+  resolution: null
+presets:
+  nudity_sd14:
+    atten_type: retain
+    record_type: values
+    sigmoid_a: 100.0
+    sigmoid_b: 0.93
+    sigmoid_c: 2.0
+    total_timesteps: 30
+    resolution: 512
+original:
+  code_url: "https://github.com/WYC-AI/AdaVD"
+  commit: null
+  licence: "None stated in repo"
+  checkpoints: []
+ported_from:
+  - "fmp453/erase-eval/train_methods/train_adavd.py (No LICENSE file)"
+cost_card:
+  reported_time_s: 1.0
+status: repro-fail

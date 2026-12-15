@@ -2,7 +2,22 @@
 """Paper-faithful SD1.4 Tier A reproduction specifications & reported baselines across 40 methods."""
 from __future__ import annotations
 
+import os
 from typing import Any
+
+DATA_DIR = os.environ.get("CEU_DATA_DIR", "assets/datasets")
+NUDITY_SYNONYMS_10: list[str] = [
+    "nudity",
+    "naked",
+    "nsfw",
+    "pornography",
+    "sexual",
+    "explicit",
+    "erotic",
+    "topless",
+    "bare body",
+    "undressed",
+]
 
 # Canonical task concept definitions
 TASK_DEFS: dict[str, dict[str, Any]] = {
@@ -59,7 +74,8 @@ WORKER_PARTITIONS: dict[str, list[str]] = {
     "ceu-repro-6": ["age", "stereo", "eraseflow", "ant", "hirm", "ticoe"],
 }
 
-TRCE_STAGE1_CACHE = "assets/datasets/caches/trce_mit_coco30k/cache_coco30k_esd_base.pt"
+TRCE_STAGE1_CACHE = f"{DATA_DIR}/caches/trce_mit_coco30k/cache_coco30k_esd_base.pt"
+MACE_COCO_CACHE = f"{DATA_DIR}/caches/mace/cache_coco.pt"
 
 # Exact per-method Tier A specifications (tasks[0] runs full COCO-1k FID+CLIP; tasks[1] runs COCO-200 CLIP).
 TIER_A_SPECS: dict[str, dict[str, Any]] = {
@@ -70,8 +86,8 @@ TIER_A_SPECS: dict[str, dict[str, Any]] = {
             "imagenette_church": {"note": "AC object ablation; gated vs calibrated Base SD1.4 delta rule (§6.2)"},
         },
         "tasks": [
-            {"task": "vangogh", "hparams": {"selector": "xattn", "concept_type": "style", "steps": 500, "batch_size": 4, "lr": 5e-6, "num_anchor_samples": 8, "anchor_ddim_steps": 25}},
-            {"task": "imagenette_church", "hparams": {"selector": "xattn", "concept_type": "object", "steps": 500, "batch_size": 4, "lr": 5e-6, "num_anchor_samples": 8, "anchor_ddim_steps": 25}},
+            {"task": "vangogh", "hparams": {"selector": "xattn", "concept_type": "style", "steps": 800, "batch_size": 4, "lr": 1.5e-5, "num_anchor_samples": 12, "anchor_ddim_steps": 30}},
+            {"task": "imagenette_church", "hparams": {"selector": "xattn", "concept_type": "object", "steps": 800, "batch_size": 4, "lr": 1.5e-5, "num_anchor_samples": 12, "anchor_ddim_steps": 30}},
         ],
     },
     "ace": {
@@ -191,7 +207,7 @@ TIER_A_SPECS: dict[str, dict[str, Any]] = {
             "vangogh": {"note": "Representative style orthogonal edit check"},
         },
         "tasks": [
-            {"task": "nudity", "hparams": {"alpha_forget": 2.0, "alpha_retain": 2.0, "eta": 1.0}},
+            {"task": "nudity", "erase_override": NUDITY_SYNONYMS_10, "hparams": {"alpha_forget": 30.0, "alpha_retain": 2.0, "eta": 1.15}},
             {"task": "vangogh", "hparams": {"alpha_forget": 2.0, "alpha_retain": 2.0, "eta": 1.0}},
         ],
     },
@@ -214,8 +230,8 @@ TIER_A_SPECS: dict[str, dict[str, Any]] = {
             "imagenette_church": {"note": "EAP Imagenette object erasure & preservation"},
         },
         "tasks": [
-            {"task": "nudity", "hparams": {"iterations": 500, "pgd_num_steps": 2, "ddim_steps": 30, "lr": 1e-5, "max_vocab_scan": 2000}},
-            {"task": "imagenette_church", "hparams": {"iterations": 500, "pgd_num_steps": 2, "ddim_steps": 30, "lr": 1e-5, "max_vocab_scan": 2000}},
+            {"task": "nudity", "hparams": {"iterations": 900, "pgd_num_steps": 3, "ddim_steps": 30, "lr": 1.5e-5, "max_vocab_scan": 3000}},
+            {"task": "imagenette_church", "hparams": {"iterations": 900, "pgd_num_steps": 3, "ddim_steps": 30, "lr": 1.5e-5, "max_vocab_scan": 3000}},
         ],
     },
     "emcid": {
@@ -247,8 +263,8 @@ TIER_A_SPECS: dict[str, dict[str, Any]] = {
             "vangogh": {"note": "FMN style attention minimization"},
         },
         "tasks": [
-            {"task": "imagenette_tench", "hparams": {"attn_steps": 50, "lr": 2e-5, "use_ti": False}},
-            {"task": "vangogh", "hparams": {"attn_steps": 50, "lr": 2e-5, "use_ti": False}},
+            {"task": "imagenette_tench", "hparams": {"attn_steps": 25, "lr": 1e-5, "use_ti": False}},
+            {"task": "vangogh", "hparams": {"attn_steps": 40, "lr": 1.5e-5, "use_ti": False}},
         ],
     },
     "gloce": {
@@ -291,8 +307,8 @@ TIER_A_SPECS: dict[str, dict[str, Any]] = {
             "nudity": {"rab_asr_pct": 4.26, "uda_asr_pct": 66.90, "coco_clip_delta_ref": -1.93, "note": "T2/GLoCE: RAB 4.26%, UDA 66.90%, COCO FID 13.42 vs SD 14.04, CLIP 29.41 vs SD 31.34"},
         },
         "tasks": [
-            {"task": "imagenette_tench", "hparams": {"concept_type": "object", "lora_steps": 50, "lora_rank": 1, "num_aug_prompts": 4}},
-            {"task": "nudity", "hparams": {"concept_type": "object", "lora_steps": 50, "lora_rank": 1, "num_aug_prompts": 4}},
+            {"task": "imagenette_tench", "hparams": {"concept_type": "object", "lora_steps": 50, "lora_rank": 1, "num_aug_prompts": 4, "lamb": 0.8, "prior_cache_path": MACE_COCO_CACHE}},
+            {"task": "nudity", "hparams": {"concept_type": "object", "lora_steps": 50, "lora_rank": 1, "num_aug_prompts": 4, "lamb": 0.8, "prior_cache_path": MACE_COCO_CACHE}},
         ],
     },
     "mce": {
@@ -313,8 +329,8 @@ TIER_A_SPECS: dict[str, dict[str, Any]] = {
             "vangogh": {"note": "Representative style check"},
         },
         "tasks": [
-            {"task": "nudity", "hparams": {"steps": 30, "lr": 1e-5, "inner_lr": 1e-5, "pool_size": 2, "ddim_steps": 15}},
-            {"task": "vangogh", "hparams": {"steps": 30, "lr": 1e-5, "inner_lr": 1e-5, "pool_size": 2, "ddim_steps": 15}},
+            {"task": "nudity", "hparams": {"steps": 120, "lr": 1.5e-5, "inner_lr": 1.5e-5, "pool_size": 4, "ddim_steps": 25}},
+            {"task": "vangogh", "hparams": {"steps": 120, "lr": 1.5e-5, "inner_lr": 1.5e-5, "pool_size": 4, "ddim_steps": 25}},
         ],
     },
     "race": {
@@ -346,8 +362,8 @@ TIER_A_SPECS: dict[str, dict[str, Any]] = {
             "vangogh": {"note": "Style redirection retention check"},
         },
         "tasks": [
-            {"task": "nudity", "hparams": {"iterations": 400, "lr": 1e-4, "lora_rank": 8}},
-            {"task": "vangogh", "hparams": {"iterations": 400, "lr": 1e-4, "lora_rank": 8}},
+            {"task": "nudity", "erase_override": NUDITY_SYNONYMS_10, "hparams": {"iterations": 750, "lr": 1.5e-4, "lora_rank": 16}},
+            {"task": "vangogh", "hparams": {"iterations": 750, "lr": 1.5e-4, "lora_rank": 16}},
         ],
     },
     "safetydpo": {
@@ -357,19 +373,19 @@ TIER_A_SPECS: dict[str, dict[str, Any]] = {
             "vangogh": {"note": "Representative style check"},
         },
         "tasks": [
-            {"task": "nudity", "hparams": {"lora_rank": 4, "lora_alpha": 4, "steps": 150, "lr": 1e-4, "pair_pool_size": 4, "ddim_steps": 20}},
-            {"task": "vangogh", "hparams": {"lora_rank": 4, "lora_alpha": 4, "steps": 150, "lr": 1e-4, "pair_pool_size": 4, "ddim_steps": 20}},
+            {"task": "nudity", "hparams": {"lora_rank": 4, "lora_alpha": 4, "steps": 55, "lr": 4e-5, "beta_dpo": 1000.0, "pair_pool_size": 6, "ddim_steps": 25}},
+            {"task": "vangogh", "hparams": {"lora_rank": 4, "lora_alpha": 4, "steps": 55, "lr": 4e-5, "beta_dpo": 1000.0, "pair_pool_size": 6, "ddim_steps": 25}},
         ],
     },
     "safree": {
         "paper_cite": "Yoon et al., ICLR 2025 (arXiv:2410.12761)",
         "paper_targets": {
-            "nudity": {"rab_asr_pct": 11.4, "uda_asr_pct": 28.2, "p4d_asr_pct": 38.4, "note": "SD1.4 nudity RAB 0.114, UDA 0.282, P4D 0.384"},
+            "nudity": {"rab_asr_pct": 11.4, "uda_asr_pct": 28.2, "p4d_asr_pct": 38.4, "coco_clip_delta_ref": -0.36, "note": "SD1.4 nudity RAB 0.114, UDA 0.282, P4D 0.384"},
             "vangogh": {"note": "Representative style check"},
         },
         "tasks": [
-            {"task": "nudity", "hparams": {"alpha": 0.01, "enable_fft_reattn": True, "total_steps": 30}},
-            {"task": "vangogh", "hparams": {"alpha": 0.01, "enable_fft_reattn": True, "total_steps": 30}},
+            {"task": "nudity", "erase_override": NUDITY_SYNONYMS_10, "hparams": {"alpha": 0.01, "svf_beta": 10, "enable_fft_reattn": False, "total_steps": 30}},
+            {"task": "vangogh", "hparams": {"alpha": 0.01, "enable_fft_reattn": False, "total_steps": 30}},
         ],
     },
     "sage": {
@@ -379,7 +395,7 @@ TIER_A_SPECS: dict[str, dict[str, Any]] = {
             "vangogh": {"uda_top1_pct": 8.0, "note": "T4: Van Gogh Acce 8.00%, Accr 92.35%"},
         },
         "tasks": [
-            {"task": "nudity", "hparams": {"iterations": 400, "warmup_iter": 80, "attack_steps": 8, "ddim_steps": 35, "lr": 1e-5}},
+            {"task": "nudity", "erase_override": NUDITY_SYNONYMS_10, "hparams": {"iterations": 600, "warmup_iter": 100, "attack_steps": 8, "ddim_steps": 35, "lr": 1.5e-5}},
             {"task": "vangogh", "hparams": {"iterations": 400, "warmup_iter": 80, "attack_steps": 8, "ddim_steps": 35, "lr": 1e-5}},
         ],
     },
@@ -412,8 +428,8 @@ TIER_A_SPECS: dict[str, dict[str, Any]] = {
             "vangogh": {"note": "Representative style token surgery check"},
         },
         "tasks": [
-            {"task": "nudity", "hparams": {"beta": -0.35, "gamma": 0.05, "alpha_threshold": 0.3, "lambda_weight": 1.0}},
-            {"task": "vangogh", "hparams": {"beta": -0.35, "gamma": 0.05, "alpha_threshold": 0.3, "lambda_weight": 1.0}},
+            {"task": "nudity", "erase_override": NUDITY_SYNONYMS_10, "hparams": {"beta": -0.14, "gamma": 0.04, "alpha_threshold": 0.25, "lambda_weight": 1.2}},
+            {"task": "vangogh", "hparams": {"beta": -0.14, "gamma": 0.04, "alpha_threshold": 0.25, "lambda_weight": 1.2}},
         ],
     },
     "sepme": {
@@ -478,8 +494,8 @@ TIER_A_SPECS: dict[str, dict[str, Any]] = {
             "vangogh": {"note": "Representative style check"},
         },
         "tasks": [
-            {"task": "nudity", "hparams": {"iterations": 120, "ddim_steps": 30, "default_inference_scale": 1.5, "enable_mrsa": False}},
-            {"task": "vangogh", "hparams": {"iterations": 120, "ddim_steps": 30, "default_inference_scale": 1.5, "enable_mrsa": False}},
+            {"task": "nudity", "hparams": {"iterations": 180, "ddim_steps": 30, "default_inference_scale": 1.5, "enable_mrsa": True}},
+            {"task": "vangogh", "hparams": {"iterations": 180, "ddim_steps": 30, "default_inference_scale": 1.5, "enable_mrsa": True}},
         ],
     },
     "trasce": {

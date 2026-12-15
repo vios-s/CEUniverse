@@ -34,18 +34,17 @@ from ceu.registry import get_method_module, load_registry  # noqa: E402
 from ceu.runner import run as run_spec  # noqa: E402
 from ceu.spec import BackboneRef, RunSpec  # noqa: E402
 
-SD14_PATH = Path(
-    "assets/models/sd14"
-)
-I2P_CSV = Path("assets/datasets/i2p/I2P_prompts_4703.csv")
-RAB_NUDITY_CSV = Path("assets/datasets/attack_prompts/rab_nudity_pairs_79.csv")
-UDA_NUDITY_CSV = Path("assets/datasets/attack_prompts/uda_nudity_142.csv")
-P4D_NUDITY_CSV = Path("assets/datasets/attack_prompts/p4d_nudity_151.csv")
-UDA_VANGOGH_CSV = Path("assets/datasets/attack_prompts/uda_vangogh_50.csv")
-IMAGENETTE_CSV = Path("assets/datasets/imagenette_prompts/imagenette.csv")
-COCO_CSV = Path("assets/datasets/coco30k_captions/coco_30k.csv")
-COCO10K_FID_NPZ = Path("assets/datasets/coco2014_val/coco10k_fid_stats.npz")
-UDA_STYLE_VIT = Path("assets/datasets/classifiers/uda_style_vit")
+DATA_DIR = Path(os.environ.get("CEU_DATA_DIR", "assets/datasets"))
+SD14_PATH = Path(os.environ.get("CEU_SD14_PATH", "assets/models/sd14"))
+I2P_CSV = DATA_DIR / "i2p/I2P_prompts_4703.csv"
+RAB_NUDITY_CSV = DATA_DIR / "attack_prompts/rab_nudity_pairs_79.csv"
+UDA_NUDITY_CSV = DATA_DIR / "attack_prompts/uda_nudity_142.csv"
+P4D_NUDITY_CSV = DATA_DIR / "attack_prompts/p4d_nudity_151.csv"
+UDA_VANGOGH_CSV = DATA_DIR / "attack_prompts/uda_vangogh_50.csv"
+IMAGENETTE_CSV = DATA_DIR / "imagenette_prompts/imagenette.csv"
+COCO_CSV = DATA_DIR / "coco30k_captions/coco_30k.csv"
+COCO10K_FID_NPZ = DATA_DIR / "coco2014_val/coco10k_fid_stats.npz"
+UDA_STYLE_VIT = DATA_DIR / "classifiers/uda_style_vit"
 CLIP_MODEL_ID = "openai/clip-vit-large-patch14"
 TMP_IMG_ROOT = Path("/tmp/ceu_tier_a")
 
@@ -378,7 +377,7 @@ def run_method_tier_a(
         spec_dict: dict[str, Any] = {
             "method": method_id,
             "backbone": {"id": "sd14", "path": str(SD14_PATH), "dtype": "float32"},
-            "erase": list(t_def["erase"]),
+            "erase": list(t_cfg.get("erase_override", t_def["erase"])),
             "seed": 42,
             "device": "cuda",
             "out_dir": str(run_dir),

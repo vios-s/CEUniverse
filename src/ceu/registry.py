@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import importlib
+import importlib.resources
+import logging
+import os
 from pathlib import Path
 from types import ModuleType
 
@@ -10,6 +13,22 @@ import yaml
 
 from ceu.manifest import sha256_json
 from ceu.spec import MethodEntry
+
+_LOG = logging.getLogger("ceu")
+
+
+def default_registry_dir() -> Path:
+    """Resolve method manifests directory in cwd, editable repo checkout, or packaged data."""
+    cwd_methods = Path("methods")
+    if cwd_methods.is_dir() and any(cwd_methods.glob("*.yaml")):
+        return cwd_methods
+    repo_methods = Path(__file__).resolve().parents[2] / "methods"
+    if repo_methods.is_dir() and any(repo_methods.glob("*.yaml")):
+        return repo_methods
+    pkg_methods = Path(str(importlib.resources.files("ceu") / "data" / "methods"))
+    if pkg_methods.is_dir():
+        return pkg_methods
+    return cwd_methods
 
 
 def load_registry(directory: str | Path) -> dict[str, MethodEntry]:
@@ -44,6 +63,17 @@ def get_method_module(method_id: str) -> ModuleType:
     for pkg in ("ceu.methods", "ceu.methods_nc"):
         mod_name = f"{pkg}.{method_id}"
         try:
+            if pkg == "ceu.methods_nc":
+                mod = importlib.import_module(mod_name)
+                if os.environ.get("CEU_DISABLE_NC") == "1":
+                    raise PermissionError(
+                        f"Non-commercial method {method_id!r} (ceu.methods_nc) is blocked because CEU_DISABLE_NC=1."
+                    )
+                _LOG.warning(
+                    "Loading non-commercial method %r from ceu.methods_nc (NTU Non-Commercial Research Only; see ceu/methods_nc/LICENSE-NONCOMMERCIAL.md).",
+                    method_id,
+                )
+                return mod
             return importlib.import_module(mod_name)
         except ModuleNotFoundError as exc:
             if exc.name == mod_name:

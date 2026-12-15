@@ -10,12 +10,12 @@ from pathlib import Path
 from ceu.manifest import sha256_file
 
 ESD_BASE = Path(
-    "assets/models/sd14"
+    os.environ.get("CEU_SD14_PATH", "assets/models/sd14")
 )
 SNAPSHOT_UNET = Path(
-    "assets/models/sd14/unet/diffusion_pytorch_model.safetensors"
+    os.environ.get("CEU_SNAPSHOT_UNET", "assets/models/sd14_snapshot_unet.safetensors")
 )
-OUT_DIR = Path("./outputs/bases/sd14-compvis")
+OUT_DIR = Path(__file__).resolve().parents[2] / "outputs/bases/sd14-compvis"
 
 
 def _ensure_symlink(dst: Path, target: Path) -> None:
@@ -65,7 +65,7 @@ def main() -> int:
         "assumption": (
             "CompVis/stable-diffusion-v1-4 text_encoder, tokenizer, vae, scheduler, "
             "feature_extractor, and safety_checker are taken to be identical to sd14-esd-base; "
-            "only snapshot/unet was stored separately in reference."
+            "only snapshot/unet was stored separately in reference assets."
         ),
         "sha256": {
             "unet": unet_sha,

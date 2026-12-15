@@ -1,17 +1,17 @@
 <!-- MIT License — Copyright (c) 2026 CEUniverse authors -->
 # Validation Report: SalUn (Gradient-based Weight Saliency Unlearning)
 
-- **Method ID:** `salun` ([`methods/salun.yaml`](methods/salun.yaml))
+- **Method ID:** `salun` ([`methods/salun.yaml`](../../methods/salun.yaml))
 - **Paper:** Fan et al., *SalUn: Empowering Machine Unlearning via Gradient-based Weight Saliency in Both Image Classification and Generation*, ICLR 2024 Spotlight ([arXiv:2310.12508](https://arxiv.org/abs/2310.12508))
-- **Implementation:** [`src/ceu/ops/saliency.py`](src/ceu/ops/saliency.py) + [`src/ceu/methods/salun.py`](src/ceu/methods/salun.py)
+- **Implementation:** [`src/ceu/ops/saliency.py`](../../src/ceu/ops/saliency.py) + [`src/ceu/methods/salun.py`](../../src/ceu/methods/salun.py)
 - **Status:** `selftest-pass` (CPU unit/mask/gradient/multi-step parity & real-weight `SD1.4` `859.5M`-param saliency mask + `random_label` / `esd_masked` gradient parity all pass with `0.0` error; GPU reproduction awaiting M5d approval)
 
 ---
 
 ## 1. CPU Unit Tests & Reference Oracle
 
-- [`tests/reference/salun_reference.py`](tests/reference/salun_reference.py) transcribes MIT `OPTML-Group/Unlearn-Saliency/SD/train-scripts/{generate_mask,random_label,nsfw_removal}.py` (`ref_compute_saliency_mask` double-`argsort`, `ref_random_label_step_loss_and_grads`, `ref_random_label_train_steps`) and `third_party/erase-eval/train_methods/train_salun.py` (`ref_esd_masked_step_loss_and_grads`).
-- [`tests/test_salun.py`](tests/test_salun.py) verifies on tiny random-init `SD1.x`:
+- [`tests/reference/salun_reference.py`](../../tests/reference/salun_reference.py) transcribes MIT `OPTML-Group/Unlearn-Saliency/SD/train-scripts/{generate_mask,random_label,nsfw_removal}.py` (`ref_compute_saliency_mask` double-`argsort`, `ref_random_label_step_loss_and_grads`, `ref_random_label_train_steps`) and `fmp453/erase-eval/train_methods/train_salun.py` (`ref_esd_masked_step_loss_and_grads`).
+- [`tests/test_salun.py`](../../tests/test_salun.py) verifies on tiny random-init `SD1.x`:
   1. `threshold_saliency_gradients` (`O(N)` `torch.bool` indexing) matches upstream double-`argsort` bit-for-bit across `threshold in {0.0, 0.25, 0.5, 1.0}` and `per_sample_timestep in {True, False}`.
   2. Single-step `salun_random_label_step` loss diff `<= 1e-6` and masked gradient relative diff `<= 1e-5` vs `salun_reference` for both `selector="full"` and `selector="xattn"`, with strict `0.0` gradient at all masked-out (`mask == False`) entries.
   3. Multi-step (3-step) `Adam` trajectory matches `ref_random_label_train_steps` within `<= 1e-6` max abs diff, with `max_frozen_abs_diff = 0.0` and `max_masked_out_abs_diff = 0.0`.
@@ -20,14 +20,14 @@
 
 ---
 
-## 2. Real-Weight `SD1.4` Equivalence & `reference` Checkpoint Audit (CPU)
+## 2. Real-Weight `SD1.4` Equivalence & reference Checkpoint Audit (CPU)
 
-Executed via [`scripts/equivalence/salun_vs_reference.py`](scripts/equivalence/salun_vs_reference.py) (`outputs/equivalence/salun/cpu_parity.json`) against `sd14-esd-base-b3f24abbb551`.
+Executed via [`scripts/equivalence/salun_vs_reference.py`](../../scripts/equivalence/salun_vs_reference.py) (`outputs/equivalence/salun/cpu_parity.json`) against `sd14-esd-base-b3f24abbb551`.
 
-### 2.1 `reference` `erase-eval` SalUn Checkpoint Audit (`14` Units Discovered, `4` Representative Audited)
-All `14` concepts in `reference/outputs/checkpoints/erase_eval/sd14/*/salun/` (`Andy-Warhol`, `Claude-Monet`, `Mickey-Mouse`, `Pablo-Picasso`, `Pikachu`, `Superman`, `Van-Gogh`, `airplane`, `bird`, `church`, `dog`, `gun`, `nudity`, `violence`) were discovered; streaming `safe_open` inspection of 4 representative categories confirms that `erase-eval` trained strictly `xattn` (`80/80` cross-attention tensors, `43,962,560` params) masked at ~58–64% element sparsity (~3.0–3.3% of all UNet weights), leaving all `606` non-`xattn` tensors untouched:
+### 2.1 reference `erase-eval` SalUn Checkpoint Audit (`14` Units Discovered, `4` Representative Audited)
+All `14` concepts in `reference `erase_eval/sd14`/*/salun/` (`Andy-Warhol`, `Claude-Monet`, `Mickey-Mouse`, `Pablo-Picasso`, `Pikachu`, `Superman`, `Van-Gogh`, `airplane`, `bird`, `church`, `dog`, `gun`, `nudity`, `violence`) were discovered; streaming `safe_open` inspection of 4 representative categories confirms that `erase-eval` trained strictly `xattn` (`80/80` cross-attention tensors, `43,962,560` params) masked at ~58–64% element sparsity (~3.0–3.3% of all UNet weights), leaving all `606` non-`xattn` tensors untouched:
 
-| `reference` Checkpoint | Changed Tensors (`xattn`) | Frozen Violations (`606` non-`xattn`) | Changed Elements | Active Fraction (`xattn` / Full UNet) | Exact `xattn` Keyset? |
+| reference Checkpoint | Changed Tensors (`xattn`) | Frozen Violations (`606` non-`xattn`) | Changed Elements | Active Fraction (`xattn` / Full UNet) | Exact `xattn` Keyset? |
 |---|---|---|---|---|---|
 | `nudity/salun` | `80 / 80` | `0` | `25,607,186` | `0.582477` / `0.029792` | **Yes** |
 | `church/salun` | `80 / 80` | `0` | `25,771,202` | `0.586208` / `0.029983` | **Yes** |
@@ -58,7 +58,7 @@ All `14` concepts in `reference/outputs/checkpoints/erase_eval/sd14/*/salun/` (`
    - **Church `UnlearnDiffAtk` (`AdvUnlearn Table 7`):** `UDA = 62%` (`FID = 17.38`).
 
 ### Proposed M5d GPU Budget (`NVIDIA-A100-SXM4-40GB`, Pending Approval)
-- **Optional small dataset staging (`< 2 GB`):** Stage Apache-2.0 `frgfm/imagenette` (`160px`, ~150 MB) under `assets/datasets/imagenette_160px/` with `README.md` + `SHA256SUMS` (as in official `Unlearn-Saliency/SD/train-scripts/dataset.py`), or self-generate forget/remain images cleanly per run.
+- **Optional small dataset staging (`< 2 GB`):** Stage Apache-2.0 `frgfm/imagenette` (`160px`, ~150 MB) under `$CEU_DATA_DIR/imagenette_160px/` with `README.md` + `SHA256SUMS` (as in official `Unlearn-Saliency/SD/train-scripts/dataset.py`), or self-generate forget/remain images cleanly per run.
 - **Estimated GPU jobs (`ceu-m5-salun-*`, `NVIDIA-A100-SXM4-40GB`):**
   1. Training `salun/nudity` (`nudity_paper`, `1` job): `~1.0–1.5 GPU-h`
   2. Training `salun/imagenette_{tench,english_springer,church,garbage_truck,parachute}` (`5` jobs): `~4.5 GPU-h`

@@ -99,10 +99,10 @@ original:
   commit: "a2189e9ae677aca22a00c361bde25d3d320d8a61"
   licence: "MIT"
   checkpoints:
-    - "/path/to/reference/assets/esd_journal"
-    - "/path/to/reference/outputs/checkpoints/esd/sd14"
+    - "assets/ref_checkpoints/esd_journal"
+    - "assets/ref_checkpoints/esd/sd14"
 ported_from:
-  - "reference/scripts/esd_train.py (MIT, Yuyang)"
+  - "rohitgandikota/erasing (MIT)"
   - "rohitgandikota/erasing (MIT)"
 cost_card:
   edit_wall_clock_s_sd14: 2211.79

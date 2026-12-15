@@ -2,6 +2,7 @@
 """CUDA float32 numerics datapoint for RECE literal torch.inverse reference."""
 from __future__ import annotations
 
+import os
 import json
 import sys
 import time
@@ -14,12 +15,12 @@ from ceu.backbones.base import load_backbone
 from ceu.manifest import versions
 from ceu.spec import BackboneRef
 
-REPO_ROOT = Path(".")
+REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "tests"))
 from reference.rece_reference import rece_reference_edit  # noqa: E402
 
 SD14_BASE = Path(
-    "assets/models/sd14"
+    os.environ.get("CEU_SD14_PATH", "assets/models/sd14")
 )
 OUT_ROOT = REPO_ROOT / "outputs/equivalence/rece"
 

@@ -51,10 +51,10 @@ original:
   commit: null
   licence: "Apache-2.0"
   checkpoints:
-    - "/path/to/reference/outputs/checkpoints/erase_eval/sd14/nudity/spm/nudity/nudity_last.safetensors"
+    - "assets/ref_checkpoints/erase_eval/sd14/nudity/spm/nudity/nudity_last.safetensors"
 ported_from:
-  - "third_party/erase-eval/train_methods/train_spm.py (No LICENSE file)"
-  - "third_party/erase-eval/train_methods/utils_spm.py (No LICENSE file)"
+  - "fmp453/erase-eval/train_methods/train_spm.py (No LICENSE file)"
+  - "fmp453/erase-eval/train_methods/utils_spm.py (No LICENSE file)"
 cost_card:
   reported_iterations: 3000
 status: repro-pass

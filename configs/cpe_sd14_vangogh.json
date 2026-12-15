@@ -1,0 +1,28 @@
+{
+  "schema_version": "1.0",
+  "method": "cpe",
+  "backbone": {
+    "id": "sd14",
+    "path": "assets/models/sd14",
+    "dtype": "float32"
+  },
+  "erase": ["Vincent van Gogh"],
+  "anchor": "painting",
+  "preserve": [
+    "a painting by Claude Monet",
+    "a landscape painting",
+    "a photo of a building",
+    "a photo of a tree"
+  ],
+  "hparams": {
+    "rank": 1,
+    "gate_rank": 16,
+    "num_stages": 3,
+    "iterations": 80,
+    "adv_iters": 40,
+    "lr": 5e-5
+  },
+  "seed": 42,
+  "device": "auto",
+  "out_dir": "outputs/examples/cpe_sd14_vangogh"
+}

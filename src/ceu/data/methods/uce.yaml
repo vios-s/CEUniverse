@@ -1,0 +1,48 @@
+id: uce
+name: Unified Concept Editing
+paper:
+  arxiv: "2308.14761"
+  venue: "WACV 2024"
+  tables_used: ["Table 1", "Table 2", "Table 4"]
+family: closed_form
+mechanism: Closed-form cross-attention K/V projection editing via float64 normal equations
+backbones:
+  sd14: primary
+  flux1_dev: supported
+accepts:
+  multi_erase: true
+  preserve: true
+  anchor: true
+output_kind: delta
+hparam_defaults:
+  erase_scale: 1.0
+  preserve_scale: 0.1
+  lamb: 0.5
+  technique: replace
+  with_to_k: true
+  empty_preserve_fallback: true
+presets:
+  reference_default:
+    erase_scale: 1.0
+    preserve_scale: 0.1
+    lamb: 0.5
+    technique: replace
+    with_to_k: true
+    empty_preserve_fallback: true
+original:
+  code_url: "https://github.com/rohitgandikota/unified-concept-editing"
+  commit: null
+  licence: "MIT"
+  checkpoints:
+    - "assets/ref_checkpoints/erase_eval/sd14/*/uce"
+ported_from:
+  - "rohitgandikota/unified-concept-editing (MIT)"
+cost_card:
+  edit_wall_seconds_cpu: 13.63
+  edit_vram_gb: 0.0
+  eval_smoke_gpu_hours: 0.22
+  eval_generation_gpu_hours: 10.0
+  eval_scoring_gpu_hours: 0.82
+  eval_images_generated: 29406
+  gpu_product: "NVIDIA-A100-SXM4-40GB"
+status: repro-pass
