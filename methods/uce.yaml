@@ -20,7 +20,6 @@ hparam_defaults:
   lamb: 0.5
   technique: replace
   with_to_k: true
-  empty_preserve_fallback: true
 presets:
   default:
     erase_scale: 1.0
@@ -28,7 +27,6 @@ presets:
     lamb: 0.5
     technique: replace
     with_to_k: true
-    empty_preserve_fallback: true
 original:
   code_url: "https://github.com/rohitgandikota/unified-concept-editing"
   commit: null

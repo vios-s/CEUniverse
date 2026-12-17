@@ -1,5 +1,5 @@
 # MIT License — Copyright (c) 2026 CEUniverse authors
-"""Compute Imagenette per-class erasure/retention pass tables per docs/plan.md §6.2."""
+"""Compute Imagenette per-class erasure/retention pass tables."""
 from __future__ import annotations
 
 import json

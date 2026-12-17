@@ -169,7 +169,8 @@ def background_gaps(
 def select_pairs(gaps: list[float], ratio: float) -> list[int]:
     """Indices kept by the filter; upstream takes the quantile over erase and keep rows, keep rows scoring 0."""
     threshold = torch.quantile(torch.tensor([*gaps, *([0.0] * len(gaps))]), ratio)
-    return [i for i, g in enumerate(torch.tensor(gaps)) if g <= threshold]
+    kept = [i for i, g in enumerate(torch.tensor(gaps)) if g <= threshold]
+    return kept or [gaps.index(min(gaps))]  # a single pair can lie above its own quantile
 
 
 def _erase_prompts(spec: RunSpec, hp: HParams) -> list[tuple[str, str, str]]:
@@ -184,6 +185,8 @@ def _erase_prompts(spec: RunSpec, hp: HParams) -> list[tuple[str, str, str]]:
         raise ValueError("MCE needs a neutral concept for the erased one: one anchor, or one per erase concept.")
     if not all("{}" in t for t in templates):
         raise ValueError('every MCE template needs "{}" where the concept goes')
+    if len(templates[: hp.size]) < len(spec.erase):
+        raise ValueError(f"MCE needs at least one template per erase concept, got {len(templates[: hp.size])}")
     rows = []
     for i, t in enumerate(templates[: hp.size]):
         concept, anchor = spec.erase[i % len(spec.erase)], anchors[i % len(anchors)]

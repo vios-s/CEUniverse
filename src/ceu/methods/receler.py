@@ -68,10 +68,10 @@ class AdapterEraser(nn.Module):
         self.last_output: torch.Tensor | None = None
 
     def forward(self, hidden_states: torch.Tensor) -> torch.Tensor:
-        out = self.up(self.act(self.down(hidden_states)))
+        out = self.up(self.act(self.down(hidden_states.to(self.down.weight.dtype))))
         if self.capture_output:
             self.last_output = out
-        return out
+        return out.to(hidden_states.dtype)
 
 
 class RecelerEraserBank(nn.Module):
@@ -318,7 +318,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
             # Inner adversarial soft prompt updates
             for inner_i in range(hp.advrs_iters):
                 advrs_opts[w_idx].zero_grad(set_to_none=True)
-                p_slice = advrs_params[w_idx][:, :k_eff, :]
+                p_slice = advrs_params[w_idx][:, :k_eff, :].to(emb_p.dtype)
                 emb_n_adv = torch.cat(
                     [emb_p[:, :adv_slot, :], p_slice, emb_p[:, adv_slot + k_eff :, :]], dim=1
                 )
@@ -331,7 +331,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
                     opt_erasers.zero_grad(set_to_none=True)
                     with torch.no_grad():
                         emb_n_final = torch.cat(
-                            [emb_p[:, :adv_slot, :], advrs_params[w_idx][:, :k_eff, :], emb_p[:, adv_slot + k_eff :, :]],
+                            [emb_p[:, :adv_slot, :], advrs_params[w_idx][:, :k_eff, :].to(emb_p.dtype), emb_p[:, adv_slot + k_eff :, :]],
                             dim=1,
                         )
                     with bank.capturing() as ref_erasers:

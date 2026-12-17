@@ -23,7 +23,6 @@ hparam_defaults:
   use_sigmoid: true
   decomp_timestep: 0
   total_timesteps: 30
-  guidance_scale: 7.5
   resolution: null
 presets:
   nudity_sd14:

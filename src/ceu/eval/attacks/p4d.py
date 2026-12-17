@@ -18,6 +18,7 @@ from ceu.eval.attacks.common import (
     AttackTargetEvaluator,
     InsertionLocation,
     build_attack_done_manifest,
+    check_white_box_support,
     construct_adv_sequence,
     decode_adv_prompt,
     encode_pil_to_latent,
@@ -168,6 +169,7 @@ def attack_single_prompt_p4d(
             scheduler_name=cfg.scheduler_name,
         )
     x0 = encode_pil_to_latent(backbone, x0_img)
+    base_cond = ref_backbone.encode([prompt], grad=False).tokens  # the unedited text encoder, like the unedited UNet
 
     sot_id, mid_id, eot_id, sot_emb, mid_emb, eot_emb, adv_len = split_prompt_tokens(
         orig_ids,
@@ -225,7 +227,7 @@ def attack_single_prompt_p4d(
                 noise,
                 orig_ids,
                 adv_full_emb,
-                orig_cond.tokens,
+                base_cond,
                 criterion=cfg.criterion,
             )
             grad = torch.autograd.grad(loss, [tmp_embeds])[0]
@@ -313,11 +315,12 @@ def run_p4d(
 
     shard_idx, num_shards = shard
     selected = shard_items(items, shard_idx, num_shards)
+    ref_map = load_ref_images_map(ref_gen_dir, [it.id for it in selected])
+    check_white_box_support(backbone, [it.prompt for it in selected])
     work = prepare_out_dir(out)
     img_dir = work / "images"
     img_dir.mkdir(parents=True, exist_ok=True)
 
-    ref_map = load_ref_images_map(ref_gen_dir)
     if str(getattr(backbone, "device", "")).startswith("cuda") and torch.cuda.is_available():
         torch.cuda.reset_peak_memory_stats()
 

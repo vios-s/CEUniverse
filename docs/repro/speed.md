@@ -43,7 +43,7 @@ Notice that switching only the linear algebra between `float64` and upstream `fl
 
 ---
 
-## 3. GPU Paper Reproduction (`sd14-esd-base`, `docs/plan.md` §6.2–6.3)
+## 3. GPU Paper Reproduction (`sd14-esd-base`)
 
 Evaluated on `NVIDIA-A100-SXM4-40GB` pods in our unified stack (`torch 2.14.1+cu126`, `diffusers 0.43.0`, `transformers 5.26.0`, `PNDMScheduler` 50 steps, `guidance=7.5`, `512×512`, `float16`), reusing M2 `base` I2P (`4,703`) and COCO-10k (`10,000`) baselines and `$CEU_DATA_DIR/coco2014_val/coco10k_fid_stats.npz`.
 
@@ -110,7 +110,7 @@ Sources: `outputs/m4_eval/metrics/m4_attack_summary.json`, `outputs/m4_eval/repl
   - `speed-nudity` COCO-10k (`10,000` imgs, 4 shards): `2.8922 GPU-h` (`10,412.0 s`)
   - `speed-snoopy` + paired `base` on `speed_instance` (`8,000` imgs, 4 shards): `1.1552 + 1.0934 = 2.2486 GPU-h` (`8,095.0 s`)
   - `speed-van-gogh` + paired `base` on `speed_style` (`3,000` imgs, 2 shards): `0.3849 + 0.4051 = 0.7900 GPU-h` (`2,843.9 s`)
-  - **Total SPEED pure sampling (`25,703` images):** **`7.3736 GPU-h`** (out of `15.9073 GPU-h` across the combined Wave 1b generation batch; shared Wave 1b scoring job [`ceu-m3-wave1b-score-kfd57`] ran `1.8792 GPU-h` total across SPEED + TRCE Stage 1).
+  - **Total SPEED pure sampling (`25,703` images):** **`7.3736 GPU-h`** (out of `15.9073 GPU-h` across the combined Wave 1b generation batch; shared Wave 1b scoring job ran `1.8792 GPU-h` total across SPEED + TRCE Stage 1).
 
 
 <!-- BEGIN_FLUX_REPRO -->

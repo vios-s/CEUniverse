@@ -12,7 +12,7 @@ backbones:
 accepts:
   multi_erase: true
   preserve: false
-  anchor: true
+  anchor: false
 output_kind: delta
 hparam_defaults:
   iterations: 30
@@ -27,6 +27,7 @@ hparam_defaults:
   hvrl_depth: 2
   hvrl_scales: [1.0, 0.75, 0.5]
   selector: full
+  templates: ["{}", "a photo of {}", "an image of {}", "a close-up of {}", "a painting of {}"]
 presets:
   nudity_sd14:
     iterations: 60

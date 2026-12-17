@@ -25,6 +25,8 @@ hparam_defaults:
   lambda_preserve_nce: 1.0
   max_grad_norm: 1.0
   pretrained_path: null
+  target_modules: ["k_proj", "v_proj", "out_proj", "fc1", "fc2"]
+  templates: ["{}", "a photo of {}", "an image of {}", "a portrait of {}"]
 presets:
   nudity_sd14:
     iterations: 120

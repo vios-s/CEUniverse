@@ -7,10 +7,10 @@
 
 **46 concept-erasure methods for text-to-image diffusion models, in one package, on one software stack.**
 
-[![Python 3.12](https://img.shields.io/badge/python-3.12-6D5DF6)](pyproject.toml)
-[![Methods: 46](https://img.shields.io/badge/methods-46-F0563D)](#methods-and-status)
+[![Python 3.12](https://img.shields.io/badge/python-3.12-2563EB)](pyproject.toml)
+[![Methods: 46](https://img.shields.io/badge/methods-46-00A583)](#methods-and-status)
 [![Core licence: MIT](https://img.shields.io/badge/core_licence-MIT-2EA043)](#licence)
-[![Docs](https://img.shields.io/badge/docs-in_repo-555)](#documentation)
+[![Technical report](https://img.shields.io/badge/technical_report-read-555)](paper/report.md)
 
 [Quick start](#quick-start) · [Methods and status](#methods-and-status) · [Add your method](#add-your-own-method) · [Evaluation](#evaluation-and-attacks) · [Docs](#documentation) · [Citation](#citation)
 
@@ -137,7 +137,7 @@ Our tests are smaller than most papers' and use fixed attack prompts, so treat "
 | Stable Diffusion 1.4 | Main target: 43 methods |
 | FLUX.1-dev | Experimental: 7 methods run. `eraseanything` behaves like the authors' released weights, `mosaic` agrees with its paper on one concept pair, and `esd` erases nudity clearly. `uce`, `eraseflow`, `rece` and `speed` change little. |
 | FLUX.1-schnell | `mce` only, not reproduced |
-| Stable Diffusion 2.1-base | Experimental: 6 methods tested, see the [results](docs/adaptation_report.md#5-sd21-base-results-experimental) |
+| Stable Diffusion 2.1-base | Experimental: 6 methods tested, see the [results](docs/results.md#sd21-base-results-experimental) |
 | SDXL, SD3 | Not supported |
 
 Open a family to see its methods. Each mark links to that method's report.
@@ -152,10 +152,10 @@ Open a family to see its methods. Each mark links to that method's report.
 | EMCID | `emcid` | [preprint 2024](https://arxiv.org/abs/2403.13807) | [reproduced](docs/repro/emcid.md) | — |
 | LocoEdit / LocoGen | `locoedit` | [ICML 2024](https://arxiv.org/abs/2405.01008) | [weak](docs/repro/locoedit.md) | — |
 | MACE (NC) | `mace` | [CVPR 2024](https://arxiv.org/abs/2403.06135) | [close](docs/repro/mace.md) | — |
-| RECE | `rece` | [ECCV 2024](https://arxiv.org/abs/2407.12383) | [reproduced](docs/repro/rece.md) | [tested](docs/adaptation_report.md#6-flux1-dev-results-experimental) |
-| SPEED | `speed` | [ICLR 2026](https://arxiv.org/abs/2503.07392) | [reproduced](docs/repro/speed.md) | [tested](docs/adaptation_report.md#6-flux1-dev-results-experimental) |
+| RECE | `rece` | [ECCV 2024](https://arxiv.org/abs/2407.12383) | [reproduced](docs/repro/rece.md) | [tested](docs/results.md#flux1-dev-results-experimental) |
+| SPEED | `speed` | [ICLR 2026](https://arxiv.org/abs/2503.07392) | [reproduced](docs/repro/speed.md) | [tested](docs/results.md#flux1-dev-results-experimental) |
 | TRCE, stage 1 (NC) | `trce_stage1` | [ICCV 2025](https://arxiv.org/abs/2503.07389) | [reproduced](docs/repro/trce_stage1.md) | — |
-| UCE | `uce` | [WACV 2024](https://arxiv.org/abs/2308.14761) | [close](docs/repro/uce.md) | [tested](docs/adaptation_report.md#6-flux1-dev-results-experimental) |
+| UCE | `uce` | [WACV 2024](https://arxiv.org/abs/2308.14761) | [close](docs/repro/uce.md) | [tested](docs/results.md#flux1-dev-results-experimental) |
 
 </details>
 
@@ -170,8 +170,8 @@ Open a family to see its methods. Each mark links to that method's report.
 | ANT (NC) | `ant` | [ACM MM 2025](https://arxiv.org/abs/2504.12782) | [not reproduced](docs/repro/ant.md) | — |
 | CARE | `care` | [ICLR 2026](https://arxiv.org/abs/2606.24192) | [reproduced](docs/repro/care.md) | — |
 | EAP | `eap` | [NeurIPS 2024](https://arxiv.org/abs/2410.15618) | [reproduced](docs/repro/eap.md) | — |
-| EraseFlow | `eraseflow` | [NeurIPS 2025](https://arxiv.org/abs/2511.00804) | [close](docs/repro/eraseflow.md) | [tested](docs/adaptation_report.md#6-flux1-dev-results-experimental) |
-| ESD | `esd` | [ICCV 2023](https://arxiv.org/abs/2303.07345) | [reproduced](docs/repro/esd.md) | [tested](docs/adaptation_report.md#6-flux1-dev-results-experimental) |
+| EraseFlow | `eraseflow` | [NeurIPS 2025](https://arxiv.org/abs/2511.00804) | [close](docs/repro/eraseflow.md) | [tested](docs/results.md#flux1-dev-results-experimental) |
+| ESD | `esd` | [ICCV 2023](https://arxiv.org/abs/2303.07345) | [reproduced](docs/repro/esd.md) | [tested](docs/results.md#flux1-dev-results-experimental) |
 | Forget-Me-Not | `fmn` | [CVPRW 2024](https://arxiv.org/abs/2303.17591) | [partly](docs/repro/fmn.md) | — |
 | Meta-Unlearning | `meta_unlearning` | [ICCV 2025](https://arxiv.org/abs/2410.12777) | [not reproduced](docs/repro/meta_unlearning.md) | — |
 | Mosaic | `mosaic` | [preprint 2026](https://arxiv.org/abs/2605.25574) | — | [reproduced](docs/repro/mosaic.md) |
@@ -261,7 +261,7 @@ Register it in your package's `pyproject.toml`, then install the package:
 my_eraser = "my_pkg.my_eraser"
 ```
 
-`ceu run` now accepts `"method": "my_eraser"`, and the metrics and attacks work on its output. The [guide](docs/adding_a_method.md) covers adapters, inference-time hooks and contributing a built-in method.
+`ceu run` now accepts `"method": "my_eraser"`, and the same metrics work on its output. White-box attacks do too, unless it hooks the text encoder. The [guide](docs/adding_a_method.md) covers adapters, inference-time hooks and contributing a built-in method.
 
 ### Contribute a method
 
@@ -289,7 +289,9 @@ ceu eval generate --base assets/models/sd14 --delta outputs/examples/uce_sd14_va
 ceu eval clip --gen-dir outputs/uce_vangogh_images --out outputs/uce_vangogh_clip.json
 ```
 
-Run any command with `--help` for its options. The attack commands currently work with Stable Diffusion only, not FLUX.
+Run any command with `--help` for its options.
+
+The attack commands work with Stable Diffusion only, not FLUX. The two white-box attacks optimise token embeddings, so they refuse methods that act through a hook on the text encoder (`safree`, `semantic_surgery`, `tokenerase`). Use `attack-replay` for those.
 
 > [!WARNING]
 > **Erasure is not a safety guarantee.** Erased concepts can return through adversarial prompts or further fine-tuning, and erasing one concept can damage others. Test your own use case, and do not rely on these methods as the only safeguard in a deployed system.
@@ -299,10 +301,12 @@ Run any command with `--help` for its options. The attack commands currently wor
 - [Adding a method](docs/adding_a_method.md): plugins and built-in methods
 - [Example configs](configs/README.md): ready-made run files
 - [Reproduction reports](docs/repro): one report per method
-- [Adaptation report](docs/adaptation_report.md): changes from the original code, and full result tables
-- [Design and validation plan](docs/plan.md): architecture and test protocol
+- [Architecture](docs/architecture.md): how a run works, shared parts, and how methods are checked
+- [Results](docs/results.md): full tables for SD 1.4, SD 2.1-base and FLUX.1-dev
+- [Ranking stability](docs/ranking-stability.md): do other detector rules or prompts change the order of the methods?
+- [Technical report](paper/report.md): the reproduction study as a paper ([LaTeX source](paper/main.tex))
 - [Third-party sources](THIRD_PARTY.md): where each method comes from, and its licence
-- [GPU cluster jobs](jobs/README.md): Kubernetes templates, as used on the cluster GPU Service
+- [GPU cluster jobs](jobs/README.md): Kubernetes templates
 
 To report a problem, [open an issue](https://github.com/vios-s/CEUniverse/issues) with your run's `spec.json` and `run.log`. Check both for private paths first.
 

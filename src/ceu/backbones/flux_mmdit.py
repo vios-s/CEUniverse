@@ -22,10 +22,10 @@ from diffusers.models.transformers.transformer_flux import (
     apply_rotary_emb,
 )
 from PIL import Image
-from safetensors.torch import load_file, save_file
+from safetensors.torch import save_file
 from transformers import CLIPTextModel, CLIPTokenizer, PreTrainedTokenizerFast, T5EncoderModel
 
-from ceu.backbones.base import BackboneFamily, ParamRole, TargetSpace, TextCond
+from ceu.backbones.base import BackboneFamily, ParamRole, TargetSpace, TextCond, load_delta_into
 from ceu.manifest import component_hashes
 
 
@@ -347,9 +347,7 @@ class FluxBackbone:
         l_img = int(x_t.shape[1])
         side = int(round(math.sqrt(l_img)))
         if side * side != l_img:
-            img_ids = torch.zeros((l_img, 3), device=x_t.device, dtype=x_t.dtype)
-            img_ids[:, 1] = torch.arange(l_img, device=x_t.device, dtype=x_t.dtype)
-            return img_ids
+            raise ValueError(f"{l_img} image tokens are not a square grid: pass their positions as extras['img_ids']")
         return FluxPipeline._prepare_latent_image_ids(x_t.shape[0], side, side, x_t.device, x_t.dtype)
 
     def _normalize_timestep(self, t: torch.Tensor, batch_size: int, device: torch.device, dtype: torch.dtype) -> torch.Tensor:
@@ -512,6 +510,8 @@ class FluxBackbone:
             raise ValueError("prompts and seeds must have equal length")
         if negative_prompt is not None and len(negative_prompt) != len(prompts):
             raise ValueError("negative_prompt must match prompts length")
+        if negative_prompt is not None and any(negative_prompt):
+            raise NotImplementedError("FLUX sampling here has no negative prompt (it needs true CFG)")
         if batch_size < 1:
             raise ValueError("batch_size must be >= 1")
 
@@ -575,22 +575,4 @@ class FluxBackbone:
         (out_dir / "delta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False))
 
     def load_delta(self, path: str | Path, strict_base: bool = True) -> None:
-        in_dir = Path(path)
-        meta = json.loads((in_dir / "delta.json").read_text())
-        if strict_base:
-            expected_hashes = meta.get("base_component_sha256") or {}
-            for comp, expected_sha in expected_hashes.items():
-                actual_sha = self._base_hashes.get(comp)
-                if actual_sha is not None and actual_sha != expected_sha:
-                    raise ValueError(
-                        f"base component {comp!r} hash mismatch: expected {expected_sha}, got {actual_sha}"
-                    )
-
-        tensors = load_file(str(in_dir / "edited.safetensors"))
-        all_params = self._all_param_map()
-        with torch.no_grad():
-            for k, val in tensors.items():
-                if k not in all_params:
-                    raise KeyError(f"unknown parameter key in delta: {k!r}")
-                param = all_params[k]
-                param.data.copy_(val.to(device=param.device, dtype=param.dtype))
+        load_delta_into(self._all_param_map(), path, self._base_hashes, strict_base)

@@ -98,6 +98,8 @@ class SparseAutoencoder(nn.Module):
         recons = self.decode_sparse(inds, torch.relu(vals))
         mse_loss = mse_scale * F.mse_loss(recons, x)
 
+        if x.shape[0] == 1:  # the auxiliary loss is normalised by the batch variance
+            return recons, mse_loss
         dead = self.stats_last_nonzero > dead_steps_threshold
         aux_vals, aux_inds = torch.topk(latents * dead, k=auxk, dim=-1)
         aux_recons = self.decode_sparse(aux_inds, torch.relu(aux_vals))

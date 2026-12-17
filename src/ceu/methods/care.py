@@ -167,6 +167,20 @@ def run(backbone: Any, spec: RunSpec, hp: HParams, logger: logging.Logger) -> di
     torch.manual_seed(spec.seed)
     random.seed(spec.seed)
 
+    if hp.iti_rounds > 0:
+        gallery, _ = _load_or_generate_latents(
+            backbone,
+            prompts=[hp.gallery_prompt] if hp.gallery_prompt else [f"a photo of {w}" for w in spec.erase],
+            num_images=max(hp.num_gallery_images, hp.iti_rounds),
+            data_dir=hp.gallery_dir,
+            image_size=int(backbone.unet.config.sample_size) * 2 ** (len(backbone.vae.config.block_out_channels) - 1),
+            sampling_steps=hp.gallery_sampling_steps,
+            guidance_scale=7.5,
+            sample_batch_size=8,
+            vae_scale_latents=True,
+            seed=spec.seed,
+        )
+
     orig_dtype = backbone.unet.dtype
     if orig_dtype != torch.float32:
         backbone.unet.to(dtype=torch.float32)
@@ -201,18 +215,6 @@ def run(backbone: Any, spec: RunSpec, hp: HParams, logger: logging.Logger) -> di
     hw = int(student.config.sample_size)
     adv_tokens: list[torch.Tensor] = []
     if hp.iti_rounds > 0:
-        gallery, _ = _load_or_generate_latents(
-            backbone,
-            prompts=[hp.gallery_prompt] if hp.gallery_prompt else [f"a photo of {w}" for w in erase_prompts],
-            num_images=max(hp.num_gallery_images, hp.iti_rounds),
-            data_dir=hp.gallery_dir,
-            image_size=hw * 2 ** (len(backbone.vae.config.block_out_channels) - 1),
-            sampling_steps=hp.gallery_sampling_steps,
-            guidance_scale=7.5,
-            sample_batch_size=8,
-            vae_scale_latents=True,
-            seed=spec.seed,
-        )
         adv_tokens, _ = discover_adversarial_embeddings(
             backbone,
             gallery,

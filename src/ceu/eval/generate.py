@@ -11,12 +11,12 @@ from typing import Any
 from ceu.backbones.base import Backbone, load_backbone
 from ceu.eval.prompts import PromptItem
 from ceu.manifest import (
+    artifact_sha256,
     commit_out_dir,
     device_info,
     git_info,
     peak_vram_gb,
     prepare_out_dir,
-    sha256_file,
     versions,
 )
 from ceu.spec import BackboneRef
@@ -64,6 +64,8 @@ def generate(
 ) -> dict[str, Any]:
     """Generate images atomically into out_dir, grouping by guidance scale for batching."""
     out = Path(out_dir).resolve()
+    if len({it.id.replace("/", "_") for it in items}) != len(items):
+        raise ValueError("prompt ids are not unique (case_number column): images are named after them")
 
     shard_idx, num_shards = shard
     selected = shard_items(items, shard_idx, num_shards)
@@ -88,7 +90,7 @@ def generate(
             batch_size=batch_size,
         )
         for it, img in zip(group, imgs):
-            rel_img = f"images/{it.id}.png"
+            rel_img = f"images/{it.id.replace('/', '_')}.png"
             img.save(work / rel_img)
             rec: dict[str, Any] = {
                 "id": it.id,
@@ -107,12 +109,6 @@ def generate(
     (work / "records.jsonl").write_text(
         "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records)
     )
-
-    delta_sha: str | None = None
-    if delta_dir is not None:
-        edited_sf = Path(delta_dir) / "edited.safetensors"
-        if edited_sf.is_file():
-            delta_sha = sha256_file(edited_sf)
 
     repo_root = Path(__file__).resolve().parents[3]
     ginfo = git_info(repo_root)
@@ -135,7 +131,7 @@ def generate(
             "base_path": str(getattr(backbone, "source", "")),
             "base_component_sha256": getattr(backbone, "_base_hashes", {}),
             "delta_dir": str(delta_dir) if delta_dir is not None else None,
-            "delta_sha256": delta_sha,
+            "delta_sha256": artifact_sha256(delta_dir),
         },
         "git_sha": ginfo["sha"],
         "git_dirty_diff_sha256": ginfo["dirty_diff_sha256"],

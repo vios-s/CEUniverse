@@ -135,6 +135,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
     """Execute RACE adversarial-embedding robust ESD fine-tuning."""
     if not spec.erase:
         raise ValueError("RACE requires at least one concept in spec.erase.")
+    anchor_str = spec.single_anchor()
 
     t0 = time.perf_counter()
     torch.manual_seed(spec.seed)
@@ -159,7 +160,6 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
     lat_h, lat_w = _latent_hw(backbone, hp.resolution)
     in_channels = int(getattr(backbone.unet.config, "in_channels", 4))
 
-    anchor_str = spec.anchor if isinstance(spec.anchor, str) else (spec.anchor[0] if spec.anchor else "")
     with torch.no_grad():
         emb_0 = backbone.encode([anchor_str]).tokens
         emb_map = {w: backbone.encode([w]).tokens for w in spec.erase}

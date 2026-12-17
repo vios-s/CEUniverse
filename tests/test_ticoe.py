@@ -40,7 +40,6 @@ def test_ticoe_runner_and_delta(tiny_dir: Path, tmp_path: Path) -> None:
             "method": "ticoe",
             "backbone": {"id": "tiny-sd", "path": str(tiny_dir), "dtype": "float32"},
             "erase": ["cat"],
-            "anchor": "dog",
             "seed": 82,
             "device": "cpu",
             "out_dir": str(out_dir),

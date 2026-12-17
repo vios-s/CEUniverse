@@ -59,7 +59,7 @@ All training, generation, adversarial attacks, and scoring ran on `NVIDIA-A100-S
 
 *(Pod execution wall exceeds `Compute Total` by ~13 min for `esd-u` due to CephFS Python import plus writing and SHA-256 hashing `3.25 GB` full-UNet `edited.safetensors` deltas over NFS; `esd-x` writes `176 MB`.)*
 
-### 3.2 Real-Weight reference 200-Step Functional Metric Parity (`docs/plan.md` §6.1)
+### 3.2 Real-Weight reference 200-Step Functional Metric Parity
 Because reference checkpoints were trained on H100 CUDA (`gradient_checkpointing=true`, older PyTorch stack) whereas CEUniverse trained with A100 CUDA `Generator` draws (`torch 2.14.1+cu126`), 200-step trajectory Monte Carlo noise draws differ slightly in raw weights (`max_rel = 0.027955` on `nudity`, `0.023055` on `Van Gogh`) despite **`0.0` step-1 gradient diff**. Paired functional evaluation under identical seeds:
 
 | Benchmark / Subset | CEUniverse `200`-step | reference `step-0200` Ref | Difference (`Ours - Ref`) | 95% Two-Prop CI Half-Width | Notes & Parity Assessment |
@@ -122,7 +122,7 @@ Scored with `ResNet50_Weights.IMAGENET1K_V1` across 5 classes (`500` prompts/cla
 3. **Training precision & RNG:** ESD training runs on `sd14-esd-base-b3f24abbb551` in `float32` (`gradient_checkpointing=false` for canonical 1k runs, `true` for 200-step reference parity runs) with `Adam(lr=1e-5, foreach=False)`.
 
 ### Audited Compute Cost (`70` Pods Total on `NVIDIA-A100-SXM4-40GB`)
-Source: `outputs/m5_esd/metrics/esd_gpu_audit.json` (created from `pods.json` and `DONE` / `EVAL_DONE` / `ATTACK_DONE` manifests; all 70 cluster jobs succeeded and were deleted).
+Source: `outputs/m5_esd/metrics/esd_gpu_audit.json` (created from `pods.json` and `DONE` / `EVAL_DONE` / `ATTACK_DONE` manifests; all 70 GPU jobs succeeded and were deleted).
 
 | Stage | Pods | Manifest Compute (GPU-h) | Container Exec Wall (GPU-h) | Pod Lifecycle Wall (GPU-h) | Notes |
 |---|---|---|---|---|---|

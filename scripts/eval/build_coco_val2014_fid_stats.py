@@ -1,7 +1,7 @@
 # MIT License — Copyright (c) 2026 CEUniverse authors
 """Compute clean-fid legacy_pytorch InceptionV3 stats for MS-COCO val2014.
 
-Reuses the shared local archive at `datasets/coco/val2014.zip` (extracting
+Reads a local copy of the COCO `val2014.zip` given with `--zip` (extracting
 into a pod-local temp directory in `/tmp` to avoid 40k small files on NFS) and
 writes `.npz` feature statistics for:
   - val2014_all_fid_stats.npz (all 40,504 val2014 images)
@@ -89,7 +89,7 @@ def _stats_from_features(feats: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 def main() -> int:
     torch.set_num_threads(1)
     ap = argparse.ArgumentParser(description="Build MS-COCO val2014 FID stats from local val2014.zip")
-    ap.add_argument("--zip", default="datasets/coco/val2014.zip")
+    ap.add_argument("--zip", required=True, help="COCO val2014.zip")
     ap.add_argument("--csv", default=os.environ.get("CEU_DATA_DIR", "assets/datasets") + "/coco30k_captions/coco_30k.csv")
     ap.add_argument("--out-dir", default=str(Path(os.environ.get("CEU_DATA_DIR", "assets/datasets")) / "coco2014_val"))
     ap.add_argument("--tmp-root", default="/tmp")

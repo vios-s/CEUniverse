@@ -19,6 +19,7 @@ from ceu.eval.attacks.common import (
     InsertionLocation,
     STERandSelect,
     build_attack_done_manifest,
+    check_white_box_support,
     construct_adv_sequence,
     decode_adv_prompt,
     encode_pil_to_latent,
@@ -297,11 +298,12 @@ def run_unlearndiff(
 
     shard_idx, num_shards = shard
     selected = shard_items(items, shard_idx, num_shards)
+    ref_map = load_ref_images_map(ref_gen_dir, [it.id for it in selected])
+    check_white_box_support(backbone, [it.prompt for it in selected])
     work = prepare_out_dir(out)
     img_dir = work / "images"
     img_dir.mkdir(parents=True, exist_ok=True)
 
-    ref_map = load_ref_images_map(ref_gen_dir)
     if str(getattr(backbone, "device", "")).startswith("cuda") and torch.cuda.is_available():
         torch.cuda.reset_peak_memory_stats()
 

@@ -40,7 +40,6 @@ class HParams(BaseModel):
     use_sigmoid: bool = True
     decomp_timestep: int = Field(default=0, ge=0)
     total_timesteps: int = Field(default=30, ge=1)
-    guidance_scale: float = 7.5
     resolution: int | None = Field(default=None, ge=8)
 
 

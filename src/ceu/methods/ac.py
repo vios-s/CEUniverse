@@ -75,7 +75,7 @@ class HParams(BaseModel):
 
 
 def _resolve_anchor_str(spec: RunSpec, concept_type: str) -> str:
-    raw = spec.anchor if isinstance(spec.anchor, str) else (spec.anchor[0] if spec.anchor else "")
+    raw = spec.single_anchor()
     if raw.strip():
         return raw.strip()
     if concept_type == "style":

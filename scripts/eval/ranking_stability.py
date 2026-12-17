@@ -28,8 +28,8 @@ REF = "9 classes, 0.45"
 
 
 def table3():
-    text = (REPO / "paper/report.md").read_text().split("<!-- table:nudity -->")[1].split("<!-- /table -->")[0]
-    for line in text.strip().splitlines()[2:]:
+    text = (REPO / "paper/report.md").read_text().split("**Table 3.**")[1].split("\n| Method |")[1].split("\n\n")[0]
+    for line in text.splitlines()[2:]:
         cells = [c.strip() for c in line.strip("|").split("|")]
         yield re.sub(r"<sup>.*?</sup>", "", cells[0]), [float(c.split()[0]) for c in cells[1:5]]
 

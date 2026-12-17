@@ -403,11 +403,7 @@ def run(
         backbone.scheduler.config, hp.ddim_steps, backbone.device
     )
 
-    anchor_str = (
-        spec.anchor.strip()
-        if isinstance(spec.anchor, str)
-        else (spec.anchor[0].strip() if spec.anchor else "")
-    )
+    anchor_str = spec.single_anchor().strip()
     preserve_pool = list(spec.preserve) if spec.preserve else list(_DEFAULT_RETAIN_PROMPTS)
 
     max_len = int(backbone.tokenizer.model_max_length)

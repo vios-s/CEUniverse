@@ -72,7 +72,7 @@ def test_trained_token_equals_upstream(tmp_path: Path, monkeypatch, text_steps: 
         theirs.tokenizer,
         theirs.text_encoder,
         theirs.unet,
-        DDPMScheduler.from_pretrained(tmp_path / "sd", subfolder="scheduler"),
+        DDPMScheduler.from_pretrained(tmp_path / "sd", subfolder="scheduler", clip_sample=False),  # as in SD 1.4
         {"target": "cat", "neutral": "dog", "unconditional": "tree", "guidance_scale": 4},
         "x",
         refs[:, None],

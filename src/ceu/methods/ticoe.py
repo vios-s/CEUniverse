@@ -30,7 +30,7 @@ from ceu.spec import RunSpec
 CAPS: dict[str, bool] = {
     "multi_erase": True,
     "preserve": False,
-    "anchor": True,
+    "anchor": False,
 }
 
 
@@ -188,11 +188,6 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
     prompts_tc = backbone.encode(prompts, grad=False)
     bank = F.layer_norm(prompts_tc.tokens.detach(), prompts_tc.tokens.shape[-1:])
 
-    anchor_str = (
-        spec.anchor.strip()
-        if isinstance(spec.anchor, str) and spec.anchor.strip()
-        else (spec.anchor[0].strip() if isinstance(spec.anchor, list) and spec.anchor else "")
-    )
     uncond_tc = backbone.encode([""], grad=False)
     uncond_tok = uncond_tc.tokens.detach()
 

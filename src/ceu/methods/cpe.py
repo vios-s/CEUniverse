@@ -164,15 +164,15 @@ class CPELayerResAG(nn.Module):
         self._org_ref[0].forward = self._org_forward
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        base_out = self._org_forward(x)
+        base_out = self._org_forward(x.to(self._org_ref[0].weight.dtype))
         if not self.enabled:
             return base_out
-        edit_direction, ind_one_hot = self.attention_gate(x)
+        edit_direction, ind_one_hot = self.attention_gate(x.to(self.lora_down.dtype))
         sel_down = torch.einsum("ndh,bnti->btdh", self.lora_down, ind_one_hot)
         sel_up = torch.einsum("nhd,bnti->bthd", self.lora_up, ind_one_hot)
         down = torch.einsum("btd,btdh->bth", edit_direction, sel_down)
         up = torch.einsum("bth,bthd->btd", down, sel_up)
-        return base_out + up * self.scale
+        return base_out + (up * self.scale).to(base_out.dtype)
 
 
 class CPENetworkResAG(nn.Module):
@@ -388,10 +388,10 @@ def _train_one_concept(
             for pair_idx, (lk, lv) in enumerate(network.layer_pairs):
                 with torch.no_grad():
                     with network.disabled():
-                        k_org = lk._org_ref[0](batch_in)
-                        v_org = lv._org_ref[0](batch_in)
-                k_stu = lk._org_ref[0](batch_in)
-                v_stu = lv._org_ref[0](batch_in)
+                        k_org = lk._org_ref[0](batch_in).float()
+                        v_org = lv._org_ref[0](batch_in).float()
+                k_stu = lk._org_ref[0](batch_in).float()
+                v_stu = lv._org_ref[0](batch_in).float()
 
                 for is_k, stu, org in ((True, k_stu, k_org), (False, v_stu, v_org)):
                     t_o = org[0:1]
@@ -486,7 +486,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
             backbone.unet, rank=hp.rank, alpha=hp.alpha, gate_rank=hp.gate_rank, n_head=hp.n_head, n_concepts=n_concepts
         ).to(backbone.device)
 
-    anchor_str = spec.anchor if isinstance(spec.anchor, str) else (spec.anchor[0] if spec.anchor else "")
+    anchor_str = spec.single_anchor()
     pool = build_candidate_pool(
         backbone,
         preserve=spec.preserve,

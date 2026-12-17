@@ -31,13 +31,24 @@ def sha256_json(obj: Any) -> str:
 
 
 def prepare_out_dir(out: Path) -> Path:
-    """Return a fresh sibling ``<out>.partial`` work dir, refusing to replace a non-empty ``out``."""
+    """Return a fresh sibling ``<out>.partial`` work dir, refusing to replace a non-empty ``out``.
+
+    An old ``.partial`` is deleted, so that a restarted job can take over: never give two live jobs one ``out``.
+    """
     if out.exists() and (not out.is_dir() or any(out.iterdir())):
         raise FileExistsError(f"refusing to overwrite existing non-empty output path {out}")
     work = out.parent / f"{out.name}.partial"
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     return work
+
+
+def artifact_sha256(run_dir: str | Path | None) -> str | None:
+    """Hash of the saved weights of a run (delta, hook tensors or adapter), else of its hook config."""
+    for name in ("edited.safetensors", "hook_tensors.safetensors", "lora_adapter/adapter_model.safetensors", "hook_config.json"):
+        if run_dir is not None and (path := Path(run_dir) / name).is_file():
+            return sha256_file(path)
+    return None
 
 
 def commit_out_dir(work: Path, out: Path) -> None:
@@ -47,6 +58,14 @@ def commit_out_dir(work: Path, out: Path) -> None:
     work.rename(out)
 
 
+def _call(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess:
+    """``subprocess.run``, with a missing program reported as a failed call."""
+    try:
+        return subprocess.run(cmd, **kwargs)
+    except FileNotFoundError:
+        return subprocess.CompletedProcess(cmd, 127, "", "")
+
+
 def git_info(root: str | Path) -> dict[str, Any]:
     """Return {sha, dirty, dirty_diff_sha256}; nulls unless ``root`` is itself a git top level.
 
@@ -54,7 +73,7 @@ def git_info(root: str | Path) -> dict[str, Any]:
     project happens to contain its virtualenv.
     """
     root_path = Path(root).resolve()
-    res = subprocess.run(
+    res = _call(
         ["git", "-C", str(root_path), "rev-parse", "--show-toplevel"],
         capture_output=True,
         text=True,
@@ -63,7 +82,7 @@ def git_info(root: str | Path) -> dict[str, Any]:
     if res.returncode != 0 or Path(res.stdout.strip()).resolve() != root_path:
         return {"sha": None, "dirty": False, "dirty_diff_sha256": None}
 
-    head = subprocess.run(
+    head = _call(
         ["git", "-C", str(root_path), "rev-parse", "HEAD"],
         capture_output=True,
         text=True,
@@ -71,7 +90,7 @@ def git_info(root: str | Path) -> dict[str, Any]:
     )
     sha = head.stdout.strip() if head.returncode == 0 else None
 
-    status = subprocess.run(
+    status = _call(
         ["git", "-C", str(root_path), "status", "--porcelain"],
         capture_output=True,
         text=True,
@@ -81,7 +100,7 @@ def git_info(root: str | Path) -> dict[str, Any]:
 
     diff_sha: str | None = None
     if dirty:
-        diff = subprocess.run(
+        diff = _call(
             ["git", "-C", str(root_path), "diff", "HEAD"],
             capture_output=True,
             check=False,
@@ -123,7 +142,7 @@ def device_info(device: str) -> dict[str, Any]:
         if torch.cuda.is_available():
             gpu_count = int(torch.cuda.device_count())
             gpu_product = torch.cuda.get_device_name(0)
-            smi = subprocess.run(
+            smi = _call(
                 ["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"],
                 capture_output=True,
                 text=True,

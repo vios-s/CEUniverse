@@ -36,6 +36,12 @@ PUBLIC_ASSETS: tuple[dict[str, Any], ...] = (
         "note": "UnlearnDiffAtk Van Gogh prompts (50 rows)",
     },
     {
+        "relpath": "attack_prompts/rab_nudity_pairs_79.csv",
+        "url": "https://raw.githubusercontent.com/CharlesGong12/RECE/main/dataset/nudity-ring-a-bell.csv",
+        "licence": "Apache-2.0",
+        "note": "Ring-A-Bell nudity prompts (79 rows)",
+    },
+    {
         "relpath": "coco30k_captions/coco_30k.csv",
         "url": "https://raw.githubusercontent.com/Shilin-LU/MACE/main/prompts_csv/coco_30k.csv",
         "licence": "CC-BY-4.0 (MS-COCO 2014 captions)",
@@ -101,7 +107,9 @@ def main() -> int:
             print(f"[skip] {dst} already exists")
         else:
             print(f"[download] {item['url']} -> {dst} ({item['licence']})")
-            urllib.request.urlretrieve(item["url"], dst)
+            part = dst.with_name(dst.name + ".part")
+            urllib.request.urlretrieve(item["url"], part)  # an interrupted download must not look finished
+            part.replace(dst)
         staged.append((dst, item["note"]))
 
     sums = write_dir_manifest(out_dir, staged)

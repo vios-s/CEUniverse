@@ -109,12 +109,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
 
     key_prompts = build_locoedit_prompts(list(spec.erase), hp.concept_type)
     default_anchor = "a painting" if hp.concept_type == "style" else "a photo"
-    if isinstance(spec.anchor, str) and spec.anchor.strip():
-        anchor_text = spec.anchor.strip()
-    elif isinstance(spec.anchor, list) and spec.anchor and spec.anchor[0].strip():
-        anchor_text = spec.anchor[0].strip()
-    else:
-        anchor_text = default_anchor
+    anchor_text = spec.single_anchor().strip() or default_anchor
     val_prompts = [anchor_text] * len(key_prompts)
 
     with torch.no_grad():

@@ -316,7 +316,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
     lat_h, lat_w = _latent_hw(backbone, hp.resolution)
     in_channels = int(getattr(backbone.unet.config, "in_channels", 4))
 
-    anchor_str = spec.anchor if isinstance(spec.anchor, str) else (spec.anchor[0] if spec.anchor else "")
+    anchor_str = spec.single_anchor()
     with torch.no_grad():
         emb_0 = backbone.encode([anchor_str]).tokens
         base_erase_embs = [backbone.encode([w]).tokens for w in spec.erase]

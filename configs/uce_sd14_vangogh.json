@@ -13,7 +13,7 @@
     "a landscape painting",
     "a photo of a tree"
   ],
-  "preset": "reference_default",
+  "preset": "default",
   "seed": 42,
   "device": "auto",
   "out_dir": "outputs/examples/uce_sd14_vangogh"

@@ -33,6 +33,7 @@ hparam_defaults:
   mask_threshold: 0.5
   q_low: 0.1
   q_high: 0.9
+  gradient_checkpointing: null
 original:
   code_url: "https://github.com/kojunseok0217/Mosaic"
   commit: "4050c72"

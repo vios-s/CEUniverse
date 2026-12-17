@@ -47,7 +47,11 @@ relies on one architecture. Prefer the `Backbone` interface (`src/ceu/backbones/
 | `edited: []`, `lora_state_dict`, `lora_config` | You keep an unmerged adapter | Needs `attach` |
 
 `hook_config` / `lora_config` must be JSON-serialisable. Returning both `edited` names and a
-`hook_config` is allowed; both are restored.
+`hook_config` is allowed; both are restored. An adapter returned next to `edited` names is only kept for
+reference and is not attached on reload, so merge it into the weights first.
+
+Use `spec.single_anchor()` if your method maps every erased concept to the same anchor. It raises when the
+user gives several, instead of ignoring all but the first.
 
 For the last two rows, define how to put the saved state back on a fresh backbone:
 

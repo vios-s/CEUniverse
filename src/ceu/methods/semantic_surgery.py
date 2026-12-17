@@ -45,11 +45,7 @@ class HParams(BaseModel):
 
 
 def _resolve_neutral_prompt(spec: RunSpec) -> str:
-    if isinstance(spec.anchor, str):
-        return spec.anchor.strip()
-    if len(spec.anchor) > 0:
-        return str(spec.anchor[0]).strip()
-    return ""
+    return spec.single_anchor().strip()
 
 
 def compute_semantic_surgery_edit(

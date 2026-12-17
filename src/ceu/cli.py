@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
 import json
 import sys
@@ -22,7 +23,7 @@ from ceu.eval.attacks import (
 )
 from ceu.eval.generate import generate as eval_generate, load_eval_backbone
 from ceu.eval.metrics.clip_score import ClipScorer
-from ceu.eval.metrics.fid import compute_fid, compute_stats, save_stats
+from ceu.eval.metrics.fid import compute_fid, compute_stats, list_images, save_stats
 from ceu.eval.metrics.imagenet_cls import ImagenetteClassifier
 from ceu.eval.metrics.nudenet import NudityScorer
 from ceu.eval.prompts import load_prompt_csv, load_prompt_preset
@@ -39,6 +40,11 @@ def _read_records_full(gen_dir: Path) -> tuple[list[Path], list[dict[str, Any]]]
         rec_files = sorted(gen_dir.glob("shard_*/records.jsonl"))
     if not rec_files:
         raise FileNotFoundError(f"missing records.jsonl in {gen_dir}")
+    if rec_files != [single]:
+        done = [p for r in rec_files for p in r.parent.glob("*_DONE.json")]
+        shards = sorted((s["total"], s["index"]) for s in (json.loads(p.read_text())["shard"] for p in done))
+        if shards and shards != [(shards[0][0], i) for i in range(shards[0][0])]:
+            raise ValueError(f"{gen_dir} does not hold one complete set of shards (total, index): {shards}")
     img_paths: list[Path] = []
     rows: list[dict[str, Any]] = []
     for rec_path in rec_files:
@@ -47,7 +53,7 @@ def _read_records_full(gen_dir: Path) -> tuple[list[Path], list[dict[str, Any]]]
             if not line.strip():
                 continue
             row = json.loads(line)
-            img_paths.append(base_dir / row["image"])
+            img_paths.append(base_dir / (row.get("image") or row["adv_image"]))
             rows.append(row)
     return img_paths, rows
 
@@ -246,6 +252,9 @@ def main(argv: list[str] | None = None) -> int:
                 items, fhash = load_prompt_preset(args.preset, args.prompts, limit=args.limit)
             else:
                 items, fhash = load_prompt_csv(args.prompts, limit=args.limit)
+                with open(args.prompts, encoding="utf-8", newline="") as f:
+                    if {"evaluation_guidance", "sd_guidance_scale"} & set(next(csv.reader(f), [])):
+                        print("note: the guidance column is only used with --preset i2p", file=sys.stderr)
             bb = load_eval_backbone(
                 args.base, delta_dir=args.delta, dtype=args.dtype, device=args.device
             )
@@ -296,13 +305,11 @@ def main(argv: list[str] | None = None) -> int:
                     return [str(x) for x in imgs]
                 return p
 
+            if args.src_b is None and not args.save_stats:
+                ap.error("eval fid needs --src-b, --save-stats, or both")
             src_a = _resolve_arg(args.src_a)
             if args.save_stats:
-                if isinstance(src_a, list):
-                    img_list = src_a
-                else:
-                    p = Path(src_a)
-                    img_list = sorted(p.glob("*.png")) + sorted(p.glob("*.jpg")) + sorted(p.glob("*.jpeg"))
+                img_list = src_a if isinstance(src_a, list) else list_images(src_a)
                 mu, sigma = compute_stats(img_list, batch_size=args.batch_size, device=args.device)
                 save_stats(args.save_stats, mu, sigma)
                 src_a_resolved: Any = (mu, sigma)

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ceuniverse"
 version = "0.1.0"
-description = "Unified, from-scratch reimplementation and validation framework for concept erasure in text-to-image diffusion models."
+description = "46 concept-erasure methods for text-to-image diffusion models behind one interface, with shared evaluation and attacks."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 license = "MIT"
@@ -60,6 +60,7 @@ dev = [
 [project.urls]
 Homepage = "https://github.com/vios-s/CEUniverse"
 Repository = "https://github.com/vios-s/CEUniverse"
+Documentation = "https://github.com/vios-s/CEUniverse/tree/main/docs"
 
 [project.scripts]
 ceu = "ceu.cli:main"

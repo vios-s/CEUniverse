@@ -18,11 +18,11 @@ from diffusers import (
     UNet2DConditionModel,
 )
 from PIL import Image
-from safetensors.torch import load_file, save_file
+from safetensors.torch import save_file
 from transformers import CLIPTextModel, CLIPTokenizer
 from transformers.masking_utils import create_causal_mask
 
-from ceu.backbones.base import BackboneFamily, ParamRole, TargetSpace, TextCond
+from ceu.backbones.base import BackboneFamily, ParamRole, TargetSpace, TextCond, load_delta_into
 from ceu.manifest import component_hashes
 
 
@@ -134,6 +134,9 @@ class SDUNetBackbone:
             str(src), subfolder="unet", dtype=dtype, local_files_only=True
         ).to(self.device)
         self.scheduler = PNDMScheduler.from_pretrained(str(src), subfolder="scheduler", local_files_only=True)
+        if "clip_sample" not in self.scheduler.config:
+            # DDIM and DDPM would otherwise default to clipping, which is for pixels, not latents.
+            self.scheduler.register_to_config(clip_sample=False)
         self._ddpm_scheduler = DDPMScheduler.from_config(self.scheduler.config)
         self._ddim_scheduler = DDIMScheduler.from_config(self.scheduler.config)
 
@@ -282,8 +285,9 @@ class SDUNetBackbone:
         self, x_t: torch.Tensor, t: torch.Tensor, cond: TextCond, uncond: TextCond, scale: float
     ) -> torch.Tensor:
         x_in = torch.cat([x_t, x_t], dim=0)
-        t_in = t.repeat(2) if t.ndim >= 1 else t
-        c_in = torch.cat([uncond.tokens, cond.tokens], dim=0)
+        bs = x_t.shape[0]
+        t_in = t.expand(bs).repeat(2) if t.ndim >= 1 else t
+        c_in = torch.cat([c.tokens.expand(bs, -1, -1) for c in (uncond, cond)], dim=0)
         noise_uncond, noise_cond = self.unet(x_in, t_in, encoder_hidden_states=c_in).sample.chunk(2)
         return noise_uncond + scale * (noise_cond - noise_uncond)
 
@@ -419,22 +423,4 @@ class SDUNetBackbone:
         (out_dir / "delta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False))
 
     def load_delta(self, path: str | Path, strict_base: bool = True) -> None:
-        in_dir = Path(path)
-        meta = json.loads((in_dir / "delta.json").read_text())
-        if strict_base:
-            expected_hashes = meta.get("base_component_sha256") or {}
-            for comp, expected_sha in expected_hashes.items():
-                actual_sha = self._base_hashes.get(comp)
-                if actual_sha is not None and actual_sha != expected_sha:
-                    raise ValueError(
-                        f"base component {comp!r} hash mismatch: expected {expected_sha}, got {actual_sha}"
-                    )
-
-        tensors = load_file(str(in_dir / "edited.safetensors"))
-        all_params = self._all_param_map()
-        with torch.no_grad():
-            for k, val in tensors.items():
-                if k not in all_params:
-                    raise KeyError(f"unknown parameter key in delta: {k!r}")
-                param = all_params[k]
-                param.data.copy_(val.to(device=param.device, dtype=param.dtype))
+        load_delta_into(self._all_param_map(), path, self._base_hashes, strict_base)

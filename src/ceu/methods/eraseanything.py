@@ -327,7 +327,7 @@ def run(backbone: Any, spec: RunSpec, hp: HParams, logger: logging.Logger) -> di
     if hp.pretrained_path is not None:
         peft_tr, metrics = _load_released_lora(backbone, hp.pretrained_path), {"released_weights": True}
     else:
-        anchor = spec.anchor if isinstance(spec.anchor, str) else (spec.anchor or [""])[0]
+        anchor = spec.single_anchor()
         peft_tr, metrics = train_concept_lora(
             backbone,
             hp,

@@ -63,7 +63,7 @@ class ClipScorer:
         if len(image_paths) != len(captions):
             raise ValueError("image_paths and captions must have equal length")
         if not image_paths:
-            return {"n_images": 0, "clip_score_mean": 0.0, "scores": []}
+            raise ValueError("no images to score")
 
         scores: list[float] = []
         for start in range(0, len(image_paths), batch_size):

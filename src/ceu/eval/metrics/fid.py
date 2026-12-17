@@ -101,6 +101,10 @@ def compute_stats(
     return mu, sigma
 
 
+def list_images(folder: str | Path) -> list[Path]:
+    return sorted(p for p in Path(folder).iterdir() if p.suffix.lower() in (".png", ".jpg", ".jpeg"))
+
+
 def save_stats(path: str | Path, mu: np.ndarray, sigma: np.ndarray) -> Path:
     dest = Path(path)
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -129,8 +133,7 @@ def compute_fid(
             if p.is_file() and p.suffix == ".npz":
                 return load_stats(p)
             if p.is_dir():
-                imgs = sorted(p.glob("*.png")) + sorted(p.glob("*.jpg"))
-                return compute_stats(imgs, extractor=extractor, batch_size=batch_size, device=device)
+                return compute_stats(list_images(p), extractor=extractor, batch_size=batch_size, device=device)
             raise FileNotFoundError(f"unsupported FID source path: {p}")
         if isinstance(src, tuple) and len(src) == 2:
             return src

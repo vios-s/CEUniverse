@@ -549,10 +549,9 @@ def run(
         else list(anchor_prompts)
     )
     erase_to_anchor = dict(zip(erase_prompts, anchor_prompts))
-
-    orig_unet_dtype = backbone.unet.dtype
-    if orig_unet_dtype != torch.float32:
-        backbone.unet.to(dtype=torch.float32)
+    for folder, prompts in ((hparams.forget_data_dir, erase_prompts), (hparams.remain_data_dir, remain_prompts)):
+        if folder is not None and len(set(prompts)) > 1:
+            raise ValueError(f"SalUn cannot tell which of the {len(set(prompts))} prompts an image in {folder} shows; use one prompt per folder")
 
     # Encode all conditioning prompts while text_encoder stays frozen.
     unique_prompts = list(dict.fromkeys([""] + erase_prompts + anchor_prompts + remain_prompts))
@@ -606,6 +605,10 @@ def run(
             vae_scale_latents=hparams.vae_scale_latents,
             seed=spec.seed + 50_000,
         )
+
+    orig_unet_dtype = backbone.unet.dtype
+    if orig_unet_dtype != torch.float32:
+        backbone.unet.to(dtype=torch.float32)
 
     if mask_override is not None:
         all_keys = set(backbone.parameters("all").keys())

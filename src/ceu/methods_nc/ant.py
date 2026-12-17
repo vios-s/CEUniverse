@@ -167,12 +167,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
 
     split_step = max(1, min(hp.before_step, hp.ddim_steps - 1))
 
-    if isinstance(spec.anchor, str):
-        anchor_str = spec.anchor
-    elif spec.anchor:
-        anchor_str = spec.anchor[0]
-    else:
-        anchor_str = ""
+    anchor_str = spec.single_anchor()
 
     with torch.no_grad():
         emb_0 = backbone.encode([anchor_str]).tokens

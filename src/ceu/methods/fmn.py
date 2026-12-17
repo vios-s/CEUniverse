@@ -175,6 +175,8 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
                 emb = backbone.encode([prompt]).tokens
                 pairs.append((prompt, emb, mask, exemplars, tok_embeds, enc_ids, att_mask))
 
+    if hp.use_ti and len(spec.erase) > 1:
+        raise ValueError("FMN learns one textual inversion: use_ti needs a single erase concept")
     # Optional Stage 1: in-memory Textual Inversion surrogate tokens per concept (without vocab resize)
     if hp.use_ti:
         first_prompt, _e0, first_mask, first_lat, base_tok, first_ids, first_att = pairs[0]

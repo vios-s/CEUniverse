@@ -136,7 +136,7 @@ def _measure(backbone: Backbone, prompt: str, hp: HParams, visit: Callable[[str,
     cond = torch.cat([backbone.encode([""]).tokens, backbone.encode([prompt]).tokens])
     shape = (1, unet.config.in_channels, unet.config.sample_size, unet.config.sample_size)
     try:
-        for seed in range(hp.n_generation_per_concept):
+        for seed in range(hp.n_generation_per_concept):  # fixed seeds as upstream, whatever spec.seed is
             sched = LMSDiscreteScheduler(
                 beta_start=0.00085, beta_end=0.012, beta_schedule="scaled_linear", num_train_timesteps=1000
             )

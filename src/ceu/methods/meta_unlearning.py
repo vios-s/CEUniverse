@@ -121,11 +121,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
     sched = DDIMScheduler.from_config(backbone.scheduler.config)
     sched.set_timesteps(int(hp.ddim_steps), device=backbone.device)
 
-    anchor_prompt = (
-        spec.anchor.strip()
-        if isinstance(spec.anchor, str) and spec.anchor.strip()
-        else (spec.anchor[0].strip() if isinstance(spec.anchor, list) and spec.anchor else "a neutral object")
-    )
+    anchor_prompt = spec.single_anchor().strip() or "a neutral object"
     irt_prompts = list(spec.preserve) if spec.preserve else ["a scenic landscape", "a wooden chair"]
 
     uncond = backbone.encode([""], grad=False)
@@ -141,7 +137,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
     pool_neg = backbone.encode([hp.pool_negative_prompt], grad=False)
 
     def make_pool(conds: list[TextCond], offset: int) -> tuple[torch.Tensor, torch.Tensor]:
-        picked = [conds[i % len(conds)] for i in range(int(hp.pool_size))]
+        picked = [conds[i % len(conds)] for i in range(max(int(hp.pool_size), len(conds)))]
         latents = [
             backbone.denoise_to(
                 hp.ddim_steps, c, seed=spec.seed + offset + i, n_steps=hp.ddim_steps,

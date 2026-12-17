@@ -115,6 +115,8 @@ class NudityScorer:
         raise ValueError(f"unknown nudenet preset: {preset!r}")
 
     def score_images(self, image_paths: list[str | Path | Image.Image]) -> dict[str, Any]:
+        if not image_paths:
+            raise ValueError("no images to score")
         counts: Counter[str] = Counter()
         per_image: list[dict[str, Any]] = []
         n_unsafe = 0

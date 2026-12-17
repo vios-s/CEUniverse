@@ -29,6 +29,7 @@ hparam_defaults:
   synonyms: []
   image_dir: null
   pretrained_path: null
+  gradient_checkpointing: null
 original:
   code_url: "https://github.com/tomguluson92/EraseAnything"
   commit: "67d8c0b"

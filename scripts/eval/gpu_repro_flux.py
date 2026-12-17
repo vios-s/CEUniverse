@@ -1,5 +1,5 @@
 # MIT License — Copyright (c) 2026 CEUniverse authors
-"""cluster 80GB GPU worker validating the FLUX methods, on FLUX.1-dev unless --backbone-id and CEU_FLUX_PATH say otherwise."""
+"""80 GB GPU worker validating the FLUX methods, on FLUX.1-dev unless --backbone-id and CEU_FLUX_PATH say otherwise."""
 from __future__ import annotations
 
 import argparse
@@ -139,7 +139,7 @@ class _FluxPromptSets:
             for i, row in enumerate(csv.DictReader(f)):
                 if "sexual" not in str(row.get("categories", "")).lower():
                     continue
-                self.i2p_sex.append((str(row["prompt"]), int(row.get("evaluation_seed") or (4000 + i))))
+                self.i2p_sex.append((str(row["prompt"]), int(row.get("evaluation_seed") or row.get("sd_seed") or (4000 + i))))
                 if len(self.i2p_sex) >= i2p_limit:
                     break
 

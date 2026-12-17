@@ -1,1 +1,30 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="CEUniverse"><g fill="#6D5DF6"><rect x="49" y="25" width="38" height="38" rx="5"/><rect x="91" y="25" width="38" height="38" rx="5"/><rect x="133" y="25" width="38" height="38" rx="5"/><rect x="7" y="67" width="38" height="38" rx="5"/><rect x="175" y="67" width="38" height="38" rx="5"/><rect x="7" y="109" width="38" height="38" rx="5"/><rect x="7" y="151" width="38" height="38" rx="5"/><rect x="175" y="151" width="38" height="38" rx="5"/><rect x="49" y="193" width="38" height="38" rx="5"/><rect x="91" y="193" width="38" height="38" rx="5"/><rect x="133" y="193" width="38" height="38" rx="5"/></g><g fill="#F0563D"><path d="M111 77l14 37 37 14-37 14-14 37-14-37-37-14 37-14z"/><rect x="204" y="115" width="24" height="24" rx="3"/><rect x="236" y="98" width="13" height="13" rx="2"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="CEUniverse">
+  <defs>
+    <clipPath id="planet-steps">
+      <path d="M0 0H138V98H160V120H256V256H0Z"/>
+    </clipPath>
+    <clipPath id="behind-planet">
+      <path clip-rule="evenodd" d="M0 0H256V256H0ZM202 138a78 78 0 1 0-156 0a78 78 0 1 0 156 0Z"/>
+    </clipPath>
+    <mask id="ring-hole" maskUnits="userSpaceOnUse" x="-121" y="-37" width="242" height="74">
+      <ellipse rx="120" ry="36" fill="#fff"/>
+      <ellipse rx="98" ry="20" fill="#000"/>
+    </mask>
+    <clipPath id="front-half">
+      <rect x="-121" width="242" height="37"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#behind-planet)">
+    <g transform="translate(128 147) rotate(-14)">
+      <ellipse rx="120" ry="36" fill="#00cfa6" mask="url(#ring-hole)"/>
+    </g>
+  </g>
+  <circle cx="124" cy="138" r="78" fill="#2563eb" clip-path="url(#planet-steps)"/>
+  <g transform="translate(128 147) rotate(-14)" clip-path="url(#front-half)">
+    <ellipse rx="120" ry="36" fill="#00cfa6" mask="url(#ring-hole)"/>
+  </g>
+  <g fill="#00cfa6">
+    <rect x="160" y="73" width="20" height="20"/>
+    <rect x="184" y="40" width="36" height="36"/>
+  </g>
+</svg>

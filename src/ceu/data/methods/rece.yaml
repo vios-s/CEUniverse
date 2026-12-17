@@ -24,6 +24,8 @@ hparam_defaults:
   with_to_k: true
   technique: replace
   uce_init: run
+  uce_hparams: {}
+  default_anchor: null
 presets:
   nudity:
     epochs: 3

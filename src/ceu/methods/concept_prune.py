@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import random
 import time
+import warnings
 from typing import Any, Literal
 
 import torch
@@ -65,9 +66,12 @@ def build_prompt_pairs(spec: RunSpec, concept_type: str) -> tuple[list[str], lis
         if len(anchors) != len(spec.erase):
             raise ValueError(f"concept_type 'pairs' needs one anchor prompt per erase prompt, got {len(anchors)} and {len(spec.erase)}.")
         return list(spec.erase), anchors
+    other = spec.single_anchor().strip()
     if concept_type == "style":
+        if other:
+            warnings.warn("ConceptPrune ignores 'anchor' with concept_type 'style'", stacklevel=2)
         return [f"a {x} in the style of {c}" for c in spec.erase for x in _THINGS], [f"a photo of a {x}" for _ in spec.erase for x in _THINGS]
-    other = spec.anchor if isinstance(spec.anchor, str) and spec.anchor.strip() else "an empty place"
+    other = other or "an empty place"
     return [f"a {c} {x}" for c in spec.erase for x in _SCENES], [f"{other} {x}" for _ in spec.erase for x in _SCENES]
 
 

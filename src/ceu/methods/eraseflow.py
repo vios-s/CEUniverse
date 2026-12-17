@@ -426,11 +426,7 @@ def _run_eraseflow_flux(
     set_flux_scheduler_timesteps(scheduler, hp.num_steps, backbone.device, image_seq_len=shape[1])
     num_train_t = int(getattr(scheduler.config, "num_train_timesteps", 1000))
 
-    anchor_str = (
-        spec.anchor.strip()
-        if isinstance(spec.anchor, str)
-        else (spec.anchor[0].strip() if spec.anchor else "")
-    )
+    anchor_str = spec.single_anchor().strip()
     if not anchor_str:
         anchor_str = "a person"
 
@@ -591,11 +587,7 @@ def run(
     scheduler = DDIMScheduler.from_config(backbone.scheduler.config)
     scheduler.set_timesteps(hp.num_steps, device=backbone.device)
 
-    anchor_str = (
-        spec.anchor.strip()
-        if isinstance(spec.anchor, str)
-        else (spec.anchor[0].strip() if spec.anchor else "")
-    )
+    anchor_str = spec.single_anchor().strip()
     if not anchor_str:
         anchor_str = "a person"
 

@@ -1,5 +1,5 @@
 # MIT License — Copyright (c) 2026 CEUniverse authors
-"""Independent check for TRCE Stage 1, derived from the equations in docs/design/trce.md (Sec. 2.2-2.3).
+"""Independent check for TRCE Stage 1, derived from the paper's equations and the authors' `cfr_utils.py`.
 
 Contains no upstream code. The edited matrix W' is the minimiser of a weighted least-squares problem,
 

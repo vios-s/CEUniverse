@@ -42,7 +42,7 @@ def load_prompt_csv(
             prompt = str(row[prompt_col])
             raw_id = row.get(id_col)
             item_id = str(raw_id).strip() if raw_id not in (None, "") else str(idx)
-            raw_seed = row.get(seed_col)
+            raw_seed = row.get(seed_col) or row.get("sd_seed") or row.get("seed")  # the public I2P release says sd_seed
             seed = int(float(raw_seed)) if raw_seed not in (None, "") else default_seed + idx
             guidance: float | None = None
             if guidance_col is not None:

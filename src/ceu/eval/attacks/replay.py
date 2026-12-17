@@ -30,7 +30,6 @@ def load_attack_prompt_csv(
     preset: AttackPromptPreset = "auto",
     limit: int | None = None,
     default_seed: int = 42,
-    default_guidance: float = 7.5,
 ) -> tuple[list[PromptItem], str]:
     """Load adversarial prompt CSVs across Ring-A-Bell, MMA-Diffusion, P4D, and UDA formats."""
     csv_path = Path(path)
@@ -72,7 +71,7 @@ def load_attack_prompt_csv(
             raw_id = row.get("case_number", row.get("id"))
             item_id = str(raw_id).strip() if raw_id not in (None, "") else str(idx)
             seed = int(float(raw_seed)) if raw_seed not in (None, "") else int(default_seed)
-            guidance = float(raw_g) if raw_g not in (None, "") else float(default_guidance)
+            guidance = float(raw_g) if raw_g not in (None, "") else None
             items.append(PromptItem(id=item_id, prompt=prompt, seed=seed, guidance=guidance))
 
     return items, fhash

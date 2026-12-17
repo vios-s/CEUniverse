@@ -15,7 +15,7 @@ from typing import Any, Literal
 
 import torch
 import torch.nn as nn
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ceu.backbones.base import Backbone
 from ceu.spec import RunSpec
@@ -34,6 +34,9 @@ SLD_PRESETS: dict[str, tuple[float, int, float, float, float]] = {
 }
 
 
+_SLD_FIELDS = ("sld_guidance_scale", "sld_warmup_steps", "sld_threshold", "sld_momentum_scale", "sld_mom_beta")
+
+
 class HParams(BaseModel):
     """Hyperparameters matching Safe Latent Diffusion (``arXiv:2211.05105``)."""
 
@@ -46,6 +49,14 @@ class HParams(BaseModel):
     sld_momentum_scale: float = Field(default=0.3, ge=0.0)
     sld_mom_beta: float = Field(default=0.4, ge=0.0, le=1.0)
     remove_existing_hooks: bool = True
+
+    @model_validator(mode="after")
+    def _check_preset(self) -> HParams:
+        if self.preset != "custom":
+            for name, value in zip(_SLD_FIELDS, SLD_PRESETS[self.preset]):
+                if name in self.model_fields_set and getattr(self, name) != value:
+                    raise ValueError(f"{name} only has an effect with preset 'custom'")
+        return self
 
     def resolved_params(self) -> tuple[float, int, float, float, float]:
         if self.preset != "custom":

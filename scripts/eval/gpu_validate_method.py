@@ -1,5 +1,5 @@
 # MIT License — Copyright (c) 2026 CEUniverse authors
-"""Automated cluster GPU validation runner for SD1.4 CEUniverse methods (1-2 representative concepts)."""
+"""GPU validation runner for SD1.4 CEUniverse methods (1-2 representative concepts)."""
 from __future__ import annotations
 
 import os

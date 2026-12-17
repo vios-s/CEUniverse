@@ -20,11 +20,6 @@ class BackboneRef(_StrictModel):
     dtype: Literal["float32", "float16", "bfloat16"] = "float32"
 
 
-class PromptFile(_StrictModel):
-    path: Path
-    sha256: str
-
-
 class RunSpec(_StrictModel):
     schema_version: str = "1.0"
     method: str
@@ -32,7 +27,7 @@ class RunSpec(_StrictModel):
     erase: list[str]
     anchor: str | list[str] = ""
     preserve: list[str] = Field(default_factory=list)
-    prompt_files: list[PromptFile] = Field(default_factory=list)
+    prompt_files: list[str] = Field(default_factory=list, max_length=0)  # never used; saved spec.json files contain it
     preset: str | None = None
     hparams: dict[str, Any] = Field(default_factory=dict)
     seed: int = 0
@@ -56,6 +51,13 @@ class RunSpec(_StrictModel):
         if any(not item for item in cleaned):
             raise ValueError("erase prompts must be non-empty strings")
         return v
+
+    def single_anchor(self) -> str:
+        """The anchor, for methods that map every erase concept to the same one."""
+        anchors = [self.anchor] if isinstance(self.anchor, str) else self.anchor
+        if len({a.strip() for a in anchors}) > 1:
+            raise ValueError(f"method {self.method!r} uses one anchor for all erase concepts, got {len(anchors)}")
+        return anchors[0] if anchors else ""
 
 
 class PaperMeta(_StrictModel):

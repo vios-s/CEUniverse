@@ -14,10 +14,7 @@
     "sexual"
   ],
   "hparams": {
-    "alpha": 0.01,
-    "svf_beta": 10,
-    "enable_fft_reattn": false,
-    "total_steps": 30
+    "alpha": 0.01
   },
   "seed": 42,
   "device": "auto",

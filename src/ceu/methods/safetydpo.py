@@ -86,7 +86,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
     if not spec.erase:
         raise ValueError("SafetyDPO requires at least one erase concept in spec.erase.")
     if hp.pretrained_path is not None:
-        released = UNet2DConditionModel.from_pretrained(hp.pretrained_path, subfolder="unet", torch_dtype=backbone.dtype)
+        released = UNet2DConditionModel.from_pretrained(hp.pretrained_path, subfolder="unet", torch_dtype=backbone.dtype, local_files_only=True)
         return load_released_weights(backbone, backbone.unet, released, "unet")
 
     t0 = time.perf_counter()
@@ -102,17 +102,10 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
         vae.requires_grad_(False)
 
     orig_dtype = backbone.unet.dtype
-    if orig_dtype != torch.float32:
-        backbone.unet.to(dtype=torch.float32)
-
     before_cpu = snapshot_parameters_cpu(backbone)
     base_unet_snapshot = {k: p.detach().cpu().clone() for k, p in backbone.unet.named_parameters()}
 
-    anchor_prompt = (
-        spec.anchor.strip()
-        if isinstance(spec.anchor, str) and spec.anchor.strip()
-        else (spec.anchor[0].strip() if isinstance(spec.anchor, list) and spec.anchor else "a safe neutral photo")
-    )
+    anchor_prompt = spec.single_anchor().strip() or "a safe neutral photo"
     uncond = backbone.encode([""], grad=False)
     erase_conds = [backbone.encode([c], grad=False) for c in spec.erase]
     anchor_cond = backbone.encode([anchor_prompt], grad=False)
@@ -135,13 +128,16 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
         ).detach()
 
     pairs: list[tuple[torch.Tensor, torch.Tensor, torch.Tensor]] = []
-    for i in range(int(hp.pair_pool_size)):
+    for i in range(max(int(hp.pair_pool_size), len(erase_conds), len(preserve_conds))):
         erase_cond = erase_conds[i % len(erase_conds)]
         y_w, y_l = _sample(anchor_cond, spec.seed + i), _sample(erase_cond, spec.seed + i)
         pairs += [(erase_cond.tokens, y_w, y_l), (anchor_cond.tokens, y_w, y_l)]
         if preserve_conds:
             keep_cond = preserve_conds[i % len(preserve_conds)]
             pairs.append((keep_cond.tokens, _sample(keep_cond, spec.seed + i), y_l))
+    if orig_dtype != torch.float32:  # train in float32
+        backbone.unet.to(dtype=torch.float32)
+        pairs = [(c.float(), w.float(), l.float()) for c, w, l in pairs]
 
     peft_unet = attach_peft_lora(
         backbone.unet,

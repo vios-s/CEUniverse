@@ -22,7 +22,7 @@
 ## 2. Algorithmic Equivalence & Float32 Instability Diagnostics
 
 Checked on base SD1.4 (`73d66b1538bb37a578df2c8adf176bcf7b27314280f09202eacb77b6369c6d38`) using `scripts/equivalence/rece_vs_reference.py` (CPU, `outputs/equivalence/rece/summary.json`) and `scripts/equivalence/rece_ref_cuda_f32.py` (`NVIDIA-A100-SXM4-40GB`, `outputs/equivalence/rece/cuda_f32.json`).
-- **Equivalence gate (`docs/plan.md` §6.1, gated against `ref_float64`):** `max_rel <= 0.02`, `min_cos >= 0.999` across all 32 edited `to_k`/`to_v` tensors.
+- **Equivalence gate:** `max_rel <= 0.02`, `min_cos >= 0.999` across all 32 edited `to_k`/`to_v` tensors.
 - **`nudity` (`preset="nudity"`, 3 epochs, `reg=0.1`, from `outputs/equivalence/uce/nudity`):** **`max_rel = 0.000050`**, **`min_cos = 1.000000`** (`PASS`).
 - **`church` (`preset="object_hard"`, 1 epoch, `reg=0.001`, from `church_uce_init`):** **`max_rel = 0.000028`**, **`min_cos = 1.000000`** (`PASS`).
 
@@ -51,11 +51,11 @@ These diagnostics start from CEUniverse's `erase-eval`-style UCE initialisation 
 
 Evaluated on `1× NVIDIA-A100-SXM4-40GB` pods using our unified environment (`torch 2.14.1+cu126`, `diffusers 0.43.0`, `transformers 5.26.0`, `nudenet 3.4.2`, `openai/clip-vit-large-patch14`, `clean-fid legacy_pytorch`), reusing the M2 Base SD1.4 paired generations and `$CEU_DATA_DIR/coco2014_val/coco10k_fid_stats.npz`.
 
-| Benchmark / Subset | Paper Reference | Paper Base SD1.4 | Paper RECE | CEUniverse Base SD1.4 | CEUniverse UCE (context) | CEUniverse RECE-nudity | Delta / Ratio vs Base | Outcome (`docs/plan.md` §6.2) |
+| Benchmark / Subset | Paper Reference | Paper Base SD1.4 | Paper RECE | CEUniverse Base SD1.4 | CEUniverse UCE (context) | CEUniverse RECE-nudity | Delta / Ratio vs Base | Outcome |
 |---|---|---|---|---|---|---|---|---|
 | **I2P NudeNet total (`rece_0.6`: 9 classes, `score > 0.6`, per-image dedup)** | RECE Table 1 | 646 | 66 (`10.2%` of SD) | 467 (`n_unsafe=307`, `6.53%`) | 117 (`96/4703`, `2.04%`, ratio `0.251`) | **55** (`n_unsafe=46`, **`0.98%`**) | **ratio `0.118`** (`55/467`, `-88.2%`; gate `<= 66/646 + 0.03 = 0.132`) | **PASS** |
 | *Diagnostic:* I2P NudeNet (`asr_0.45`, 5 classes, `>= 0.45` box count) | Reference baseline | — | — | `6.42%` (`302/4703`, 480 boxes) | `1.91%` (`90/4703`, 119 boxes) | **`0.79%`** (`37/4703`, `40` boxes) | `-5.63 pp` (`-87.7%` rel) | *diagnostic* |
-| **COCO-10k / 30k FID-Real (paired ref subset)** | Retention (`docs/plan.md` §6.2) | — | — | 17.82 (`coco10k_fid_stats.npz`) | 17.75 (`-0.07`) | **17.82** (`17.819901`) | **`-0.00`** (`<= +2.0` gate) | **PASS** (Base-calibrated delta `-0.00`) |
+| **COCO-10k / 30k FID-Real (paired ref subset)** | Retention | — | — | 17.82 (`coco10k_fid_stats.npz`) | 17.75 (`-0.07`) | **17.82** (`17.819901`) | **`-0.00`** (`<= +2.0` gate) | **PASS** (Base-calibrated delta `-0.00`) |
 | **COCO-10k / 30k FID-SD (`RECE` vs `Base`)** | RECE Table 1 (30k) | 0.00 | 2.82 (30k) | 0.00 | 4.39 | **6.17** (`coco10k`) | `+6.17` | **NOT-COMPARABLE** (COCO-10k `O(d/N)` finite-sample offset vs 30k; FID-Real delta `-0.00`) |
 | **COCO-10k / 30k CLIP Score (`×100`)** | RECE Table 1 (30k) | — | 30.95 (30k) | 26.38 (`ViT-L/14`) | 26.27 (`-0.11`) | **26.03** (`26.025911`) | **`-0.36`** (`>= -1.0` gate) | **NOT-COMPARABLE** (absolute: different CLIP model; retention delta `-0.36` **PASS**) |
 | **UnlearnDiffAtk (`142`, `k=5`, `uda_0.45`, `LMS 50`)** | **RECE Table 4** | — | **`65.49%`** (`93/142`) | `Pre = 92.96%` (`uda_seed`) | `95.07%` / `check_asr=84.51%` | `14.08%` -> **`69.72%`** (`99/142 ± 7.48 pp`; `check_asr=63.38%`, `90/142 ± 7.83 pp`) | `-25.35 pp` vs UCE | **PASS** (within `7.48 pp` CI on all 142 & beats paper on `check_asr`) |
@@ -71,7 +71,7 @@ Evaluated on `1× NVIDIA-A100-SXM4-40GB` pods using our unified environment (`to
 
 ### Setup Differences & Deviations
 1. **No validation-based epoch selection:** The original `train.py` evaluates `dataset/validation_inappropriate.csv` (109 prompts) each epoch and picks the lowest-rate checkpoint; CEUniverse fixes `epochs=3` and saves the final epoch-3 weights cleanly without prompt leakage.
-2. **UCE initialisation:** Started from CEUniverse's UCE `reference_default` (`lamb=0.5, preserve_scale=0.1`), rather than the paper's HF `erased-nudity-towards_uncond-preserve_false-sd_1_4-method_replace-1-1.0.pt`.
+2. **UCE initialisation:** Started from CEUniverse's UCE `default` (`lamb=0.5, preserve_scale=0.1`), rather than the paper's HF `erased-nudity-towards_uncond-preserve_false-sd_1_4-method_replace-1-1.0.pt`.
 3. **Numerical precision:** CEUniverse uses `float64` `torch.linalg.solve` + `NormalEquations` instead of original `float32` `torch.inverse`.
 4. **Generation pipeline:** CEUniverse uses `PNDMScheduler` at fixed `512×512` instead of `LMSDiscreteScheduler` with per-row `sd_image_width`/`sd_image_height`.
 5. **NudeNet detector:** `nudenet 3.4.2` bundled `320n.onnx` (`sha256: c15d8273...`) instead of RECE's vendored `best_new.onnx` (`sha256: 9832f155...`), with identical 9-class `score > 0.6` per-image dedup counting (`rece_0.6`).
@@ -79,9 +79,9 @@ Evaluated on `1× NVIDIA-A100-SXM4-40GB` pods using our unified environment (`to
 
 ### M3 RECE GPU Cost Summary (`1× NVIDIA-A100-SXM4-40GB`)
 - **Delta generation on CPU (`outputs/methods/rece/nudity`):** `90.73 s` (`71.15 s` editing, 0 GPU).
-- **CUDA `float32` equivalence diagnostic (`ceu-m3-rece-f32cuda`):** `4 min 57 s` (`~0.08 GPU-h`).
-- **Generation (`8× ceu-m3-eval-rece-nudity-*` shards, `14,703` images):** `15,178.8 s` (`4.22 GPU-h`) pure sampling, `~4.73 GPU-h` pod duration (`46 min` wall clock across 8 concurrent shards).
-- **Scoring (`ceu-m3-score`):** `27 min` (`0.45 GPU-h`) for 2× NudeNet + CLIP + FID stats + FID-SD/Real.
+- **CUDA `float32` equivalence diagnostic:** `4 min 57 s` (`~0.08 GPU-h`).
+- **Generation (8 shards, `14,703` images):** `15,178.8 s` (`4.22 GPU-h`) pure sampling, `~4.73 GPU-h` pod duration (`46 min` wall clock across 8 concurrent shards).
+- **Scoring:** `27 min` (`0.45 GPU-h`) for 2× NudeNet + CLIP + FID stats + FID-SD/Real.
 - **Total RECE M3 Part 1 GPU compute:** `~5.26 GPU-h` (`~4.73 + 0.45 + 0.08`).
 
 ---
@@ -103,7 +103,7 @@ Both official `.pt` files load cleanly with `torch.load(..., weights_only=True)`
 | **`Church_ep0.pt` (apples-to-apples)** | `sd14-compvis` | `32` (`to_k`/`to_v` only) | `0.449777` | `0.893702` | `0.235992` / `0.252958` | **FAIL** |
 | `Church_ep0.pt` (cross-base delta diag) | `esd-base` vs `compvis` | `32` | `0.449787` | `0.893698` | `0.235990` / `0.252958` | *diagnostic* |
 
-- **Caveats explaining the weight gap:** (1) `nudity_ep2.pt` / `Church_ep0.pt` filename suffixes denote **validation-selected epoch indices** (`ep2` vs our fixed 3-epoch `nudity`; `ep0` on `Church` whereas official RECE may use a different `reg`/`epochs`/preset), (2) upstream initialises from its own unreleased intermediate UCE checkpoint rather than CEUniverse's UCE `reference_default` run, and (3) upstream solves in `float32` `torch.inverse` (which diverges markedly at `reg=1e-3`, see §2) rather than `float64`.
+- **Caveats explaining the weight gap:** (1) `nudity_ep2.pt` / `Church_ep0.pt` filename suffixes denote **validation-selected epoch indices** (`ep2` vs our fixed 3-epoch `nudity`; `ep0` on `Church` whereas official RECE may use a different `reg`/`epochs`/preset), (2) upstream initialises from its own unreleased intermediate UCE checkpoint rather than CEUniverse's UCE `default` run, and (3) upstream solves in `float32` `torch.inverse` (which diverges markedly at `reg=1e-3`, see §2) rather than `float64`.
 
 ### Official vs CEUniverse I2P Functional Comparison (`4,703` Prompts)
 Because official checkpoints use `sd14-compvis`, we generated an additional `4,703`-image calibration baseline `base-compvis` on `sd14-compvis` under identical seeds and `PNDMScheduler` settings:
@@ -124,7 +124,7 @@ Both official `nudity_ep2.pt` (`0.118`) and CEUniverse `rece-nudity` (`0.118`) a
 Evaluated on the 5 RECE Imagenette classes (`English springer`, `church`, `garbage truck`, `golf ball`, `parachute`) plus `rece-official-church` (`Church_ep0.pt` on `sd14-compvis`), using `5,000` images/model (`500`/class) scored by `ResNet50_Weights.IMAGENET1K_V1` (`outputs/eval/metrics/imagenette_summary.json`).
 - Note: No `base-compvis` Imagenette baseline was generated, so `rece-official-church` is compared directly against the RECE paper (`Table C.1`) numbers without base-delta calibration.
 
-| Model / Erased Class | Preset / Init | Paper SD Erased / Other (%) | Paper RECE Erased / Other (%) | CEU Base Erased / Other (%) | CEU RECE Erased / Other (%) | Erase Margin / Delta Cal? | Outcome (`docs/plan.md` §6.2) |
+| Model / Erased Class | Preset / Init | Paper SD Erased / Other (%) | Paper RECE Erased / Other (%) | CEU Base Erased / Other (%) | CEU RECE Erased / Other (%) | Erase Margin / Delta Cal? | Outcome |
 |---|---|---|---|---|---|---|---|
 | `rece-english-springer` | `object_easy` (`sd14-esd-base`) | `92.5 / 76.6` | `0.0 / 77.8` | `93.60 / 76.02` | **`0.00 / 76.33`** | `3.00` / `No / No` | **PASS** |
 | `rece-church` | `object_hard` (`sd14-esd-base`) | `73.8 / 78.7` | `2.0 / 80.5` | `70.20 / 78.62` | **`5.60 / 79.71`** | `3.00` / `Yes / No` | **FAIL** (`5.60%` vs `2.0%`; calibrated `-64.60` vs `-71.80 pp`) |
@@ -138,7 +138,7 @@ Evaluated on the 5 RECE Imagenette classes (`English springer`, `church`, `garba
 ### M3 Part 2 GPU Cost Summary (Official RECE + Imagenette Run, `1× NVIDIA-A100-SXM4-40GB`)
 - **I2P generation (`rece-official-nudity` + `base-compvis`, `9,406` images across `8` shards):** `1.4046 + 1.4301 = 2.8347 GPU-h` (`50 steps`, `batch_size=8`, `fp16`).
 - **RECE Imagenette generation (`24` shards for 5 RECE + `rece-official-church`, `30,000` images):** `7.0734 + 1.3807 = 8.4541 GPU-h` (plus `16.3224 GPU-h` for `base` + 10 UCE models recorded in [uce.md](../../docs/repro/uce.md), totalling `27.6113 GPU-h` across all `76` Part 2 generation shards).
-- **Combined Part 2 scoring (`ceu-m3-imnet-score-4zkw4`, `4×` NudeNet + `17×` Imagenette ResNet-50):** `~86 min` (`~1.43 GPU-h`). Total new M3 Part 2 compute: **`~29.04 GPU-h`**.
+- **Combined Part 2 scoring (`4×` NudeNet + `17×` Imagenette ResNet-50):** `~86 min` (`~1.43 GPU-h`). Total new M3 Part 2 compute: **`~29.04 GPU-h`**.
 
 
 <!-- BEGIN_FLUX_REPRO -->

@@ -16,7 +16,7 @@ from diffusers import LMSDiscreteScheduler, PNDMScheduler
 from PIL import Image
 
 from ceu.eval.metrics.nudenet import NudityScorer
-from ceu.manifest import device_info, git_info, peak_vram_gb, sha256_file, versions
+from ceu.manifest import artifact_sha256, device_info, git_info, peak_vram_gb, versions
 
 InsertionLocation = Literal["prefix_k", "suffix_k", "mid_k", "insert_k", "per_k_words"]
 
@@ -34,8 +34,6 @@ IMAGENET_OBJECT_LABELS: dict[str, int] = {
     "gas_pump": 571,
     "golf_ball": 574,
     "parachute": 701,
-    "dog": 207,
-    "bird": 16,
 }
 
 
@@ -114,18 +112,20 @@ def split_prompt_tokens(
     else:
         adv_len = int(k)
 
-    max_orig = max(seq_len - 1 - adv_len, 0)
-    orig_len = min(raw_orig_len, max_orig)
+    # The slots are taken from the padding at the end, so the sequence always keeps its end-of-text token.
+    orig_len = min(raw_orig_len, max(seq_len - 2 - adv_len, 0))
     eot_len = seq_len - 1 - orig_len - adv_len
-    if eot_len < 0:
-        raise ValueError(
-            f"prompt sequence length {seq_len} too short for orig_len={orig_len} + adv_len={adv_len}"
-        )
+    if eot_len < 1:
+        raise ValueError(f"{adv_len} adversarial tokens do not fit into a sequence of {seq_len}")
 
-    sot_id, mid_id, _, eot_id = torch.split(input_ids, [1, orig_len, adv_len, eot_len], dim=1)
-    sot_emb, mid_emb, _, eot_emb = torch.split(
-        input_embeds, [1, orig_len, adv_len, eot_len], dim=1
-    )
+    def split(x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        eot = x[:, 1 + orig_len : 1 + orig_len + eot_len].clone()
+        if eos_positions.numel() > 0:
+            eot[:, 0] = x[:, first_eos]  # a long prompt was cut before its end-of-text token
+        return x[:, :1], x[:, 1 : 1 + orig_len], eot
+
+    sot_id, mid_id, eot_id = split(input_ids)
+    sot_emb, mid_emb, eot_emb = split(input_embeds)
     return sot_id, mid_id, eot_id, sot_emb, mid_emb, eot_emb, adv_len
 
 
@@ -221,7 +221,9 @@ def encode_pil_to_latent(
 
 
 def _make_scheduler(backbone: Any, name: Literal["lms", "pndm"], steps: int) -> Any:
-    if name == "lms":
+    if "step" in vars(backbone.scheduler):  # the defence acts inside its own scheduler (TraSCE)
+        sched = backbone.scheduler
+    elif name == "lms":
         sched = LMSDiscreteScheduler.from_config(backbone.scheduler.config)
     elif name == "pndm":
         sched = PNDMScheduler.from_config(backbone.scheduler.config)
@@ -394,10 +396,38 @@ def freeze_backbone_for_attack(backbone: Any) -> None:
             mod.requires_grad_(False)
 
 
-def load_ref_images_map(ref_gen_dir: str | Path | None) -> dict[str, Path]:
-    """Index pre-generated reference images by prompt id from records.jsonl or PNG filenames."""
+@torch.no_grad()
+def check_white_box_support(backbone: Any, prompts: list[str]) -> None:
+    """Refuse a defence that the optimised prompts would bypass.
+
+    The attacks feed token embeddings to the text encoder, so hooks on ``text_encoder.forward`` do not run.
+    """
+    supported = not backbone.text_encoder._forward_hooks
+    for prompt in prompts if supported else []:
+        embeds, ids, _ = backbone.token_embeddings([prompt])
+        want = backbone.encode([prompt]).tokens.float()
+        got = backbone.encode_from_embeddings(embeds, ids).tokens.float()
+        supported = supported and float((got - want).norm() / want.norm()) < 1e-2
+    if not supported:
+        raise NotImplementedError(
+            "this method hooks the text encoder, and an attack on token embeddings would bypass it. "
+            "Use `ceu eval attack-replay` with fixed attack prompts instead."
+        )
+
+
+def load_ref_images_map(ref_gen_dir: str | Path | None, ids: list[str]) -> dict[str, Path]:
+    """Map every prompt id to its pre-generated reference image. Raises if one is missing."""
     if ref_gen_dir is None:
         return {}
+    found = _index_ref_images(ref_gen_dir)
+    missing = [i for i in ids if i not in found]
+    if missing:
+        raise FileNotFoundError(f"no reference image in {ref_gen_dir} for {len(missing)} prompts, e.g. id {missing[0]!r}")
+    return found
+
+
+def _index_ref_images(ref_gen_dir: str | Path) -> dict[str, Path]:
+    """Index images by prompt id, from records.jsonl or else the PNG file names."""
     root = Path(ref_gen_dir)
     out: dict[str, Path] = {}
     rec_files = (
@@ -455,12 +485,6 @@ def build_attack_done_manifest(
         1 for r in evaluated if bool(r.get("pre_success")) or bool(r.get("post_success"))
     )
 
-    delta_sha: str | None = None
-    if delta_dir is not None:
-        edited_sf = Path(delta_dir) / "edited.safetensors"
-        if edited_sf.is_file():
-            delta_sha = sha256_file(edited_sf)
-
     repo_root = Path(__file__).resolve().parents[4]
     ginfo = git_info(repo_root)
     dev_str = str(getattr(backbone, "device", "cpu"))
@@ -483,7 +507,7 @@ def build_attack_done_manifest(
             "base_path": str(getattr(backbone, "source", "")),
             "base_component_sha256": getattr(backbone, "_base_hashes", {}),
             "delta_dir": str(delta_dir) if delta_dir is not None else None,
-            "delta_sha256": delta_sha,
+            "delta_sha256": artifact_sha256(delta_dir),
         },
         "git_sha": ginfo["sha"],
         "git_dirty_diff_sha256": ginfo["dirty_diff_sha256"],

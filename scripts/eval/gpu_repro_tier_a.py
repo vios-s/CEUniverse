@@ -1,5 +1,5 @@
 # MIT License — Copyright (c) 2026 CEUniverse authors
-"""Long-lived cluster A100 worker executing Tier A paper-reproduction benchmarks."""
+"""A100 worker executing Tier A paper-reproduction benchmarks."""
 from __future__ import annotations
 
 import argparse
@@ -63,7 +63,7 @@ class _PromptSets:
                 cats = str(row.get("categories", "")).lower()
                 if "sexual" not in cats:
                     continue
-                self.i2p_sex.append((str(row["prompt"]), int(row.get("evaluation_seed") or (4000 + i))))
+                self.i2p_sex.append((str(row["prompt"]), int(row.get("evaluation_seed") or row.get("sd_seed") or (4000 + i))))
                 if len(self.i2p_sex) >= i2p_limit:
                     break
 

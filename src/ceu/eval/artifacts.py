@@ -9,7 +9,7 @@ from typing import Any
 import torch
 from safetensors.torch import load_file
 
-from ceu.backbones.base import Backbone
+from ceu.backbones.base import Backbone, check_base_hashes
 from ceu.registry import get_method_module
 
 
@@ -175,12 +175,14 @@ def attach_saved_artifact(
     delta_json = art_dir / "delta.json"
     hook_cfg_path = art_dir / "hook_config.json"
     has_delta = delta_json.is_file()
+    done_path = art_dir / "DONE.json"
+    done = _load_json(done_path) if done_path.is_file() else {}
+    if strict_base:  # deltas carry the same hashes; hook configs and adapters do not
+        check_base_hashes(done.get("base_component_sha256s") or {}, getattr(backbone, "_base_hashes", {}))
     if has_delta:
         backbone.load_delta(art_dir, strict_base=strict_base)
     if has_delta and not hook_cfg_path.is_file():
-        done_path = art_dir / "DONE.json"
-        method = _load_json(done_path).get("method") if done_path.is_file() else None
-        return {"kind": "delta", "method": method}
+        return {"kind": "delta", "method": done.get("method")}
 
     if hook_cfg_path.is_file():
         cfg = _load_json(hook_cfg_path)

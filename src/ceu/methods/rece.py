@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import torch
+from safetensors import safe_open
 from pydantic import BaseModel, ConfigDict, Field
 
 from ceu.methods import uce
@@ -103,7 +104,8 @@ def _run_rece_epochs(
     else:
         init_path = Path(hparams.uce_init)
         backbone.load_delta(init_path, strict_base=True)
-        uce_res = {"init_delta": str(init_path)}
+        with safe_open(str(init_path / "edited.safetensors"), framework="pt") as f:
+            uce_res = {"init_delta": str(init_path), "edited": list(f.keys())}
 
     w_cur_list = [proj.weight.detach().to(torch.float64).clone() for proj in mats]
 
@@ -169,8 +171,7 @@ def _run_rece_epochs(
         )
 
     final_map = {k: w for k, w in zip(keys, w_cur_list)}
-    uce_edited = uce_res.get("edited", []) if isinstance(uce_res, dict) else []
-    all_edited = list(dict.fromkeys([*uce_edited, *keys])) if is_flux else keys
+    all_edited = list(dict.fromkeys([*uce_res["edited"], *keys]))
     summary = {
         "edited": all_edited,
         "metrics": {

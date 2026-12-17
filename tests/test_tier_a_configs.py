@@ -70,12 +70,6 @@ def test_tier_a_specs_cover_the_sd_methods_and_validate_hparams() -> None:
     assert len(expected) == 40
     assert set(ta.TIER_A_SPECS.keys()) == expected
 
-    seen_in_workers: list[str] = []
-    for worker_methods in ta.WORKER_PARTITIONS.values():
-        seen_in_workers.extend(worker_methods)
-    assert len(seen_in_workers) == 40
-    assert set(seen_in_workers) == expected
-
     for method_id, entry in ta.TIER_A_SPECS.items():
         mod = get_method_module(method_id)
         tasks = entry["tasks"]

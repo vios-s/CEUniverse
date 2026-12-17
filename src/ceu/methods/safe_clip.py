@@ -149,7 +149,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
     if not spec.erase:
         raise ValueError("Safe-CLIP requires at least one erase concept in spec.erase.")
     if hp.pretrained_path is not None:
-        released = CLIPTextModel.from_pretrained(hp.pretrained_path, torch_dtype=backbone.dtype)
+        released = CLIPTextModel.from_pretrained(hp.pretrained_path, torch_dtype=backbone.dtype, local_files_only=True)
         return load_released_weights(backbone, backbone.text_encoder, released, "text_encoder")
 
     t0 = time.perf_counter()

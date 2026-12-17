@@ -23,7 +23,6 @@ class HParams(BaseModel):
     lamb: float = 0.5
     technique: Literal["replace", "tensor"] = "replace"
     with_to_k: bool = True
-    empty_preserve_fallback: bool = True
 
 
 def _resolve_anchors(spec: RunSpec) -> list[str]:

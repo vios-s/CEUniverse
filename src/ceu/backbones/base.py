@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import warnings
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -10,6 +11,7 @@ from typing import Any, Literal, Protocol
 
 import torch
 from PIL import Image
+from safetensors.torch import load_file
 
 from ceu.spec import BackboneRef
 
@@ -93,6 +95,46 @@ class Backbone(Protocol):
     def save_delta(self, path: str | Path, edited_names: list[str] | None = None) -> None: ...
 
     def load_delta(self, path: str | Path, strict_base: bool = True) -> None: ...
+
+
+def check_base_hashes(expected: dict[str, str], actual: dict[str, str]) -> None:
+    """Raise if a delta was made from other base weights.
+
+    Keys are ``unet`` for one weight file and ``unet/<file>`` for several, so files are compared per component.
+    A base may hold extra copies of the same component (fp16 next to fp32), hence subset rather than equality.
+    """
+    def by_component(hashes: dict[str, str]) -> dict[str, set[str]]:
+        out: dict[str, set[str]] = {}
+        for key, sha in hashes.items():
+            out.setdefault(key.split("/")[0], set()).add(sha)
+        return out
+
+    have = by_component(actual)
+    for comp, want in by_component(expected).items():
+        got = have.get(comp)
+        if not got:
+            warnings.warn(f"cannot check the base weights: no safetensors hash for component {comp!r}", stacklevel=2)
+        elif not (want <= got or got <= want):
+            raise ValueError(f"base component {comp!r} hash mismatch: expected {sorted(want)}, got {sorted(got)}")
+
+
+def load_delta_into(
+    params: dict[str, torch.nn.Parameter], path: str | Path, base_hashes: dict[str, str], strict_base: bool = True
+) -> None:
+    """Copy the replacement tensors of a saved delta into ``params``."""
+    in_dir = Path(path)
+    if strict_base:
+        meta = json.loads((in_dir / "delta.json").read_text())
+        check_base_hashes(meta.get("base_component_sha256") or {}, base_hashes)
+    tensors = load_file(str(in_dir / "edited.safetensors"))
+    for k, val in tensors.items():
+        if k not in params:
+            raise KeyError(f"unknown parameter key in delta: {k!r}")
+        if val.shape != params[k].shape:
+            raise ValueError(f"delta tensor {k!r} has shape {tuple(val.shape)}, the model has {tuple(params[k].shape)}")
+    with torch.no_grad():
+        for k, val in tensors.items():
+            params[k].data.copy_(val.to(device=params[k].device, dtype=params[k].dtype))
 
 
 PIPELINE_FAMILIES: dict[str, BackboneFamily] = {

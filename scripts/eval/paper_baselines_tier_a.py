@@ -99,15 +99,6 @@ TASK_DEFS: dict[str, dict[str, Any]] = {
     },
 }
 
-WORKER_PARTITIONS: dict[str, list[str]] = {
-    "ceu-repro-1": ["salun", "gloce", "safree", "sld", "concept_prune", "diff_quickfix", "uce", "rece"],
-    "ceu-repro-2": ["advunlearn", "trce_stage2", "trasce", "emcid", "locoedit", "fmn", "safetydpo"],
-    "ceu-repro-3": ["sage", "spm", "mace", "adavd", "semantic_surgery", "sepme", "safe_clip"],
-    "ceu-repro-4": ["aegis", "race", "ace", "cpe", "concept_steerers", "tokenerase", "meta_unlearning"],
-    "ceu-repro-5": ["eap", "sdd", "receler", "care", "ac"],
-    "ceu-repro-6": ["age", "stereo", "eraseflow", "ant", "hirm", "ticoe"],
-}
-
 TRCE_STAGE1_CACHE = f"{DATA_DIR}/caches/trce_mit_coco30k/cache_coco30k_esd_base.pt"
 MACE_COCO_CACHE = f"{DATA_DIR}/caches/mace/cache_coco.pt"
 
@@ -125,7 +116,7 @@ TIER_A_SPECS: dict[str, dict[str, Any]] = {
         "paper_cite": "Kumari et al., ICCV 2023 (arXiv:2303.13516) + RECE/AdvU tables",
         "paper_targets": {
             "vangogh": {"uda_top1_pct": 72.0, "note": "AdvUnlearn T6: live UnlearnDiffAtk ASR 72% on Van Gogh, third-party; not the same test as our static prompts"},
-            "imagenette_church": {"note": "AC object ablation; gated vs calibrated Base SD1.4 delta rule (§6.2)"},
+            "imagenette_church": {"note": "AC object ablation; gated vs calibrated Base SD1.4 delta rule"},
         },
         "tasks": [
             {"task": "vangogh", "hparams": {"concept_type": "style"}},

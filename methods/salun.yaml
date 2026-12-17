@@ -36,6 +36,13 @@ hparam_defaults:
   max_grad_norm: null
   foreach: false
   gradient_checkpointing: false
+  forget_data_dir: null
+  remain_data_dir: null
+  iterations: 1000
+  start_guidance: 3.0
+  negative_guidance: 1.0
+  sampling_steps: 50
+  timestep_mode: "ddpm_bin"
 presets:
   imagenette_paper:
     objective: random_label

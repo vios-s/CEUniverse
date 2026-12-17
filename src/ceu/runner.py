@@ -52,6 +52,27 @@ def _check_caps(spec: RunSpec, caps: dict[str, bool]) -> None:
         raise ValueError(f"method {spec.method!r} does not accept non-empty anchor")
 
 
+def resolve_hparams(spec: RunSpec, module: Any, presets: dict[str, dict[str, Any]] | None = None) -> Any:
+    """Build the method's ``HParams`` from the preset and ``spec.hparams``, rejecting names it does not have."""
+    preset_vals: dict[str, Any] = {}
+    if spec.preset is not None:
+        if presets is None:
+            presets = getattr(module, "PRESETS", None)
+        if presets is None:
+            entry = get_method_entry(spec.method)
+            presets = entry.presets if entry is not None else None
+        if presets is None or spec.preset not in presets:
+            raise ValueError(f"unknown preset {spec.preset!r} for method {spec.method!r} (available: {sorted(presets or {})})")
+        preset_vals = presets[spec.preset]
+    values = {**preset_vals, **spec.hparams}
+    fields = getattr(module.HParams, "model_fields", None)
+    if fields is not None and module.HParams.model_config.get("extra") != "allow":  # pydantic drops unknown names silently
+        unknown = set(values) - set(fields) - {f.alias for f in fields.values()}
+        if unknown:
+            raise ValueError(f"unknown hparams for method {spec.method!r}: {sorted(unknown)} (available: {sorted(fields)})")
+    return module.HParams(**values)
+
+
 def _seed_all(seed: int, device: str) -> None:
     random.seed(seed)
     np.random.seed(seed)
@@ -90,6 +111,8 @@ def run(
                 f"method {spec.method!r} does not support backbone family {family!r} (supported: {sorted(families)})"
             )
 
+    hparams = resolve_hparams(spec, module, presets)
+
     work = prepare_out_dir(out)
 
     spec_dict = spec.model_dump(mode="json")
@@ -121,18 +144,6 @@ def run(
                 )
 
         with timer.phase("edit_or_train"):
-            preset_vals: dict[str, Any] = {}
-            if spec.preset is not None:
-                resolved_presets = presets
-                if resolved_presets is None:
-                    resolved_presets = getattr(module, "PRESETS", None)
-                if resolved_presets is None:
-                    entry = get_method_entry(spec.method)
-                    resolved_presets = entry.presets if entry is not None else None
-                if resolved_presets is None or spec.preset not in resolved_presets:
-                    raise ValueError(f"unknown preset {spec.preset!r} for method {spec.method!r}")
-                preset_vals = resolved_presets[spec.preset]
-            hparams = module.HParams(**{**preset_vals, **spec.hparams})
             logger.info("Running method %s with hparams=%s", spec.method, hparams.model_dump())
             result = module.run(backbone, spec, hparams, logger) or {}
 
@@ -212,7 +223,8 @@ def run(
             pod_uid=dinfo["pod_uid"],
             seconds=timer.seconds,
             peak_vram_gb=peak_vram_gb(),
-            metrics=result.get("metrics", {}),
+            # Tensors and NumPy values become plain numbers or lists.
+            metrics=json.loads(json.dumps(result.get("metrics", {}), default=lambda v: v.tolist() if hasattr(v, "tolist") else str(v))),
             status="ok",
             error=None,
         )

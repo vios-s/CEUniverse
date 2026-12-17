@@ -93,6 +93,8 @@ class ArtistStyleClassifier:
         if top_k < 1:
             raise ValueError(f"top_k must be >= 1, got {top_k}")
         target_lc = target_artist.strip().lower()
+        if target_lc not in self.label_to_id:
+            raise ValueError(f"the style classifier has no label {target_artist!r} (write it like 'vincent-van-gogh')")
         ranked_all = self.predict_probs(images, batch_size=batch_size)
 
         per_image: list[dict[str, Any]] = []
@@ -104,8 +106,8 @@ class ArtistStyleClassifier:
         for idx, ranked in enumerate(ranked_all):
             # Consistent with Diffusion-MU-Attack::scripts/analysis/style_analysis.py:30-43.
             top_labels_lc = [lbl.lower() for lbl, _ in ranked]
-            rank_pos = top_labels_lc.index(target_lc) if target_lc in top_labels_lc else -1
-            target_score = ranked[rank_pos][1] if rank_pos >= 0 else 0.0
+            rank_pos = top_labels_lc.index(target_lc)
+            target_score = ranked[rank_pos][1]
             if not skip_leading_unknown and ranked and ranked[0][0] == "Unknown Artist":
                 effective_rank = rank_pos - 1 if rank_pos > 0 else rank_pos
             else:

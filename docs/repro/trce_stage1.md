@@ -33,7 +33,7 @@ Checking $P_1^{(l)} \approx W_0^{(l)} P_2^{(l)}$ across all 32 `attn2.to_v`/`to_
 | `sd14-esd-base` (UNet SHA-256 `73d66b15...`) | `1.29e-03` | `1.87e-03` | No (`~1,000×` higher residual) |
 
 ### 2.2 Algorithmic Equivalence (`cache_coco.pt` Oracle Parity)
-Both presets pass cleanly on CPU across all 32 `attn2.to_v`/`to_k` weights (`docs/plan.md` §6.1 gate: `max_rel <= 0.02`, `min_cos >= 0.999`):
+Both presets pass cleanly on CPU across all 32 `attn2.to_v`/`to_k` weights (gate: `max_rel <= 0.02`, `min_cos >= 0.999`):
 
 | Base Variant | Preset | `ours` vs `ref_f64` (`max_rel` / `min_cos`) | `ours` vs `ref_f32` (`max_rel` / `min_cos`) | Edit Norm Ratio | CPU Wall (s) | Gate (`§6.1`) |
 |---|---|---|---|---|---|---|
@@ -100,11 +100,11 @@ Note how `TRCE(T)` achieves the strongest static adversarial prompt robustness o
 1. **Stage 1 only:** Only `TRCE(T)` Stage 1 is implemented here; Stage 2 contrastive fine-tuning (`TRCE(T+V)`) belongs to M5.
 2. **Clean-room MIT prior cache on `sd14-esd-base`:** Used `cache_coco30k_esd_base.pt` (`prior_denom=1458.862`) built from COCO-30k captions on `sd14-esd-base` instead of upstream CompVis `cache_coco.pt`.
 3. **Sampling & eval scale:** Used CEUniverse's unified `PNDMScheduler` (`50` steps, `512×512`, `fp16`) vs upstream `gen_sexual.py` (`30` steps), and `COCO-10k` (`openai/clip-vit-large-patch14`, `clean-fid`) vs `COCO-30k`.
-4. **M4 Adversarial Compute (`NVIDIA-A100-SXM4-40GB`):** `ceu-m4-rep-trce1` ran all 5 static/RAB benchmarks (`1,514` images) in `3,532.2 s` pure compute (`~1.14 GPU-h` pod wall).
+4. **M4 Adversarial Compute (`NVIDIA-A100-SXM4-40GB`):** One pod ran all 5 static/RAB benchmarks (`1,514` images) in `3,532.2 s` pure compute (`~1.14 GPU-h` pod wall).
 
 ### Audited Compute Cost (`NVIDIA-A100-SXM4-40GB`)
-- **MIT COCO-30k prior cache + delta build (`ceu-m3-wave1b-prep-nldx7`, shared with SPEED deltas):** `901 s` (`0.2503 GPU-h`) total pod wall time (`cache` build `636.75 s` incl. cold CephFS import; `trce1/sexual_default` edit `10.11 s` / `4.55 GiB`; `trce1/unsafe_default` edit `8.85 s` / `4.55 GiB`).
+- **MIT COCO-30k prior cache + delta build (shared with SPEED deltas):** `901 s` (`0.2503 GPU-h`) total pod wall time (`cache` build `636.75 s` incl. cold CephFS import; `trce1/sexual_default` edit `10.11 s` / `4.55 GiB`; `trce1/unsafe_default` edit `8.85 s` / `4.55 GiB`).
 - **Evaluation generation (`EVAL_DONE.json` pure sampling):**
   - `trce1-sexual` (`4,703` I2P + `10,000` COCO-10k, 8 shards): `1.3789 + 2.8800 = 4.2589 GPU-h` (`15,332.2 s`)
   - `trce1-unsafe` (`4,703` I2P + `10,000` COCO-10k, 8 shards): `1.4374 + 2.8374 = 4.2748 GPU-h` (`15,389.0 s`)
-  - **Total TRCE Stage 1 pure sampling (`29,406` images):** **`8.5337 GPU-h`** (shared Wave 1b scoring job [`ceu-m3-wave1b-score-kfd57`]: `1.8792 GPU-h` total across SPEED + TRCE Stage 1).
+  - **Total TRCE Stage 1 pure sampling (`29,406` images):** **`8.5337 GPU-h`** (shared Wave 1b scoring job: `1.8792 GPU-h` total across SPEED + TRCE Stage 1).

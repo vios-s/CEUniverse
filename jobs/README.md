@@ -19,6 +19,18 @@ export CEU_ARGS="--compute-base --methods uce,rece,speed"
 envsubst < jobs/k8s-gpu-repro-tier-a.yaml | kubectl create -n "$CEU_NAMESPACE" -f -
 ```
 
+## Data
+
+`python scripts/prepare_datasets.py --out-dir "$CEU_DATA_DIR"` downloads the public prompt lists. The benchmark workers also need these files, which we cannot redistribute:
+
+| File under `$CEU_DATA_DIR` | Used by | Where it comes from |
+|---|---|---|
+| `attack_prompts/p4d_nudity_151.csv` | Tier A | P4D nudity prompts, `data/adv_prompts_csv/nudity-p4d.csv` in the TRCE repository (no licence stated). Columns: `prompt`, `evaluation_seed` |
+| `classifiers/uda_style_vit/` | all three workers | Style classifier of [UnlearnDiffAtk](https://github.com/OPTML-Group/Diffusion-MU-Attack), as a `transformers` folder |
+| `coco2014_val/coco10k_fid_stats.npz` | Tier A | Built by `scripts/eval/build_coco_val2014_fid_stats.py --zip val2014.zip` from the COCO 2014 validation images |
+
+The Tier A worker skips a method that already has a `REPRO_SUMMARY.json`. Use a new `--out-root` when you change steps, sampler or settings.
+
 ## Templates
 - `k8s-shared-pvc.yaml` — 100Gi RWX CephFS PVC (`ceu-shared`) for fast Python venv and HF/Torch caches (`/pvc`)
 - `k8s-env-build.yaml` & `build_shared_env.sh` — Builds `/pvc/envs/ceu-cu126` from `requirements/cu126.lock`

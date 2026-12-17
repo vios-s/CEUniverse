@@ -13,16 +13,7 @@
     "a landscape painting",
     "a photo of a tree"
   ],
-  "hparams": {
-    "lora_rank": 8,
-    "lora_alpha": 8,
-    "iterations": 100,
-    "lr": 1e-4,
-    "sampling_steps": 20,
-    "adv_steps": 0,
-    "negative_guidance": 1.5,
-    "guidance_scale": 3.5
-  },
+  "hparams": {},
   "seed": 42,
   "device": "auto",
   "out_dir": "outputs/examples/eraseanything_flux_vangogh"

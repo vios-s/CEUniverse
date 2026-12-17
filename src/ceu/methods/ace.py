@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import random
 import time
+import warnings
 from typing import Any, Literal
 
 import torch
@@ -119,6 +120,8 @@ def _eos_pooled(tokens: torch.Tensor, eot_index: torch.Tensor) -> torch.Tensor:
 
 def _resolve_anchors(spec: RunSpec) -> list[str]:
     if spec.preserve:
+        if any(a.strip() for a in ([spec.anchor] if isinstance(spec.anchor, str) else spec.anchor)):
+            warnings.warn("ACE draws its anchors from 'preserve' when that is given; 'anchor' is ignored", stacklevel=2)
         return list(spec.preserve)
     if isinstance(spec.anchor, str) and spec.anchor.strip():
         return [spec.anchor.strip()]
