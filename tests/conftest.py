@@ -5,6 +5,9 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+# Same rounding for any batch size and CPU, where MKL supports it. Must be set before torch is imported.
+os.environ.setdefault("MKL_CBWR", "AVX2,STRICT")
+
 import pytest
 import torch
 
