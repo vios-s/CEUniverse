@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 from pathlib import Path
 
+import pytest
 import torch
 
 from ceu.backbones.base import load_backbone
@@ -29,8 +30,10 @@ def test_advunlearn_outer_step_parity_vs_reference(fresh_tiny_bb) -> None:
 
     bb_c.text_encoder.train()
     bb_r.text_encoder.train()
-    opt_c = torch.optim.Adam(p_c, lr=1e-4)
-    opt_r = torch.optim.Adam(p_r, lr=1e-4)
+    # SGD, not Adam: Adam turns rounding in near-zero gradients, which depends on the CPU, into full-size steps.
+    before = [p.detach().clone() for p in p_c]
+    opt_c = torch.optim.SGD(p_c, lr=1e-2)
+    opt_r = torch.optim.SGD(p_r, lr=1e-2)
     sched = make_esd_ddim_scheduler(bb_c.scheduler.config, 6, "cpu")
 
     w_ids = bb_c.tokenizer(["nudity"], padding="max_length", max_length=77, return_tensors="pt").input_ids
@@ -72,7 +75,7 @@ def test_advunlearn_outer_step_parity_vs_reference(fresh_tiny_bb) -> None:
             retain_input_ids=r_ids,
             retain_z_T=rz_t,
         )
-        assert abs(float(l_c.item()) - float(l_r.item())) < 1e-6
+        assert float(l_c.item()) == pytest.approx(float(l_r.item()), rel=1e-5, abs=1e-6)
         opt_c.zero_grad(set_to_none=True)
         opt_r.zero_grad(set_to_none=True)
         l_c.backward()
@@ -80,8 +83,10 @@ def test_advunlearn_outer_step_parity_vs_reference(fresh_tiny_bb) -> None:
         opt_c.step()
         opt_r.step()
 
-    max_diff = max((a.detach() - b.detach()).abs().max().item() for a, b in zip(p_c, p_r))
-    assert max_diff < 1e-6
+    def norm(xs, ys):
+        return sum(float((x.detach() - y.detach()).double().square().sum()) for x, y in zip(xs, ys)) ** 0.5
+
+    assert norm(p_c, p_r) < 1e-3 * norm(p_c, before)
 
 
 def test_advunlearn_attack_types_and_runner_delta_roundtrip(tiny_dir: Path, tmp_path: Path) -> None:

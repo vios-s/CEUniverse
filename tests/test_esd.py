@@ -120,8 +120,8 @@ def test_esd_single_step_loss_and_gradient_parity_tiny(tiny_dir: Path, variant: 
 def test_esd_multi_step_weight_parity_and_frozen_invariant(tiny_dir: Path, tmp_path: Path, variant: str) -> None:
     bb_a = load_backbone(BackboneRef(id="tiny", path=tiny_dir, dtype="float32"), device="cpu")
     before = snapshot_parameters_cpu(bb_a)
-    uncond_tok = bb_a.encode([""], grad=False).tokens
-    erase_tok = bb_a.encode(["van gogh"], grad=False).tokens
+    # Encoded in one batch, as esd.run does: another batch size rounds differently, and Adam amplifies that.
+    uncond_tok, erase_tok = bb_a.encode(["", "van gogh"], grad=False).tokens.split(1)
 
     gen = torch.Generator("cpu").manual_seed(99)
     raw_schedule = [(s, torch.randn((1, 4, 8, 8), generator=gen)) for s in (1, 5, 2)]
@@ -171,15 +171,16 @@ def test_esd_multi_step_weight_parity_and_frozen_invariant(tiny_dir: Path, tmp_p
     edited_set = set(res["edited"])
     assert res["metrics"]["max_frozen_abs_diff"] == 0.0
     assert res["metrics"]["n_changed"] == len(edited_set)
+    err = update = 0.0
     for name, param in bb_a.parameters("all").items():
         cur = param.detach().cpu()
         if name in edited_set:
-            diff = float((cur - ref_weights[name]).abs().max().item())
-            # batch=2 unique_prompts encoding vs batch=1 encoding introduces ~1e-7 BLAS ULP diffs
-            # that Adam(lr=1e-3, eps=1e-8) can amplify to ~1.5e-5 over 3 steps under CPU load.
-            assert diff <= 5e-5, f"{variant} param {name} diff={diff:.3e}"
+            err += float((cur - ref_weights[name]).double().square().sum())
+            update += float((ref_weights[name] - before[name]).double().square().sum())
         else:
             assert torch.equal(cur, before[name]), f"frozen param changed: {name}"
+    # Relative to the whole update: Adam turns rounding in a few near-zero gradients, which depends on the CPU, into visible steps.
+    assert err**0.5 < 1e-3 * update**0.5
 
 
 def test_esd_runner_presets_ddpm_bin_and_custom_anchor(tiny_dir: Path, tmp_path: Path) -> None:
