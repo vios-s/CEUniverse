@@ -14,7 +14,7 @@ from ceu.backbones.tiny import save_tiny_sd
 from ceu.eval.generate import load_eval_backbone
 from ceu.manifest import git_info
 from ceu.methods.mce import select_pairs
-from ceu.registry import get_method_module
+from ceu.registry import get_method_entry, get_method_module
 from ceu.runner import _check_caps, resolve_hparams
 from ceu.runner import run as run_spec
 from ceu.spec import RunSpec, load_run_spec
@@ -122,3 +122,11 @@ def test_generate_reads_seed_column_and_names_unused_guidance(tiny_dir: Path, tm
     assert main(args) in (0, None)
     assert json.loads((tmp_path / "o/records.jsonl").read_text())["seed"] == 1234
     assert "guidance" in capsys.readouterr().err
+
+
+def test_missing_preset_file_says_where_to_get_it(tiny_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    preset = next(k for k, v in get_method_entry("speed").presets.items() if v.get("retain_csv"))
+    with pytest.raises(FileNotFoundError) as err:
+        run_spec(_spec("speed", tiny_dir, tmp_path / "out", preset=preset))
+    assert "github.com/Ouxiang-Li/SPEED" in err.value.__notes__[0]

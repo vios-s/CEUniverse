@@ -232,6 +232,12 @@ def run(
         commit_out_dir(work, out)
         return done
     except Exception as exc:
+        entry = get_method_entry(spec.method)
+        if isinstance(exc, FileNotFoundError) and spec.preset is not None and entry is not None:
+            exc.add_note(
+                f"Preset {spec.preset!r} may name data files that CEUniverse does not ship. Get them from the authors' code "
+                f"({entry.original.code_url}), or set your own path or values in hparams."
+            )
         timer.seconds["total"] = round(time.perf_counter() - t_total_0, 4)
         logger.exception("Run failed: %s", exc)
         for handler in list(logger.handlers):
