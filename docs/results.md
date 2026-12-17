@@ -94,7 +94,7 @@ A first check that the methods work on SDXL base 1.0, not a benchmark. Each meth
 |---|---|---|
 | `uce` | Defaults, anchor "art", three artists preserved | Style weaker; Monet and the dog kept, another car |
 | `esd` | `sdxl` preset | Style gone; Monet and the dog kept, another car |
-| `spm` | 400 steps at 512 px (default: 3,000) | No visible change; the full run is not finished |
+| `spm` | 3,000 steps at 512 px | No visible change, also after 400 steps |
 | `safetydpo` | `sdxl` preset, 2 image pairs | Style weaker, but all images become darker |
 | `emcid` | `sdxl` preset, anchor "art", 10,000 captions | Style only slightly weaker |
 | `safree` | Defaults | Style weaker, small changes elsewhere |

@@ -1,0 +1,37 @@
+id: leco
+name: "LECO (Low-rank adaptation for Erasing COncepts)"
+paper:
+  arxiv: null
+  venue: "none (community project, no paper)"
+  tables_used: []
+family: gated_adapter
+mechanism: ESD-style objective on a LoRA over every Linear/Conv2d in the UNet's Transformer2DModel blocks; the LoRA model's prediction for the target is pulled to eps(neutral) - guidance_scale * (eps(positive) - eps(unconditional)) on latents from its own partial DDIM rollout
+backbones:
+  sd14: primary
+  sdxl: supported
+accepts:
+  multi_erase: true
+  preserve: false
+  anchor: true
+output_kind: lora
+hparam_defaults:
+  rank: 4
+  alpha: 1.0
+  iterations: 500
+  lr: 0.0001
+  max_denoising_steps: 50
+  action: erase
+  guidance_scale: 1.0
+  resolution: 512
+  batch_size: 2
+  rollout_guidance_scale: 3.0
+presets: {}  # upstream ships no SDXL-specific settings; train_lora_xl.py reads the same config
+original:
+  code_url: "https://github.com/p1atdev/LECO"
+  commit: a93cb46db4929afc8c424e37595a9787625e8204
+  licence: "Apache-2.0"
+  checkpoints: []
+ported_from:
+  - "p1atdev/LECO (Apache-2.0): train_lora.py, train_lora_xl.py, lora.py, prompt_util.py, train_util.py, model_util.py, examples/config.yaml, examples/prompts.yaml"
+cost_card: {}
+status: implemented

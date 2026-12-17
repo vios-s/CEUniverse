@@ -100,4 +100,4 @@ def test_registry_ignores_unrelated_methods_dir_in_cwd(tmp_path, monkeypatch) ->
     (tmp_path / "methods").mkdir()
     (tmp_path / "methods" / "x.yaml").write_text("foo: 1")
     monkeypatch.chdir(tmp_path)
-    assert len(load_registry(default_registry_dir())) == 46
+    assert len(load_registry(default_registry_dir())) == 52

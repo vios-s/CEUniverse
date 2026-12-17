@@ -1,0 +1,49 @@
+id: avce
+name: "AVCE (Auditing-Aware Unlearning for Verifiable Concept Erasure)"
+paper:
+  arxiv: "2610.05401"
+  venue: "preprint"
+  tables_used: ["Table 1", "Table 2", "Table 3", "Table 4"]
+family: finetune
+mechanism: Closed-form cross-attention K/V edit with mutual-information row masks and entropy blending (MUS), then ESD-style negative-guidance fine-tuning of attn2 to_k/to_v alternating with soft-prompt adversarial (PAIA) defence steps, Hard Concept Mining, dynamic loss weights and PCGrad
+backbones:
+  sd14: primary
+  sdxl: supported
+accepts:
+  multi_erase: true
+  preserve: false
+  anchor: true
+output_kind: delta
+hparam_defaults:
+  concept_type: object
+  skip_mus: false
+  mus_method: tensor
+  mus_erase_scale: 1.0
+  mus_p: 2.0
+  mus_alpha_min: 0.8
+  mus_lamb: 0.5
+  mus_entropy_samples: 20
+  mus_entropy_bins: 20
+  mus_noise_sigma: 0.01
+  iterations: 100
+  lr: 2.0e-5
+  negative_guidance: 0.4
+  guidance_scale: 2.0
+  num_inference_steps: 50
+  adv: true
+  adv_steps: 5
+  adv_lr: 2.0e-4
+  dts: true
+  concept_batch: 3
+presets:
+  art:  # avce/scripts/erase_art.sh
+    concept_type: art
+original:
+  code_url: "https://github.com/kaiyuan02415/AVCE"
+  commit: 972689cdae3bedd96bf21b9c6b59dc7751758077
+  licence: "MIT"
+  checkpoints: []
+ported_from:
+  - "kaiyuan02415/AVCE: avce/train_avce.py, avce/utils/sdxl_utils.py (run_till_timestep loop), avce/scripts/erase_{object,art,nudity}.sh"
+cost_card: {}
+status: implemented

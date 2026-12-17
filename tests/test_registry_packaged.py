@@ -17,7 +17,7 @@ def test_default_registry_resolves_outside_repo(tmp_path: Path, monkeypatch: pyt
     reg_dir = default_registry_dir()
     assert reg_dir.is_dir()
     entries = load_registry(reg_dir)
-    assert len(entries) == 46
+    assert len(entries) == 52
 
 
 def test_packaged_manifests_match_root_methods() -> None:

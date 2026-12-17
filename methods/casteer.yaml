@@ -1,0 +1,40 @@
+id: casteer
+name: "CASteer (Cross-Attention Steering)"
+paper:
+  arxiv: "2503.09630"
+  venue: "ICLR 2026"
+  tables_used: ["Table 1", "Table 2", "Table 3", "Table 4", "Table 5"]
+family: inference_hook
+mechanism: Training-free; per cross-attention layer, the normalised difference of mean outputs for prompts with and without the concept is reflected out of the conditional branch where the output points along it
+backbones:
+  sd14: primary
+  sdxl: supported
+accepts:
+  multi_erase: true
+  preserve: false
+  anchor: true
+output_kind: hook_config
+hparam_defaults:
+  mode: concrete
+  num_prompts: 50
+  strength: 2.0
+  intermediate_clipping: true
+  per_step: true
+  steps: null
+  guidance_scale: 7.5
+presets:
+  style:
+    mode: style
+  nudity:
+    mode: human-related
+  sdxl:
+    per_step: false
+original:
+  code_url: "https://github.com/Atmyre/CASteer"
+  commit: 135912a555a8606c01f55843c738cf8062319ed7
+  licence: "MIT stated in README, no licence file"
+  checkpoints: []
+ported_from:
+  - "Atmyre/CASteer: core/construct_prompts.py, core/vector_dump.py, core/controller.py, core/diffusion_steering.py, scripts/diffusion/estimate_steering_vectors.py"
+cost_card: {}
+status: implemented

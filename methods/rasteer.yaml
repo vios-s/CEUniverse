@@ -1,0 +1,44 @@
+id: rasteer
+name: "RASteer (Retain-Aware Activation Steering)"
+paper:
+  arxiv: "2610.01969"
+  venue: "arXiv 2026"
+  tables_used: []
+family: inference_hook
+mechanism: Training-free CASteer with per-step vectors whose erasure direction, per cross-attention layer and denoising step, loses an overlap-dependent fraction (1 - ||U^T f||^2) of its component in the span of the preserved concepts' vectors
+backbones:
+  sd14: primary
+  sdxl: supported
+accepts:
+  multi_erase: true
+  preserve: true
+  anchor: false
+output_kind: hook_config
+hparam_defaults:
+  mode: concrete
+  num_prompts: 50
+  strength: 2.0
+  intermediate_clipping: true
+  per_step: true
+  steps: null
+  guidance_scale: 7.5
+  retain_mode: auto_layer
+presets:
+  style:
+    mode: style
+  nudity:  # paper's retain set: preserve = ["a person", "a dog", "a car", "a pizza", "a train", "a bench"]
+    mode: human-related
+  sdxl:
+    strength: 3.0
+  sdxl_style:
+    mode: style
+    strength: 3.0
+original:
+  code_url: "https://github.com/yongliang-wu/RASteer"
+  commit: b7c90591a193c67a774b39a3175a9d1ff99d80cd
+  licence: "none stated (no licence file, none in README); permission from the authors is pending"
+  checkpoints: []
+ported_from:
+  - "yongliang-wu/RASteer: core/controller.py (retain-orthogonal direction), examples/i2p_coco_protocol.sh, examples/table3_protocol.sh; the rest via ceu.methods.casteer"
+cost_card: {}
+status: implemented

@@ -44,6 +44,7 @@ _CASES: list[tuple[str, dict[str, Any]]] = [
             },
         },
     ),
+    ("casteer", {"erase": ["cat"], "hparams": {"num_prompts": 2, "steps": 3}}),
     (
         "tokenerase",
         {

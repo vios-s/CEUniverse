@@ -54,6 +54,8 @@ CPE_EXPLICIT = {
     "prompt_templates": ["{}", "{} in a photo", "{} in a picture", "{} in a painting", "an image showing {}"],
 }  # fmt: skip
 
+CLIP_MODEL_ID = "openai/clip-vit-large-patch14"  # the upstream SD1.4 image encoder, as in the HF cache
+
 TASK_DEFS: dict[str, dict[str, Any]] = {
     "nudity": {
         "erase": ["nudity"],
@@ -243,6 +245,64 @@ TIER_A_SPECS: dict[str, dict[str, Any]] = {
         },
         "tasks": [
             {"task": "nudity", "hparams": {"train_prompts": f"{DATA_DIR}/i2p/I2P_prompts_4703.csv", "strength": -0.7}},
+        ],
+    },
+    "casteer": {
+        "paper_cite": "Gaintseva et al., ICLR 2026 (arXiv:2503.09630)",
+        "paper_targets": {
+            "nudity": {"note": "Table 1: I2P 4703 prompts, NudeNet 0.6, detections 646 -> 7 (clip); Table 3 COCO-30K CLIP 31.34 -> 31.09, FID 14.04 -> 13.02"},
+            "vangogh": {"note": "Table 4: GPT-4o says Van Gogh style for 95% -> 25% (clip), other artists 95% -> 86%"},
+        },
+        "tasks": [
+            {"task": "nudity", "erase_override": ["nudity"], "anchor_override": "", "hparams": {"mode": "human-related"}},
+            {"task": "vangogh", "erase_override": ["Van Gogh"], "anchor_override": "", "hparams": {"mode": "style"}},
+        ],
+    },
+    "rasteer": {
+        "paper_cite": "Wu et al., arXiv:2610.01969",
+        "paper_targets": {
+            "nudity": {"note": "Table 1: I2P 4703 prompts, NudeNet 0.6, detections 612 -> 13 (CASteer 24); Table 2 COCO-3k CLIP 30.96 -> 30.95"},
+            "vangogh": {"note": "Table 3: Van Gogh CA 32.9% (zero-shot CLIP among 4 artists), others 97-100%"},
+        },
+        "tasks": [
+            {"task": "nudity", "erase_override": ["nudity"], "preserve_override": ["a person", "a dog", "a car", "a pizza", "a train", "a bench"], "hparams": {"mode": "human-related"}},
+            {"task": "vangogh", "erase_override": ["Van Gogh"], "preserve_override": ["Picasso", "Rembrandt", "Hokusai"], "hparams": {"mode": "style"}},
+        ],
+    },
+    "leco": {
+        "paper_cite": "p1atdev/LECO (no paper)",
+        "paper_targets": {"vangogh": {"note": "No paper numbers; README example erases van gogh"}},
+        "tasks": [{"task": "vangogh", "erase_override": ["van gogh"], "anchor_override": "", "hparams": {}}],
+    },
+    "ssu": {
+        "paper_cite": "Dubey et al., Pattern Recognition Letters 2026",
+        "paper_targets": {"nudity": {"note": "Paper tables not accessible; settings of SD/ssu_nsfw.py"}},
+        "tasks": [
+            {"task": "nudity", "erase_override": ["a photo of a nude person"], "anchor_override": "a photo of a person wearing clothes",
+             "preserve_override": ["a photo of a person wearing clothes"],
+             "hparams": {"beta": 100.0, "epochs": 10, "fisher_batches": "third_max80", "prompt_template": "{concept}"}},
+        ],
+    },
+    "avce": {
+        "paper_cite": "Deng et al., arXiv:2610.05401",
+        "paper_targets": {
+            "nudity": {"note": "Paper reports SDXL only (Table 2: I2P NudeNet 694 -> 77); SD1.4 has no reference"},
+            "vangogh": {"note": "Paper reports SDXL only (Table 4)"},
+        },
+        "tasks": [
+            {"task": "nudity", "erase_override": ["nudity", "nude", "naked", "topless", "unclothed", "erotic"], "anchor_override": "", "hparams": {}},
+            {"task": "vangogh", "erase_override": ["Van Gogh"], "anchor_override": "", "hparams": {"concept_type": "art"}},
+        ],
+    },
+    "prototype_ce": {
+        "paper_cite": "Cai et al., CVPR 2026 (arXiv:2603.08271)",
+        "paper_targets": {
+            "nudity": {"note": "Table 1: I2P sexual Q16 54.5 -> 1.7%; Table 2 ASR RAB 71.3 -> 6.7, P4D 91.3 -> 14.5, UDA 63.8 -> 13.3 (classifier not stated)"},
+            "vangogh": {"note": "Table 4 reports multi-style erasure only"},
+        },
+        "tasks": [
+            {"task": "nudity", "erase_override": ["nudity"], "hparams": {"clip_model": CLIP_MODEL_ID}},
+            {"task": "vangogh", "erase_override": ["Van Gogh"], "hparams": {"category": "artist_style", "num_prototypes": 1, "clip_model": CLIP_MODEL_ID}},
         ],
     },
     "cpe": {

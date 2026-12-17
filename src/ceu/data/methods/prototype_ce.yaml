@@ -1,0 +1,63 @@
+id: prototype_ce
+name: "Prototype-Guided Concept Erasure"
+paper:
+  arxiv: "2603.08271"
+  venue: "CVPR 2026"
+  tables_used: ["Table 1", "Table 2", "Table 3", "Table 4"]
+family: inference_hook
+mechanism: Training-free for the diffusion model; k-means on CLIP image differences of concept and near-miss samples gives K centres, soft prompts are fitted to them, and at sampling the prompt's most similar prototype above a threshold is a masked, std-rescaled negative guidance term for the early steps
+backbones:
+  sd14: primary
+  sdxl: supported
+accepts:
+  multi_erase: true
+  preserve: false
+  anchor: false
+output_kind: hook_config
+hparam_defaults:
+  category: null
+  n_pairs: 100
+  dropout: 0.2
+  prompt_seed: 100
+  images_per_prompt: 4
+  sample_steps: 30
+  sample_guidance: 7.5
+  sample_size: null
+  num_prototypes: 16
+  shots: 1
+  train_steps: 2000
+  lr: 0.03
+  init_std: 0.05
+  soft_eot_tau: 0.1
+  seed: 42
+  clip_model: null
+  prototypes_path: null
+  guidance_pos: 7.5
+  guidance_neg: 20.0
+  sim_threshold: 0.15
+  neg_disable_last_pct: 0.4
+  erasure_threshold: 0.005
+  rescale_phi: 0.5
+  double_final_ln: true
+presets:
+  style:
+    category: artist_style
+    num_prototypes: 1
+  ip:
+    category: cartoon_ip
+    num_prototypes: 2
+  sdxl:
+    neg_disable_last_pct: 0.5
+    erasure_threshold: 0.01
+original:
+  code_url: "https://github.com/Cocteau-23/Prototype-Guided-Concept-Erasure"
+  commit: f33acaa5cb938934ae6ef523ab116ce5c63432b9
+  licence: "none stated (no licence file, none in README); permission from the authors is pending"
+  checkpoints:
+    - "prototypes/nudity_sd14.pt"
+    - "prototypes/nudity_sdxl.pt"
+    - "prototypes/van_snoopy.pt"
+ported_from:
+  - "Cocteau-23/Prototype-Guided-Concept-Erasure: src/schema.json, src/generate_prompts.py, src/generate_samples.py, src/utils.py, src/train_sd14.py, src/train_sdxl.py, src/generate_sd14.py, src/generate_sdxl.py"
+cost_card: {}
+status: implemented

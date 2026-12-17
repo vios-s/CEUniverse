@@ -67,7 +67,7 @@ def test_tier_a_specs_cover_the_sd_methods_and_validate_hparams() -> None:
         for k in reg
         if k not in {"speed", "trce_stage1", "esd", "eraseanything", "mosaic", "mce"}
     }
-    assert len(expected) == 40
+    assert len(expected) == 46
     assert set(ta.TIER_A_SPECS.keys()) == expected
 
     for method_id, entry in ta.TIER_A_SPECS.items():

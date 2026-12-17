@@ -24,6 +24,7 @@ METHODS = {
     "safetydpo": {"steps": 2, "ddim_steps": 2},
     "emcid": {"edit_layers": [0, 1], "edit_layers_2": [1, 2], "v_num_grad_steps": 2, "sample_steps": 2},
     "safree": {},
+    "casteer": {"mode": "style", "num_prompts": 2, "steps": 3, "per_step": False},
     "concept_steerers": {
         "layer": 1, "layer_2": 2, "k": 4, "auxk": 8, "batch_size": 64, "total_training_tokens": 256,
         "strength": -5.0, "train_prompts": PROMPTS,

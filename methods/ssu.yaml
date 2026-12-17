@@ -1,0 +1,69 @@
+id: ssu
+name: "SSU (Selective Subspace Unlearning)"
+paper:
+  arxiv: null
+  venue: "Pattern Recognition Letters 207 (2026), doi:10.1016/j.patrec.2026.07.006"
+  tables_used: []
+family: finetune
+mechanism: Dual empirical-Fisher score picks the top 10% of UNet weights; inside that mask the retain and forget (concept vs anchor prediction) gradients are merged with Nash bargaining weights each step
+backbones:
+  sd14: primary
+  sdxl: supported
+accepts:
+  multi_erase: true
+  preserve: true
+  anchor: true
+output_kind: delta
+hparam_defaults:
+  selector: full
+  beta: 1.0
+  mask_density: 0.1
+  lambda_tradeoff: 1.0
+  importance_variant: both
+  log_ratio: false
+  fisher_batches: all
+  retain_fisher_factor: null
+  epochs: 1
+  batch_size: 8
+  lr: 1.0e-5
+  max_grad_norm: 1.0
+  image_size: 256
+  prompt_template: "an image of a {concept}"
+  forget_data_dir: null
+  remain_data_dir: null
+  num_forget_images: 800
+  num_remain_images: 800
+  data_size: null
+  data_sampling_steps: 50
+  data_guidance_scale: 7.5
+  data_batch_size: 8
+presets:
+  multi_class:  # SD/ssu_multi.py
+    epochs: 5
+  food:  # SD/ssu_food.py (Food-101, 10 classes)
+    batch_size: 4
+    epochs: 5
+    prompt_template: "an image of {concept}"
+  nudity:  # SD/ssu_nsfw.py; erase "a photo of a nude person", anchor and preserve "a photo of a person wearing clothes"
+    beta: 100.0
+    epochs: 10
+    fisher_batches: third_max80
+    prompt_template: "{concept}"
+  sdxl:  # SDXL/Experiments/nash/ablation_mask_nsfw.py --mask_variant dual_fisher
+    beta: 100.0
+    epochs: 5
+    batch_size: 1
+    mask_density: 0.5
+    log_ratio: true
+    retain_fisher_factor: 3
+    image_size: 512
+    prompt_template: "{concept}"
+original:
+  code_url: "https://github.com/adarsh05062022/SSU-code"
+  commit: 1b93616a6b39fb8b24cf198b7a5193b74a47a6b1
+  licence: "none stated (no licence file, README names none); permission from the authors is pending"
+  checkpoints: []
+ported_from:
+  - "adarsh05062022/SSU-code: SD/saliency/fisher_mask.py, SD/ssu_cls.py, SD/ssu_nsfw.py, SD/ssu_multi.py, SD/ssu_food.py, SDXL/Experiments/nash/ablation_mask_nsfw.py, SDXL/Experiments/nash/mask_variants_nsfw.py, SDXL/train_scripts/dataset.py"
+cost_card: {}
+status: implemented
