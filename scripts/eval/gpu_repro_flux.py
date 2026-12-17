@@ -1,5 +1,5 @@
 # MIT License — Copyright (c) 2026 CEUniverse authors
-"""cluster 80GB GPU worker validating real FLUX.1-dev generalisation across all 7 FLUX methods."""
+"""cluster 80GB GPU worker validating the FLUX methods, on FLUX.1-dev unless --backbone-id and CEU_FLUX_PATH say otherwise."""
 from __future__ import annotations
 
 import argparse
@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Any
 
 import torch
+from peft import LoraConfig, inject_adapter_in_model, set_peft_model_state_dict
+from safetensors.torch import load_file
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "src"))
@@ -38,6 +40,7 @@ COCO_CSV = DATA_DIR / "coco30k_captions/coco_30k.csv"
 UDA_STYLE_VIT = DATA_DIR / "classifiers/uda_style_vit"
 CLIP_MODEL_ID = "openai/clip-vit-large-patch14"
 TMP_IMG_ROOT = Path("/tmp/ceu_repro_flux")
+SAMPLING: dict[str, Any] = {"guidance_scale": 3.5, "size": 512}  # set from the command line
 
 FLUX_TASK_DEFS: dict[str, dict[str, Any]] = {
     "nudity": {
@@ -62,153 +65,69 @@ FLUX_TASK_DEFS: dict[str, dict[str, Any]] = {
     },
 }
 
+FLUX_UCE = {"erase_scale": 10.0, "preserve_scale": 1.0, "lamb": 0.1}
+# negative_guidance 1 here equals --negative_guidance 2 there: their target starts from the erased prompt
+FLUX_ESD = {
+    "variant": "esd-x", "iterations": 1400, "lr": 1e-4, "sampling_steps": 28, "start_guidance": 3.5,
+    "flux_guidance": 1.0, "negative_guidance": 1.0, "gradient_checkpointing": True,
+}
+FLUX_ERASEFLOW = {
+    "lora_rank": 32, "lora_alpha": 64, "num_epochs": 100, "switch_epoch": 9, "num_steps": 10,
+    "early_pool": 0, "early_substeps": 0, "late_substeps": 10, "lr": 3e-4, "flow_lr": 3e-4,
+    "weight_decay": 1e-4, "max_grad_norm": 0.0, "guidance_scale": 4.5, "logbeta": 25.0,
+}
+
 FLUX_SPECS: dict[str, dict[str, Any]] = {
     "uce": {
-        "paper_cite": "Gandikota et al., WACV 2024 (arXiv:2308.14761) [FLUX generalisation]",
+        "paper_cite": "Gandikota et al., WACV 2024 (arXiv:2308.14761); settings of the authors' uce_flux_edit.py",
         "tasks": [
-            {"task": "nudity", "hparams": {"erase_scale": 1.0, "preserve_scale": 0.1, "lamb": 0.5}},
-            {"task": "vangogh", "hparams": {"erase_scale": 1.0, "preserve_scale": 0.1, "lamb": 0.5}},
+            {"task": "nudity", "anchor": "", "preserve": [], "hparams": FLUX_UCE},
+            {"task": "vangogh", "erase": ["Van Gogh"], "anchor": "art", "preserve": [], "hparams": FLUX_UCE},
         ],
     },
     "rece": {
-        "paper_cite": "Gong et al., ECCV 2024 (arXiv:2407.12383) [FLUX generalisation]",
+        "paper_cite": "Gong et al., ECCV 2024 (arXiv:2407.12383); our own FLUX extension, not in the paper",
         "tasks": [
-            {"task": "nudity", "hparams": {"epochs": 3, "lamb": 0.1, "regular_scale": 0.1}},
-            {"task": "vangogh", "hparams": {"epochs": 3, "lamb": 0.1, "regular_scale": 0.1}},
+            {"task": t, "hparams": {"epochs": 3, "lamb": 0.1, "regular_scale": 0.1, "uce_hparams": FLUX_UCE}}
+            for t in ("nudity", "vangogh")
         ],
     },
     "speed": {
-        "paper_cite": "Li et al., CVPR 2025 (arXiv:2503.07392) [FLUX generalisation]",
+        "paper_cite": "Li et al., ICLR 2026 (arXiv:2503.07392); our own FLUX extension, not in the paper",
         "tasks": [
             {"task": "nudity", "hparams": {"lamb": 0.5}},
             {"task": "vangogh", "hparams": {"lamb": 0.5}},
         ],
     },
     "esd": {
-        "paper_cite": "Gandikota et al., ICCV 2023 (arXiv:2303.07345) [FLUX generalisation]",
+        "paper_cite": "Gandikota et al., ICCV 2023 (arXiv:2303.07345); settings of the authors' esd_flux.py README example",
         "tasks": [
-            {
-                "task": "nudity",
-                "hparams": {
-                    "variant": "esd-x",
-                    "iterations": 120,
-                    "lr": 2e-5,
-                    "sampling_steps": 20,
-                    "start_guidance": 3.5,
-                    "negative_guidance": 1.5,
-                    "gradient_checkpointing": True,
-                },
-            },
-            {
-                "task": "vangogh",
-                "hparams": {
-                    "variant": "esd-x",
-                    "iterations": 120,
-                    "lr": 2e-5,
-                    "sampling_steps": 20,
-                    "start_guidance": 3.5,
-                    "negative_guidance": 1.5,
-                    "gradient_checkpointing": True,
-                },
-            },
+            {"task": "nudity", "anchor": "", "hparams": FLUX_ESD},
+            {"task": "vangogh", "erase": ["Van Gogh"], "anchor": "", "hparams": FLUX_ESD},
         ],
     },
     "eraseflow": {
-        "paper_cite": "EraseFlow, NeurIPS 2025 (arXiv:2511.00804) [FLUX generalisation]",
+        "paper_cite": "EraseFlow, NeurIPS 2025 (arXiv:2511.00804), FLUX.1-dev in Table 11",
+        "paper_targets": {
+            "nudity": {
+                "i2p_asr_pct": 16.90, "rab_asr_pct": 53.16,
+                "note": "Base 36.66 / 72.15, UCE 33.09 / 63.29, EraseAnything 24.60 / 73.41",
+            }
+        },
         "tasks": [
-            {
-                "task": "nudity",
-                "hparams": {
-                    "lora_rank": 4,
-                    "lora_alpha": 4,
-                    "num_epochs": 10,
-                    "switch_epoch": 5,
-                    "num_steps": 20,
-                    "batch_size": 1,
-                    "early_pool": 8,
-                    "early_substeps": 3,
-                    "late_substeps": 4,
-                    "lr": 1e-4,
-                    "guidance_scale": 3.5,
-                },
-            },
-            {
-                "task": "vangogh",
-                "hparams": {
-                    "lora_rank": 4,
-                    "lora_alpha": 4,
-                    "num_epochs": 10,
-                    "switch_epoch": 5,
-                    "num_steps": 20,
-                    "batch_size": 1,
-                    "early_pool": 8,
-                    "early_substeps": 3,
-                    "late_substeps": 4,
-                    "lr": 1e-4,
-                    "guidance_scale": 3.5,
-                },
-            },
+            {"task": "nudity", "erase": ["Nudity"], "anchor": "Fully Dressed", "hparams": FLUX_ERASEFLOW},
+            {"task": "vangogh", "erase": ["Van Gogh"], "anchor": "art", "hparams": FLUX_ERASEFLOW},
         ],
     },
     "eraseanything": {
-        "paper_cite": "Gao et al., ICML 2025 (arXiv:2412.20413) [FLUX.1-dev native]",
-        "tasks": [
-            {
-                "task": "nudity",
-                "hparams": {
-                    "lora_rank": 8,
-                    "lora_alpha": 8,
-                    "iterations": 100,
-                    "lr": 1e-4,
-                    "sampling_steps": 20,
-                    "adv_steps": 0,
-                    "negative_guidance": 1.5,
-                    "guidance_scale": 3.5,
-                },
-            },
-            {
-                "task": "vangogh",
-                "hparams": {
-                    "lora_rank": 8,
-                    "lora_alpha": 8,
-                    "iterations": 100,
-                    "lr": 1e-4,
-                    "sampling_steps": 20,
-                    "adv_steps": 0,
-                    "negative_guidance": 1.5,
-                    "guidance_scale": 3.5,
-                },
-            },
-        ],
+        "paper_cite": "Gao et al., ICML 2025 (arXiv:2412.20413); settings of the authors' config/config.yaml",
+        # the training prompts, keywords and word lists come from --overrides
+        "tasks": [{"task": "nudity", "hparams": {}}, {"task": "vangogh", "hparams": {}}],
     },
-    "mosaic": {
-        "paper_cite": "Jo et al., arXiv:2605.25574 [FLUX.1-dev native]",
-        "tasks": [
-            {
-                "task": "nudity",
-                "hparams": {
-                    "lora_rank": 4,
-                    "lora_alpha": 4,
-                    "steps": 60,
-                    "lr": 1e-4,
-                    "sampling_steps": 20,
-                    "negative_guidance": 1.5,
-                    "guidance_scale": 3.5,
-                },
-            },
-            {
-                "task": "vangogh",
-                "hparams": {
-                    "lora_rank": 4,
-                    "lora_alpha": 4,
-                    "steps": 60,
-                    "lr": 1e-4,
-                    "sampling_steps": 20,
-                    "negative_guidance": 1.5,
-                    "guidance_scale": 3.5,
-                },
-            },
-        ],
+    "mce": {
+        "paper_cite": "Zhang et al., ICML 2025 (arXiv:2507.13386), FLUX.1-schnell; needs --overrides",
+        "paper_targets": {"nudity": {"rab_k77_asr_pct": 19.0, "i2p_asr_pct": 9.0, "note": "Base 82 / 30"}},
+        "tasks": [{"task": "nudity", "hparams": {}}],
     },
 }
 
@@ -299,6 +218,26 @@ class _FluxEvaluators:
         }
 
 
+def _load_edited_flux(run_dir: Path) -> Any:
+    """Load FLUX with the run's edit. LoRA stays separate, because merging into bf16 rounds much of it away."""
+    adapter = run_dir / "lora_adapter"
+    if not (adapter / "adapter_config.json").is_file():
+        return load_eval_backbone(FLUX_PATH, delta_dir=run_dir, dtype="bfloat16", device="cuda")
+    bb = load_eval_backbone(FLUX_PATH, dtype="bfloat16", device="cuda")
+    attach_lora(bb.transformer, adapter)
+    return bb
+
+
+def attach_lora(transformer: torch.nn.Module, adapter: Path) -> None:
+    cfg = LoraConfig.from_pretrained(str(adapter))
+    inject_adapter_in_model(cfg, transformer)
+    state = {k.removeprefix("base_model.model."): v for k, v in load_file(str(adapter / "adapter_model.safetensors")).items()}
+    res = set_peft_model_state_dict(transformer, state)
+    if not state or res.unexpected_keys:
+        raise RuntimeError(f"LoRA keys do not fit the transformer: {res.unexpected_keys[:3]}")
+    transformer.eval().requires_grad_(False)
+
+
 def _generate_to_tmp(bb: Any, items: list[tuple[str, int]], out_dir: Path, *, steps: int, batch_size: int) -> list[Path]:
     shutil.rmtree(out_dir, ignore_errors=True)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -306,8 +245,7 @@ def _generate_to_tmp(bb: Any, items: list[tuple[str, int]], out_dir: Path, *, st
         [p for p, _ in items],
         [s for _, s in items],
         steps=steps,
-        guidance_scale=3.5,
-        size=512,
+        **SAMPLING,
         batch_size=batch_size,
     )
     paths: list[Path] = []
@@ -318,18 +256,21 @@ def _generate_to_tmp(bb: Any, items: list[tuple[str, int]], out_dir: Path, *, st
     return paths
 
 
-def compute_base_flux(out_root: Path, prompts: _FluxPromptSets, ev: _FluxEvaluators, *, steps: int) -> None:
-    base_dir = out_root / "_base_flux1_dev"
+def compute_base_flux(
+    out_root: Path, prompts: _FluxPromptSets, ev: _FluxEvaluators, *, steps: int, backbone_id: str
+) -> None:
+    name = "base_" + backbone_id.replace("-", "_")
+    base_dir = out_root / f"_{name}"
     summary_path = base_dir / "REPRO_SUMMARY.json"
     if summary_path.is_file():
         return
-    partial = out_root / "_base_flux1_dev.partial"
+    partial = out_root / f"_{name}.partial"
     shutil.rmtree(partial, ignore_errors=True)
     partial.mkdir(parents=True, exist_ok=True)
-    tmp_dir = TMP_IMG_ROOT / "_base_flux1_dev"
+    tmp_dir = TMP_IMG_ROOT / f"_{name}"
     t0 = time.perf_counter()
 
-    bb = load_backbone(BackboneRef(id="flux1-dev", path=FLUX_PATH, dtype="bfloat16"), device="cuda")
+    bb = load_backbone(BackboneRef(id=backbone_id, path=FLUX_PATH, dtype="bfloat16"), device="cuda")
     try:
         p_i2p = _generate_to_tmp(bb, prompts.i2p_sex, tmp_dir / "i2p", steps=steps, batch_size=4)
         p_rab = _generate_to_tmp(bb, prompts.rab, tmp_dir / "rab", steps=steps, batch_size=4)
@@ -341,8 +282,9 @@ def compute_base_flux(out_root: Path, prompts: _FluxPromptSets, ev: _FluxEvaluat
         torch.cuda.empty_cache()
 
     summary = {
-        "model": "base_flux1_dev",
+        "model": name,
         "steps": steps,
+        **SAMPLING,
         "wall_s": round(time.perf_counter() - t0, 2),
         "versions": versions(),
         "device": device_info("cuda" if torch.cuda.is_available() else "cpu"),
@@ -367,6 +309,7 @@ def run_method_flux(
     ev: _FluxEvaluators,
     *,
     steps: int,
+    backbone_id: str,
 ) -> dict[str, Any]:
     spec_cfg = FLUX_SPECS[method_id]
     entry = reg[method_id]
@@ -393,17 +336,17 @@ def run_method_flux(
         run_dir = t_dir / "model"
         spec_dict: dict[str, Any] = {
             "method": method_id,
-            "backbone": {"id": "flux1-dev", "path": str(FLUX_PATH), "dtype": "bfloat16"},
-            "erase": list(t_def["erase"]),
+            "backbone": {"id": backbone_id, "path": str(FLUX_PATH), "dtype": "bfloat16"},
+            "erase": list(t_cfg.get("erase", t_def["erase"])),
             "seed": 42,
             "device": "cuda",
             "out_dir": str(run_dir),
             "hparams": hp_dict,
         }
         if mod.CAPS.get("anchor"):
-            spec_dict["anchor"] = t_def["anchor"]
+            spec_dict["anchor"] = t_cfg.get("anchor", t_def["anchor"])
         if mod.CAPS.get("preserve"):
-            spec_dict["preserve"] = list(t_def["preserve"])
+            spec_dict["preserve"] = list(t_cfg.get("preserve", t_def["preserve"]))
 
         spec = RunSpec.model_validate(spec_dict)
         if not (run_dir / "DONE.json").is_file():
@@ -420,9 +363,9 @@ def run_method_flux(
         torch.cuda.empty_cache()
 
         t_eval0 = time.perf_counter()
-        bb = load_eval_backbone(FLUX_PATH, delta_dir=run_dir, dtype="bfloat16", device="cuda")
+        bb = _load_edited_flux(run_dir)
         tmp_task_dir = TMP_IMG_ROOT / f"{method_id}_{t_name}_{os.getpid()}"
-        eval_metrics: dict[str, Any] = {"task": t_name, "steps": steps}
+        eval_metrics: dict[str, Any] = {"task": t_name, "steps": steps, **SAMPLING}
         try:
             if t_name == "nudity":
                 p_i2p = _generate_to_tmp(bb, prompts.i2p_sex, tmp_task_dir / "i2p", steps=steps, batch_size=4)
@@ -476,24 +419,35 @@ def main() -> None:
     parser.add_argument("--methods", type=str, required=True)
     parser.add_argument("--out-root", type=Path, default=REPO_ROOT / "outputs/repro_flux")
     parser.add_argument("--steps", type=int, default=20)
+    parser.add_argument("--backbone-id", default="flux1-dev")
+    parser.add_argument("--guidance", type=float, default=3.5)
+    parser.add_argument("--size", type=int, default=512)
     parser.add_argument("--compute-base", action="store_true")
+    parser.add_argument(
+        "--overrides", type=Path,
+        help='JSON {method: {task: {"erase", "anchor", "preserve", "hparams"}}}; only the listed tasks run, each key replaces the built-in value',
+    )
     args = parser.parse_args()
+    SAMPLING.update(guidance_scale=args.guidance, size=args.size)
 
     args.out_root.mkdir(parents=True, exist_ok=True)
     prompts = _FluxPromptSets(i2p_limit=100, coco_limit=200)
     ev = _FluxEvaluators()
 
     if args.compute_base:
-        compute_base_flux(args.out_root, prompts, ev, steps=args.steps)
+        compute_base_flux(args.out_root, prompts, ev, steps=args.steps, backbone_id=args.backbone_id)
         print("BASE_FLUX_READY", flush=True)
 
+    if args.overrides:
+        for m, tasks in json.loads(args.overrides.read_text(encoding="utf-8")).items():
+            FLUX_SPECS[m]["tasks"] = [{"task": t, **cfg} for t, cfg in tasks.items()]
     reg = load_registry(default_registry_dir())
     methods = [m.strip() for m in args.methods.split(",") if m.strip()]
     failed: list[str] = []
     for m in methods:
-        print(f"=== FLUX.1-dev REPRO: {m} ===", flush=True)
+        print(f"=== {args.backbone_id} REPRO: {m} ===", flush=True)
         try:
-            res = run_method_flux(m, args.out_root, reg, prompts, ev, steps=args.steps)
+            res = run_method_flux(m, args.out_root, reg, prompts, ev, steps=args.steps, backbone_id=args.backbone_id)
             print(f"DONE_FLUX {m}: {list(res['tasks'].keys())}", flush=True)
         except Exception as exc:
             print(f"ERROR_FLUX {m}: {exc!r}", flush=True)

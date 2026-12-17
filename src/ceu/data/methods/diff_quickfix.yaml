@@ -27,10 +27,10 @@ presets:
 original:
   code_url: "https://github.com/adobe-research/DiffQuickFixRelease"
   commit: null
-  licence: "None stated in repo"
+  licence: "Adobe Research License (non-commercial research only)"
   checkpoints: []
 ported_from:
   - "fmp453/erase-eval/train_methods/train_diffquickfix.py (No LICENSE file)"
 cost_card:
   reported_time_s: 2.0
-status: repro-pass
+status: repro-partial

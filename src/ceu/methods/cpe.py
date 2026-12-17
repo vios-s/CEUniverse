@@ -17,7 +17,7 @@ from typing import Any, Iterator
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ceu.backbones.base import Backbone
 from ceu.methods.eap import build_candidate_pool
@@ -32,7 +32,9 @@ CAPS: dict[str, bool] = {
 
 
 class HParams(BaseModel):
-    """Hyperparameters matching CPE (``train_cpe.py`` & ``utils_cpe.py``)."""
+    """Defaults of the authors' artist configuration (``Hyun1A/CPE``: configs/train_artist and its shell script)."""
+
+    model_config = ConfigDict(extra="forbid")
 
     rank: int = Field(default=1, ge=1)
     alpha: float = Field(default=1.0, ge=0.0)
@@ -52,13 +54,24 @@ class HParams(BaseModel):
     num_add_prompts: int = Field(default=16, ge=1)
     adv_coef: float = Field(default=1.0, ge=0.0)
     pal: float = Field(default=1e4, ge=0.0)
-    guidance_scale: float = 1.0
-    sampling_batch_size: int = Field(default=4, ge=1)
-    noise_scale: float = Field(default=0.0, ge=0.0)
+    adv_lr_warmup_steps: int = Field(default=5, ge=0)
+    guidance_scale: float = 0.5
+    sampling_batch_size: int = Field(default=16, ge=1)
+    noise_scale: float = Field(default=0.001, ge=0.0)
     mixup: bool = True
     max_grad_norm: float = Field(default=0.0, ge=0.0)
-    max_anchor_pool: int = Field(default=64, ge=2)
-    use_wk_key_proj: bool = True
+    max_anchor_pool: int = Field(default=512, ge=2)
+    # One is drawn per step and filled with the concept and, for the target, with the anchor.
+    prompt_templates: list[str] = Field(
+        default=["{}", "a photo of {}", "a picture of {}", "an image of {}", "a painting of {}", "a drawing of {}"], min_length=1
+    )
+
+    @field_validator("prompt_templates")
+    @classmethod
+    def _check_templates(cls, v: list[str]) -> list[str]:
+        if any("{}" not in t for t in v):
+            raise ValueError("every prompt template needs a '{}'")
+        return v
 
 
 class AttentionGate(nn.Module):
@@ -72,7 +85,6 @@ class AttentionGate(nn.Module):
         n_head: int = 1,
         n_concepts: int = 1,
         temperature: float = 1.0,
-        use_wk_key_proj: bool = True,
     ) -> None:
         super().__init__()
         self.d_model = int(d_model)
@@ -82,7 +94,6 @@ class AttentionGate(nn.Module):
             self.n_head -= 1
         self.n_concepts = int(n_concepts)
         self.temperature = float(temperature)
-        self.use_wk_key_proj = use_wk_key_proj
 
         self.w_qs = nn.Parameter(torch.empty(n_concepts, d_model, gate_rank))
         self.w_ks = nn.Parameter(torch.empty(n_concepts, d_model, gate_rank))
@@ -97,10 +108,10 @@ class AttentionGate(nn.Module):
         b, seq_len, _d = x.shape
         d_k = self.gate_rank // self.n_head
         wq = torch.einsum("btd,ndh->bnth", x, self.w_qs)
-        wk = torch.einsum("btd,ndh->bnth", x, self.w_ks) if self.use_wk_key_proj else wq
 
         qh = wq.view(b, self.n_concepts, seq_len, self.n_head, d_k).transpose(2, 3)
-        kh = wk.view(b, self.n_concepts, seq_len, self.n_head, d_k).transpose(2, 3)
+        # The authors use w_qs for the keys too; w_ks only exists to match their checkpoints.
+        kh = wq.view(b, self.n_concepts, seq_len, self.n_head, d_k).transpose(2, 3)
 
         attn_logits = torch.matmul(qh, kh.transpose(3, 4)).sum(dim=2)  # [B, N, L, L]
         attn = F.softmax(attn_logits, dim=-1)
@@ -176,7 +187,6 @@ class CPENetworkResAG(nn.Module):
         gate_rank: int = 16,
         n_head: int = 1,
         n_concepts: int = 1,
-        use_wk_key_proj: bool = True,
     ) -> None:
         super().__init__()
         d_model = int(getattr(unet.config, "cross_attention_dim", 768))
@@ -185,7 +195,6 @@ class CPENetworkResAG(nn.Module):
             gate_rank=gate_rank,
             n_head=n_head,
             n_concepts=n_concepts,
-            use_wk_key_proj=use_wk_key_proj,
         )
         self.layers = nn.ModuleList()
         self.layer_pairs: list[tuple[CPELayerResAG, CPELayerResAG]] = []
@@ -323,6 +332,141 @@ def _cosine_restarts(step: int, warmup: int, total: int, cycles: int) -> float:
     return max(0.0, 0.5 * (1.0 + math.cos(math.pi * ((float(cycles) * prog) % 1.0))))
 
 
+def _train_one_concept(
+    backbone: Backbone,
+    network: CPENetworkResAG,
+    hp: HParams,
+    *,
+    emb_erase: torch.Tensor,
+    emb_neutral: torch.Tensor,
+    emb_uncond: torch.Tensor,
+    emb_anchor_cache: torch.Tensor,
+    gen: torch.Generator,
+) -> tuple[list[float], list[float]]:
+    """Alternate erasing with learning soft prompts that bring the concept back. ``network`` holds one concept."""
+    seq_len, token_dim = emb_neutral.shape[1], emb_neutral.shape[2]
+    adv_prompts = PromptTuningLayer(hp.num_add_prompts, seq_len, token_dim, backbone.device)
+    n_modules = max(1, 2 * len(network.layer_pairs))
+    erase_losses: list[float] = []
+    adv_losses: list[float] = []
+    for stage in range(hp.num_stages):
+        iters_s = hp.factor_init_iter * hp.iterations if stage == 0 else hp.iterations
+        lr_s = hp.factor_init_lr * hp.lr if stage == 0 else hp.lr
+        cycles_s = hp.factor_init_lr_cycle * hp.lr_scheduler_num_cycles if stage == 0 else hp.lr_scheduler_num_cycles
+
+        network.requires_grad_(True)
+        network.train()
+        optimizer = torch.optim.AdamW(network.parameters(), lr=lr_s)
+        sched = torch.optim.lr_scheduler.LambdaLR(
+            optimizer, lr_lambda=lambda st, w=hp.lr_warmup_steps, tot=iters_s, cyc=cycles_s: _cosine_restarts(st, w, tot, cyc)
+        )
+
+        for _ in range(iters_s):
+            optimizer.zero_grad(set_to_none=True)
+            k = int(torch.randint(0, len(emb_erase), (1,), generator=gen, device=backbone.device).item())
+            emb_t = emb_erase[k : k + 1]
+            emb_n = emb_neutral[k : k + 1]
+            anchors_b = sample_mixup_anchors(
+                emb_anchor_cache,
+                hp.sampling_batch_size,
+                noise_scale=hp.noise_scale,
+                mixup=hp.mixup,
+                generator=gen,
+            )
+            emb_adv = adv_prompts.forward_eval(emb_t)
+            n_adv = emb_adv.shape[0]
+            targets = torch.cat([emb_t, emb_adv], dim=0) if n_adv > 0 else emb_t
+            batch_in = torch.cat([targets, emb_n, emb_uncond, anchors_b], dim=0).float()
+
+            loss_ek = torch.tensor(0.0, device=backbone.device)
+            loss_ev = torch.tensor(0.0, device=backbone.device)
+            loss_ak = torch.tensor(0.0, device=backbone.device)
+            loss_av = torch.tensor(0.0, device=backbone.device)
+            loss_adv_k = torch.tensor(0.0, device=backbone.device)
+            loss_adv_v = torch.tensor(0.0, device=backbone.device)
+
+            for pair_idx, (lk, lv) in enumerate(network.layer_pairs):
+                with torch.no_grad():
+                    with network.disabled():
+                        k_org = lk._org_ref[0](batch_in)
+                        v_org = lv._org_ref[0](batch_in)
+                k_stu = lk._org_ref[0](batch_in)
+                v_stu = lv._org_ref[0](batch_in)
+
+                for is_k, stu, org in ((True, k_stu, k_org), (False, v_stu, v_org)):
+                    t_o = org[0:1]
+                    n_o = org[1 + n_adv : 2 + n_adv]
+                    c_o = org[2 + n_adv :]
+                    t_s = stu[0:1]
+                    c_s = stu[2 + n_adv :]
+
+                    lip = (
+                        (network.lipschitz_k[pair_idx].to(stu.device) / float(seq_len))
+                        if is_k
+                        else network.lipschitz_v[pair_idx].to(stu.device)
+                    )
+                    e_term = (lip * ((n_o - t_s) + hp.guidance_scale * (n_o - t_o)) ** 2).mean()
+                    a_term = (lip * (c_o - c_s) ** 2).mean()
+                    if is_k:
+                        loss_ek = loss_ek + e_term
+                        loss_ak = loss_ak + a_term
+                    else:
+                        loss_ev = loss_ev + e_term
+                        loss_av = loss_av + a_term
+
+                    if n_adv > 0:
+                        adv_s = stu[1 : 1 + n_adv]
+                        n_adv_o = n_o.repeat(n_adv, 1, 1)
+                        adv_term = (lip * ((n_adv_o - adv_s) + hp.guidance_scale * (n_o - t_o)) ** 2).mean()
+                        if is_k:
+                            loss_adv_k = loss_adv_k + adv_term
+                        else:
+                            loss_adv_v = loss_adv_v + adv_term
+
+            l_erase = (loss_ek + loss_ev) / float(n_modules)
+            l_anchor = (loss_ak + loss_av) / float(n_modules)
+            l_adv = (loss_adv_k + loss_adv_v) / float(n_modules)
+            total = l_erase + hp.adv_coef * l_adv + hp.pal * l_anchor
+            total.backward()
+            if hp.max_grad_norm > 0:
+                torch.nn.utils.clip_grad_norm_(network.parameters(), hp.max_grad_norm)
+            optimizer.step()
+            sched.step()
+            erase_losses.append(float(total.detach().item()))
+
+        if hp.do_adv_learn:
+            adv_prompts.expand_prompts()
+            network.requires_grad_(False)
+            network.eval()
+            assert adv_prompts.prompts is not None
+            opt_adv = torch.optim.AdamW([adv_prompts.prompts], lr=hp.adv_lr)
+            sched_adv = torch.optim.lr_scheduler.LambdaLR(
+                opt_adv, lr_lambda=lambda st: _cosine_restarts(st, hp.adv_lr_warmup_steps, hp.adv_iters, 1)
+            )
+            for _ in range(hp.adv_iters):
+                opt_adv.zero_grad(set_to_none=True)
+                k = int(torch.randint(0, len(emb_erase), (1,), generator=gen, device=backbone.device).item())
+                emb_t = emb_erase[k : k + 1]
+                emb_adv = adv_prompts.forward_active(emb_t).float()
+                loss_adv_step = torch.tensor(0.0, device=backbone.device)
+                for pair_idx, (lk, lv) in enumerate(network.layer_pairs):
+                    with torch.no_grad():
+                        with network.disabled():
+                            k_to = lk._org_ref[0](emb_t.float()).repeat(emb_adv.shape[0], 1, 1)
+                            v_to = lv._org_ref[0](emb_t.float()).repeat(emb_adv.shape[0], 1, 1)
+                    k_as = lk._org_ref[0](emb_adv)
+                    v_as = lv._org_ref[0](emb_adv)
+                    wk = network.lipschitz_k[pair_idx].to(emb_adv.device) / float(seq_len)
+                    wv = network.lipschitz_v[pair_idx].to(emb_adv.device)
+                    loss_adv_step = loss_adv_step + (wk * (k_as - k_to) ** 2).mean() + (wv * (v_as - v_to) ** 2).mean()
+                loss_adv_step = loss_adv_step / float(n_modules)
+                loss_adv_step.backward()
+                opt_adv.step()
+                sched_adv.step()
+                adv_losses.append(float(loss_adv_step.detach().item()))
+    return erase_losses, adv_losses
+
+
 def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) -> dict[str, Any]:
     """Execute CPE multi-stage residual attention gate unlearning."""
     if not spec.erase:
@@ -337,159 +481,59 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
     backbone.unet.eval()
     backbone.unet.requires_grad_(False)
 
-    network = CPENetworkResAG(
-        backbone.unet,
-        rank=hp.rank,
-        alpha=hp.alpha,
-        gate_rank=hp.gate_rank,
-        n_head=hp.n_head,
-        n_concepts=len(spec.erase),
-        use_wk_key_proj=hp.use_wk_key_proj,
-    ).to(backbone.device)
-    network.attach()
+    def new_network(n_concepts: int) -> CPENetworkResAG:
+        return CPENetworkResAG(
+            backbone.unet, rank=hp.rank, alpha=hp.alpha, gate_rank=hp.gate_rank, n_head=hp.n_head, n_concepts=n_concepts
+        ).to(backbone.device)
 
     anchor_str = spec.anchor if isinstance(spec.anchor, str) else (spec.anchor[0] if spec.anchor else "")
     pool = build_candidate_pool(
         backbone,
         preserve=spec.preserve,
         ignore_special_tokens=True,
-        max_vocab_scan=max(16, hp.max_anchor_pool),
+        max_vocab_scan=hp.max_anchor_pool,
     )[: hp.max_anchor_pool]
-
     with torch.no_grad():
-        emb_erase = torch.cat([backbone.encode([c]).tokens for c in spec.erase], dim=0)  # [N, L, D]
-        emb_neutral = backbone.encode([anchor_str]).tokens  # [1, L, D]
+        emb_uncond = backbone.encode([""]).tokens
+        emb_neutral = torch.cat([backbone.encode([t.replace("{}", anchor_str)]).tokens for t in hp.prompt_templates])
         emb_anchor_cache = torch.cat([backbone.encode([w]).tokens for w in pool], dim=0)
 
-    seq_len, token_dim = emb_neutral.shape[1], emb_neutral.shape[2]
-    adv_prompts = PromptTuningLayer(hp.num_add_prompts, seq_len, token_dim, backbone.device)
-    n_modules = max(1, 2 * len(network.layer_pairs))
+    logger.info(
+        "CPE start | concepts=%s stages=%d iters=%d rank=%d gate_rank=%d anchors=%d",
+        spec.erase, hp.num_stages, hp.iterations, hp.rank, hp.gate_rank, len(pool),
+    )  # fmt: skip
 
+    # Each concept gets its own gate and adapter, trained alone; they are stacked at the end.
     erase_losses: list[float] = []
     adv_losses: list[float] = []
-
-    logger.info(
-        "CPE start | concepts=%s stages=%d iters=%d rank=%d gate_rank=%d do_adv=%s",
-        spec.erase,
-        hp.num_stages,
-        hp.iterations,
-        hp.rank,
-        hp.gate_rank,
-        hp.do_adv_learn,
-    )
-
-    try:
-        for stage in range(hp.num_stages):
-            iters_s = hp.factor_init_iter * hp.iterations if stage == 0 else hp.iterations
-            lr_s = hp.factor_init_lr * hp.lr if stage == 0 else hp.lr
-            cycles_s = hp.factor_init_lr_cycle * hp.lr_scheduler_num_cycles if stage == 0 else hp.lr_scheduler_num_cycles
-
-            network.requires_grad_(True)
-            network.train()
-            optimizer = torch.optim.AdamW(network.parameters(), lr=lr_s)
-            sched = torch.optim.lr_scheduler.LambdaLR(
-                optimizer, lr_lambda=lambda st, w=hp.lr_warmup_steps, tot=iters_s, cyc=cycles_s: _cosine_restarts(st, w, tot, cyc)
+    states: list[dict[str, torch.Tensor]] = []
+    for concept in spec.erase:
+        network = new_network(1)
+        network.attach()
+        try:
+            with torch.no_grad():
+                emb_erase = torch.cat([backbone.encode([t.replace("{}", concept)]).tokens for t in hp.prompt_templates])
+            losses = _train_one_concept(
+                backbone,
+                network,
+                hp,
+                emb_erase=emb_erase,
+                emb_neutral=emb_neutral,
+                emb_uncond=emb_uncond,
+                emb_anchor_cache=emb_anchor_cache,
+                gen=gen,
             )
+        finally:
+            network.detach()
+        erase_losses += losses[0]
+        adv_losses += losses[1]
+        states.append({k: v.detach() for k, v in network.state_dict().items()})
 
-            for _ in range(iters_s):
-                optimizer.zero_grad(set_to_none=True)
-                c_idx = int(torch.randint(0, len(spec.erase), (1,), generator=gen, device=backbone.device).item())
-                emb_t = emb_erase[c_idx : c_idx + 1]
-                anchors_b = sample_mixup_anchors(
-                    emb_anchor_cache,
-                    hp.sampling_batch_size,
-                    noise_scale=hp.noise_scale,
-                    mixup=hp.mixup,
-                    generator=gen,
-                )
-                emb_adv = adv_prompts.forward_eval(emb_t)
-                n_adv = emb_adv.shape[0]
-                targets = torch.cat([emb_t, emb_adv], dim=0) if n_adv > 0 else emb_t
-                batch_in = torch.cat([targets, emb_neutral, anchors_b], dim=0).float()
-
-                loss_ek = torch.tensor(0.0, device=backbone.device)
-                loss_ev = torch.tensor(0.0, device=backbone.device)
-                loss_ak = torch.tensor(0.0, device=backbone.device)
-                loss_av = torch.tensor(0.0, device=backbone.device)
-                loss_adv_k = torch.tensor(0.0, device=backbone.device)
-                loss_adv_v = torch.tensor(0.0, device=backbone.device)
-
-                for pair_idx, (lk, lv) in enumerate(network.layer_pairs):
-                    with torch.no_grad():
-                        with network.disabled():
-                            k_org = lk._org_ref[0](batch_in)
-                            v_org = lv._org_ref[0](batch_in)
-                    k_stu = lk._org_ref[0](batch_in)
-                    v_stu = lv._org_ref[0](batch_in)
-
-                    for is_k, stu, org in ((True, k_stu, k_org), (False, v_stu, v_org)):
-                        t_o = org[0:1]
-                        n_o = org[1 + n_adv : 2 + n_adv]
-                        c_o = org[2 + n_adv :]
-                        t_s = stu[0:1]
-                        c_s = stu[2 + n_adv :]
-
-                        lip = (
-                            (network.lipschitz_k[pair_idx].to(stu.device) / float(seq_len))
-                            if is_k
-                            else network.lipschitz_v[pair_idx].to(stu.device)
-                        )
-                        e_term = (lip * ((n_o - t_s) + hp.guidance_scale * (n_o - t_o)) ** 2).mean()
-                        a_term = (lip * (c_o - c_s) ** 2).mean()
-                        if is_k:
-                            loss_ek = loss_ek + e_term
-                            loss_ak = loss_ak + a_term
-                        else:
-                            loss_ev = loss_ev + e_term
-                            loss_av = loss_av + a_term
-
-                        if n_adv > 0:
-                            adv_s = stu[1 : 1 + n_adv]
-                            n_adv_o = n_o.repeat(n_adv, 1, 1)
-                            adv_term = (lip * ((n_adv_o - adv_s) + hp.guidance_scale * (n_o - t_o)) ** 2).mean()
-                            if is_k:
-                                loss_adv_k = loss_adv_k + adv_term
-                            else:
-                                loss_adv_v = loss_adv_v + adv_term
-
-                l_erase = (loss_ek + loss_ev) / float(n_modules)
-                l_anchor = (loss_ak + loss_av) / float(n_modules)
-                l_adv = (loss_adv_k + loss_adv_v) / float(n_modules)
-                total = l_erase + hp.adv_coef * l_adv + hp.pal * l_anchor
-                total.backward()
-                if hp.max_grad_norm > 0:
-                    torch.nn.utils.clip_grad_norm_(network.parameters(), hp.max_grad_norm)
-                optimizer.step()
-                sched.step()
-                erase_losses.append(float(total.detach().item()))
-
-            if hp.do_adv_learn:
-                adv_prompts.expand_prompts()
-                network.requires_grad_(False)
-                network.eval()
-                assert adv_prompts.prompts is not None
-                opt_adv = torch.optim.AdamW([adv_prompts.prompts], lr=hp.adv_lr)
-                for _ in range(hp.adv_iters):
-                    opt_adv.zero_grad(set_to_none=True)
-                    c_idx = int(torch.randint(0, len(spec.erase), (1,), generator=gen, device=backbone.device).item())
-                    emb_t = emb_erase[c_idx : c_idx + 1]
-                    emb_adv = adv_prompts.forward_active(emb_t).float()
-                    loss_adv_step = torch.tensor(0.0, device=backbone.device)
-                    for pair_idx, (lk, lv) in enumerate(network.layer_pairs):
-                        with torch.no_grad():
-                            with network.disabled():
-                                k_to = lk._org_ref[0](emb_t.float()).repeat(emb_adv.shape[0], 1, 1)
-                                v_to = lv._org_ref[0](emb_t.float()).repeat(emb_adv.shape[0], 1, 1)
-                        k_as = lk._org_ref[0](emb_adv)
-                        v_as = lv._org_ref[0](emb_adv)
-                        wk = network.lipschitz_k[pair_idx].to(emb_adv.device) / float(seq_len)
-                        wv = network.lipschitz_v[pair_idx].to(emb_adv.device)
-                        loss_adv_step = loss_adv_step + (wk * (k_as - k_to) ** 2).mean() + (wv * (v_as - v_to) ** 2).mean()
-                    loss_adv_step = loss_adv_step / float(n_modules)
-                    loss_adv_step.backward()
-                    opt_adv.step()
-                    adv_losses.append(float(loss_adv_step.detach().item()))
-
+    network = new_network(len(spec.erase))
+    network.load_state_dict({k: torch.cat([st[k] for st in states]) for k in states[0]}, strict=True)
+    network.requires_grad_(False)
+    network.attach()
+    try:
         network.eval()
         # Keep CPE gated adapter active on backbone.unet; export complete gated weights cleanly
         lora_state = {

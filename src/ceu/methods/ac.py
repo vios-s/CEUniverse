@@ -1,9 +1,10 @@
 # MIT License — Copyright (c) 2026 CEUniverse authors
-# Clean-room implementation of Ablating Concepts in Text-to-Image Diffusion Models
-# (Kumari et al., ICCV 2023, arXiv:2303.13516).
+# Follows github.com/nupurkmr9/concept-ablation (MIT, commit 7a619d24), the code of "Ablating Concepts
+# in Text-to-Image Diffusion Models" (Kumari et al., ICCV 2023, arXiv:2303.13516).
 """Concept Ablation (AC): model-based and noise-based unlearning with spatial mask weighting."""
 from __future__ import annotations
 
+import functools
 import logging
 import random
 from typing import Any, Literal
@@ -37,7 +38,7 @@ _OBJECT_TEMPLATES: tuple[str, ...] = (
 _STYLE_PREFIXES: tuple[str, ...] = (
     "{scene}, in the style of {target}",
     "in {target}'s style, {scene}",
-    "a painting by {target} depicting {scene}",
+    "in {target}'s style, {scene}",
 )
 
 _STYLE_SCENES: tuple[str, ...] = (
@@ -53,21 +54,23 @@ _STYLE_SCENES: tuple[str, ...] = (
 class HParams(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    selector: TrainParamSelector = "xattn"
+    selector: TrainParamSelector = "text_kv"
     concept_type: Literal["object", "style", "general"] = "object"
     loss_type: Literal["model_based", "noise_based"] = "model_based"
-    steps: int = Field(default=200, ge=1)
-    batch_size: int = Field(default=4, ge=1)
-    lr: float = Field(default=2e-6, gt=0.0)
+    steps: int = Field(default=100, ge=1)
+    batch_size: int = Field(default=8, ge=1)
+    # The authors scale 2e-6 by the total batch size.
+    lr: float = Field(default=1.6e-5, gt=0.0)
     betas: tuple[float, float] = (0.9, 0.999)
     weight_decay: float = Field(default=1e-2, ge=0.0)
     max_grad_norm: float = Field(default=1.0, ge=0.0)
-    num_anchor_samples: int = Field(default=16, ge=1)
+    # Prompts for the anchor images. The paper uses 200, each containing the anchor word (objects) or
+    # describing a painting (styles). Empty: a few built-in templates.
+    anchor_prompts: list[str] = Field(default_factory=list)
+    num_anchor_samples: int = Field(default=1000, ge=1)
     anchor_ddim_steps: int = Field(default=50, ge=1)
     guidance_scale: float = 6.0
     use_scale_crop_mask: bool = True
-    scale_min: float = Field(default=0.8, gt=0.0)
-    scale_max: float = Field(default=1.4, gt=0.0)
     prior_loss_weight: float = Field(default=0.0, ge=0.0)
 
 
@@ -83,17 +86,25 @@ def _resolve_anchor_str(spec: RunSpec, concept_type: str) -> str:
 
 
 def build_ac_prompt_pairs(
-    erase_concept: str, anchor_concept: str, concept_type: Literal["object", "style", "general"]
+    erase_concept: str,
+    anchor_concept: str,
+    concept_type: Literal["object", "style", "general"],
+    anchor_prompts: list[str] | None = None,
 ) -> list[tuple[str, str]]:
     """Construct paired (target_prompt, anchor_prompt) strings for Concept Ablation."""
     if concept_type == "object":
+        if anchor_prompts:
+            missing = [p for p in anchor_prompts if anchor_concept not in p]
+            if not anchor_concept or missing:
+                raise ValueError(f"anchor prompts must contain the anchor {anchor_concept!r}: {missing[:3]}")
+            return [(p.replace(anchor_concept, erase_concept), p) for p in anchor_prompts]
         return [
             (tpl.format(concept=erase_concept), tpl.format(concept=anchor_concept))
             for tpl in _OBJECT_TEMPLATES
         ]
     if concept_type == "style":
         pairs: list[tuple[str, str]] = []
-        for scene in _STYLE_SCENES:
+        for scene in anchor_prompts or _STYLE_SCENES:
             for fmt in _STYLE_PREFIXES:
                 pairs.append((fmt.format(scene=scene, target=erase_concept), scene))
         return pairs
@@ -128,8 +139,23 @@ def augment_latent_with_mask(
     top = rng.randint(0, h - ch)
     left = rng.randint(0, w - cw)
     canvas[:, top : top + ch, left : left + cw] = src
-    mask[:, top : top + ch, left : left + cw] = 1.0
+    # The authors drop a one-latent border from the valid region.
+    mask[:, top + 1 : top + ch - 1, left + 1 : left + cw - 1] = 1.0
     return canvas, mask
+
+
+def sample_scale(rng: random.Random) -> tuple[float, str]:
+    """The authors' resize augmentation: a scale factor and the size words put before the target prompt."""
+    scale = rng.uniform(1 / 3, 1.0) if rng.random() < 0.66 else rng.uniform(1.2, 1.4)
+    if scale < 0.6:
+        return scale, rng.choice(("a far away ", "very small "))
+    if scale > 1.0:
+        return scale, rng.choice(("zoomed in ", "close up "))
+    return scale, ""
+
+
+def _detach_first_token(_mod: nn.Module, _inp: Any, out: torch.Tensor) -> torch.Tensor:
+    return torch.cat([out[:, :1].detach(), out[:, 1:]], dim=1)
 
 
 @torch.no_grad()
@@ -141,6 +167,7 @@ def _sample_anchor_latent_bank(
     ddim_steps: int,
     guidance_scale: float,
     seed: int,
+    batch_size: int = 8,
 ) -> tuple[torch.Tensor, list[int]]:
     ddim: DDIMScheduler = make_esd_ddim_scheduler(
         backbone.scheduler.config, ddim_steps, backbone.device
@@ -158,23 +185,19 @@ def _sample_anchor_latent_bank(
     was_training = backbone.unet.training
     backbone.unet.eval()
     try:
-        for i in range(num_samples):
-            p_idx = i % len(anchor_prompts)
-            cond = cond_cache[anchor_prompts[p_idx]]
-            cond_pair = torch.cat([uncond, cond], dim=0)
-            latents = (
-                torch.randn((1, in_c, sp, sp), generator=gen, dtype=backbone.dtype).to(
-                    backbone.device
-                )
-                * float(ddim.init_noise_sigma)
-            )
+        for start in range(0, num_samples, batch_size):
+            idx = [i % len(anchor_prompts) for i in range(start, min(start + batch_size, num_samples))]
+            cond = torch.cat([cond_cache[anchor_prompts[i]] for i in idx])
+            cond_pair = torch.cat([uncond.expand_as(cond), cond], dim=0)
+            latents = torch.randn((len(idx), in_c, sp, sp), generator=gen, dtype=backbone.dtype).to(backbone.device)
+            latents = latents * float(ddim.init_noise_sigma)
             for ts in ddim.timesteps:
                 lat_in = ddim.scale_model_input(latents.repeat(2, 1, 1, 1), ts)
                 u_out, c_out = backbone.unet(lat_in, ts, encoder_hidden_states=cond_pair).sample.chunk(2)
                 pred = cfg_combine(u_out, c_out, guidance_scale)
                 latents = ddim.step(pred, ts, latents, eta=0.0).prev_sample
-            bank.append(latents.squeeze(0).detach())
-            prompt_indices.append(p_idx)
+            bank.extend(latents.detach())
+            prompt_indices.extend(idx)
     finally:
         backbone.unet.train(was_training)
     return torch.stack(bank, dim=0), prompt_indices
@@ -227,7 +250,7 @@ def run(
 ) -> dict[str, Any]:
     """Run Concept Ablation (AC) fine-tuning on backbone.unet."""
     anchor_str = _resolve_anchor_str(spec, hp.concept_type)
-    pairs = build_ac_prompt_pairs(spec.erase[0], anchor_str, hp.concept_type)
+    pairs = build_ac_prompt_pairs(spec.erase[0], anchor_str, hp.concept_type, hp.anchor_prompts)
     unique_anchors = [anchor_p for _, anchor_p in pairs]
 
     z0_bank, bank_pair_indices = _sample_anchor_latent_bank(
@@ -242,10 +265,14 @@ def run(
     selected_names, trainable_params = configure_trainable_params(backbone, hp.selector)
     before_cpu = snapshot_parameters_cpu(backbone)
 
-    all_pair_prompts = sorted({p for pair in pairs for p in pair})
-    cond_cache = {p: backbone.encode([p], grad=False).tokens.detach().squeeze(0) for p in all_pair_prompts}
+    encode = functools.lru_cache(maxsize=None)(lambda p: backbone.encode([p], grad=False).tokens.detach().squeeze(0))
+    hooks = [
+        m.register_forward_hook(_detach_first_token)
+        for n, m in backbone.unet.named_modules()
+        if n.endswith(("attn2.to_k", "attn2.to_v"))
+    ]
 
-    optimizer = torch.optim.Adam(
+    optimizer = torch.optim.AdamW(
         trainable_params, lr=hp.lr, betas=hp.betas, weight_decay=hp.weight_decay
     )
     rng = random.Random(spec.seed + 1)
@@ -265,15 +292,16 @@ def run(
             target_p, anchor_p = pairs[pair_idx]
             z0_item = z0_bank[bank_idx]
             if hp.use_scale_crop_mask:
-                scale = rng.uniform(min(hp.scale_min, hp.scale_max), max(hp.scale_min, hp.scale_max))
+                scale, size_words = sample_scale(rng)
+                target_p = size_words + target_p
                 z0_aug, mask_item = augment_latent_with_mask(z0_item, scale, rng)
             else:
                 z0_aug = z0_item
                 mask_item = torch.ones((1, z0_item.shape[1], z0_item.shape[2]), device=z0_item.device)
             z0_list.append(z0_aug)
             mask_list.append(mask_item)
-            target_list.append(cond_cache[target_p])
-            anchor_list.append(cond_cache[anchor_p])
+            target_list.append(encode(target_p))
+            anchor_list.append(encode(anchor_p))
 
         z0_batch = torch.stack(z0_list, dim=0)
         mask_batch = torch.stack(mask_list, dim=0)
@@ -309,6 +337,8 @@ def run(
         if step_idx == 0 or (step_idx + 1) % max(1, hp.steps // 10) == 0 or step_idx + 1 == hp.steps:
             logger.info("step=%d/%d loss=%.6f", step_idx + 1, hp.steps, loss_f)
 
+    for h in hooks:
+        h.remove()
     edit_stats = summarize_parameter_edits(before_cpu, backbone, selected_names)
     backbone.unet.eval()
     return {

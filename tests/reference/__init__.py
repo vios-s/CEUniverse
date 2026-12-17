@@ -1,2 +1,2 @@
 # MIT License — Copyright (c) 2026 CEUniverse authors
-"""Literal transcriptions of original update rules used strictly as unit-test oracles."""
+"""Unit-test oracles. Each file states whether it is transcribed or derived independently."""

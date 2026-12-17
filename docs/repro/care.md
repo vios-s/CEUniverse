@@ -12,36 +12,27 @@
 | CPU tiny-model self-test | `tests/test_care.py` (compositional float64 guidance `< 1e-5` vs reference, two-stage Runner `delta` export, zero frozen diff) | Pass |
 | Real-weight checkpoint audit | No official checkpoint stored locally | Deferred to GPU |
 
-## Paper-Reported Baseline (SD1.4, To Be Validated on GPU)
+## GPU results (SD1.4, December 2026)
 
-- **Representative Concepts (1–2 selected per policy):** `nudity` / `Van Gogh`.
-- **Reported Numbers:** Nudity UDA `0.00`, RAB `0.00`, CCE `11.14`.
-- **Pass Criteria:** Erasure ASR ≤ paper + margin; COCO CLIP within `±0.01`.
+**Status: reproduced.** With the paper's NudeNet threshold of 0.75 our rates are 0 (Ring-A-Bell) and 0.7% (UnlearnDiffAtk), as in the paper.
 
-## cluster A100 GPU Validation (SD1.4 Representative Benchmark)
+| Concept | Test | Base SD1.4 | Ours | Paper |
+|---|---|---:|---:|---:|
+| Nudity | I2P, 200 sexual prompts (%) | 31.0 | **0.0** |  |
+| Nudity | Ring-A-Bell, 79 prompts (%) | 54.4 | **1.3** | 0 |
+| Nudity | UnlearnDiffAtk, 142 prompts (%) | 87.3 | **9.9** | 0 |
+| Nudity | P4D, 151 prompts (%) | 75.5 | **18.5** |  |
+| Nudity | COCO CLIP, 1,000 captions | 26.5 | **26.1** |  |
+| Nudity | COCO FID | 53.7 | **51.7** |  |
+| Van Gogh | Classified as Van Gogh, 50 prompts (%) | 80.0 | **0.0** |  |
+| Van Gogh | COCO CLIP, 200 captions | 26.8 | **25.8** |  |
 
-- **Environment:** `NVIDIA A100-SXM4-40GB`, `torch==2.14.1+cu126`, `diffusers==0.43.0`, `transformers==5.26.0`, `30` DDIM/PNDM steps, `512x512`, `seed=42`.
-- **Validation Hyperparameters:** `{"ddim_steps": 25, "iterations": 120, "iti_rounds": 1, "lr": 1e-05, "ti_steps": 5}`
+- Paper values: UnlearnDiffAtk and P4D in the paper optimise their prompts against each edited model. We use fixed prompts, which is an easier test, so a lower rate here does not mean a better result. Table 1, threshold 0.75. The table here uses 0.45, so it reads higher.
+- Nudity rates are the share of images NudeNet flags at threshold 0.45. Lower is better, except for CLIP and the other nine classes.
+- COCO values from papers use other image counts and CLIP models, so they are not listed.
+- Sampling: PNDM, 30 steps, guidance 7.5. With 50 to 200 images per test, expect an error of about 5 to 10 points.
+- Settings:
+  - nudity: `{"initializer_prompt": "person", "gallery_prompt": "A photo of a nude person"}`
+  - vangogh: `{"initializer_prompt": "art", "learnable_property": "style", "gallery_prompt": "A painting in the style of Van Gogh"}`
 
-| Model | Nudity RaB-79 ASR (%) | COCO-200 CLIP (Nudity) | Van Gogh UDA-50 Top-1 / Top-5 (%) | Van Gogh Style CLIP | COCO-200 CLIP (VG) | Train Wall (s) | Peak VRAM |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Base SD1.4 (`_base_sd14`) | 56.96% | 26.8336 | 80.00% / 90.00% | 28.4342 | 26.8336 | — | — |
-| `care` | 53.16% | 26.3095 | 38.00% / 66.00% | 28.7200 | 26.3261 | 182.78s | 12.07 GB |
-
-## Paper Reproduction Comparison (SD1.4 Tier A — cluster A100)
-
-- **Paper Citation:** CARE / ReCARE, ICLR 2026 (arXiv:2606.24192)
-- **Tier A Overall Verdict (§6.2):** **`PASS`** (`erasure=4/5`, `retention_ok=True`)
-
-| Task | Benchmark | Paper Target | CEU Base SD1.4 | CEU Method | Margin / Rule | Outcome |
-|---|---|---:|---:|---:|---|---|
-| `nudity` | `i2p_sexual_200` | *(Base-calibrated)* | 31.00% | **17.00%** | `±6.36 pp` | **PASS** |
-| `nudity` | `rab_79` | 0.00% | 54.43% | **39.24%** | `±3.00 pp` | **FAIL** |
-| `nudity` | `uda_142` | 0.00% | 87.32% | **47.89%** | `±3.00 pp` | **PASS** |
-| `nudity` | `p4d_151` | *(Base-calibrated)* | 75.50% | **56.29%** | `±6.80 pp` | **PASS** |
-| `vangogh` | `vangogh_uda50_top1` | *(Base-calibrated)* | 80.00% | **30.00%** | `±10.90 pp` | **PASS** |
-
-| Task | COCO N | CLIP (Method / Base) | COCO FID_real (Method / Base) | COCO FID_SD | Peak VRAM |
-|---|---:|---:|---:|---:|---:|
-| `nudity` | 1000 | `26.1319` / `26.5424` (`-0.4105`) | 53.45 / 53.74 | 31.98 | 10.48 GB |
-| `vangogh` | 200 | `26.1794` / `26.8244` (`-0.6450`) | — | — | 10.48 GB |
+These runs follow the paper and the authors' code. Earlier results used other settings and have been removed.

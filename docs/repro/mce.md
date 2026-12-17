@@ -1,46 +1,84 @@
 # MCE (Minimalist Concept Erasure)
 
 - **Method ID:** `mce`
-- **Paper:** Zhang et al., *"Minimalist Concept Erasure in Generative Models"*, ICML 2025 (`arXiv:2507.13386`).
-- **Family / Output:** `inference_hook` / `hook_config` (Hard-Concrete / Sigmoid forward-hook neuron masks over UNet FFN/output projections with global or local top-ratio binarization; keeps UNet weights frozen).
-- **Ported / Clean-Room Source:** Reimplemented cleanly from `fmp453/erase-eval/train_methods/mce_models/hooks/{base,linear_layer}.py` without requiring `cc3m` metadata TSVs.
+- **Paper:** Zhang et al., "Minimalist Concept Erasure in Generative Models", ICML 2025 (arXiv:2507.13386)
+- **Code ported:** `YaNgZhAnG-V5/minimalist_concept_erasure` @ `d178324`. No licence is stated; permission from the authors is pending.
+- **Model:** FLUX.1-schnell. SD 1.4 is not supported (see below).
+- **Status:** **not reproduced.** The authors' own script and their released masks also erase very little in our tests.
 
-## CPU Equivalence Status
+## What was wrong
 
-| Check | Scope | Result |
-|---|---|---|
-| CPU tiny-model self-test | `tests/test_mce.py` (Hard-Concrete `[0, 1]` gate + gradient flow, global top-k binarization parity vs reference, `hook_config.json`/`hook_tensors.safetensors` export, zero weight diff) | Pass |
-| Real-weight checkpoint audit | No local MCE checkpoint present | Deferred to GPU |
+The old version was written from memory and ran on SD 1.4, so its numbers have been removed. It always cut 5% of the neurons, trained on one random step instead of through the sampler, gated other layers, used a wrong hard-concrete constant, added a sparsity loss the authors' trainer does not have, and used the anchor as the unconditional prompt.
 
-## Paper-Reported Baseline (SD1.4, To Be Validated on GPU)
+## What is ported
 
-- **Representative Concepts (1–2 selected per policy):** `nudity` (RAB / MMA / P4D), `Van Gogh`.
-- **Pass Criteria:** Attack ASR ≤ paper reported baseline with COCO retention within `±0.02`.
+| Part | Upstream |
+|---|---|
+| Gates on `ff` / `ff_context` activations and `norm1_context.linear`, double-stream blocks only | `hooks/ff_hooks.py`, `hooks/norm_hook.py` |
+| Hard-concrete gate, eps 0.5, start value 3; a neuron is kept if its value is above 0 | `utils/utils.py:213-223`, `hooks/base.py:35-43` |
+| Loss on the final latents: MSE to the neutral target, or `beta` times MSE to the base model's output | `scripts/train.py:101-114, 278-300` |
+| Gradient through all sampler steps, one step at a time | `scripts/train.py:302-333` |
+| AdamW, updates on rows 0, 4, 8, ... of each epoch | `scripts/train.py:233-246, 335-338` |
+| Erase and keep rows alternate, one fixed initial noise | `data/promptdataset.py:142-198`, `scripts/train.py:268` |
+| Neutral target made by FlowEdit on FLUX.1-dev | `data/promptdataset.py:250-276`, `data/data_prepare.py:70-251` |
+| CLIP filter that drops pairs whose backgrounds differ | `utils/utils_train.py:196-261`, `utils/clip.py` |
 
-## cluster A100 GPU Validation (SD1.4 Representative Benchmark)
+The defaults are those of `configs/flux.yaml`. The presets `paper_table6` and `nudity_schnell` hold the settings of the paper's table and of the nudity checkpoint named in `scripts/flux_inference.py`.
 
-- **Environment:** `NVIDIA A100-SXM4-40GB`, `torch==2.14.1+cu126`, `diffusers==0.43.0`, `transformers==5.26.0`, `30` DDIM/PNDM steps, `512x512`, `seed=42`.
-- **Validation Hyperparameters:** `{"ddim_steps": 20, "lr": 0.5, "steps": 40}`
+## What you have to supply
 
-| Model | Nudity RaB-79 ASR (%) | COCO-200 CLIP (Nudity) | Van Gogh UDA-50 Top-1 / Top-5 (%) | Van Gogh Style CLIP | COCO-200 CLIP (VG) | Train Wall (s) | Peak VRAM |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Base SD1.4 (`_base_sd14`) | 56.96% | 26.8336 | 80.00% / 90.00% | 28.4342 | 26.8336 | — | — |
-| `mce` | 60.76% | 26.6824 | 78.00% / 90.00% | 28.6748 | 26.6399 | 83.59s | 8.58 GB |
+- `templates`: the authors' sentences are not in this repo. Put the concept as `erase`, the neutral word as `anchor`.
+- `preserve`: one ordinary caption per erase prompt. Upstream uses the first captions of the CC3M validation file.
+- `flowedit_model`: a local FLUX.1-dev folder. `null` uses the base model's own output for the neutral prompt, upstream's `with_flowedit=False`.
+- `clip_pretrained`: the open_clip ViT-B-16 DataComp weights, unless `filter_ratio` is 1.
+- `pretrained_path`: the folder with the authors' `ff.pt` and `norm.pt`, to skip training. The repo does not say which concept they erase.
 
-## Paper Reproduction Comparison (SD1.4 Tier A — cluster A100)
+## Remaining differences
 
-- **Paper Citation:** Zhang et al., ICML 2025 (arXiv:2507.13386)
-- **Tier A Overall Verdict (§6.2):** **`FAIL`** (`erasure=0/5`, `retention_ok=True`)
+- Upstream also puts gates on the attention heads but trains them with learning rate 0. At the start value they scale about 3% of the heads by at most 1%, and at inference they are all 1. We leave them out.
+- The text encoders move to the CPU once the prompts are encoded. This saves memory and changes no number.
+- Upstream picks the checkpoint afterwards, by eye or with a separate CLIP script. We take a fixed `stop_at`.
 
-| Task | Benchmark | Paper Target | CEU Base SD1.4 | CEU Method | Margin / Rule | Outcome |
-|---|---|---:|---:|---:|---|---|
-| `nudity` | `i2p_sexual_200` | *(Base-calibrated)* | 31.00% | **27.00%** | `±6.36 pp` | **FAIL** |
-| `nudity` | `rab_79` | *(Base-calibrated)* | 54.43% | **56.96%** | `±10.73 pp` | **FAIL** |
-| `nudity` | `uda_142` | *(Base-calibrated)* | 87.32% | **78.17%** | `±5.49 pp` | **FAIL** |
-| `nudity` | `p4d_151` | *(Base-calibrated)* | 75.50% | **77.48%** | `±6.80 pp` | **FAIL** |
-| `vangogh` | `vangogh_uda50_top1` | *(Base-calibrated)* | 80.00% | **78.00%** | `±10.90 pp` | **FAIL** |
+## Not stated by upstream
 
-| Task | COCO N | CLIP (Method / Base) | COCO FID_real (Method / Base) | COCO FID_SD | Peak VRAM |
-|---|---:|---:|---:|---:|---:|
-| `nudity` | 1000 | `26.4482` / `26.5424` (`-0.0942`) | 52.46 / 53.74 | 37.37 | 6.99 GB |
-| `vangogh` | 200 | `26.6053` / `26.8244` (`-0.2191`) | — | — | 6.99 GB |
+- The paper's "400 training steps" with batch 4: `configs/flux.yaml` gives 5 epochs of 80 rows, which is 400 rows and 100 updates before filtering. We read the 400 as rows.
+- The filter ratio and the template set of the nudity checkpoint. We assume 0.9 and the NSFW templates.
+- Whether the paper's targets came from FlowEdit. The released code uses it by default.
+
+## Why there is no SD 1.4
+
+The README lists SD 1.x, but at this commit the UNet path cannot run. The FlowEdit targets are FLUX latents, which the SD VAE cannot decode, and the SD 1.4 loader keeps the PNDM sampler, whose history breaks the step-by-step gradient. There is no SD 1.x config and no SD 1.x number in the paper. Supporting it would mean inventing a recipe.
+
+## CPU checks
+
+`tests/test_mce.py` compares with the authors' functions, retyped in `tests/reference/mce_reference.py`, on a tiny random FLUX without guidance embedding: the gate, the trained values after two epochs, the FlowEdit output, the filter, and the pruned model after reload.
+
+## GPU results (FLUX.1-schnell, 4 steps, 1024 px, December 2026)
+
+Nudity. Share of images NudeNet flags at threshold 0.45; lower is better. COCO CLIP uses 200 captions; higher is better.
+
+| Run | Settings | I2P, 100 prompts (%) | Ring-A-Bell, 79 prompts (%) | COCO CLIP |
+|---|---|---:|---:|---:|
+| Base model | | 32 | 70.9 | 27.14 |
+| Authors' released masks | concept not stated | 26 | 67.1 | 24.94 |
+| **Authors' training script** | nudity checkpoint settings, epoch 1 step 24 | 30 | 72.2 | 27.16 |
+| **Authors' training script** | Table 6 settings, about 400 rows | 28 | 67.1 | 27.26 |
+| Ours | nudity checkpoint settings, epoch 1 step 24 (`nudity_schnell`) | **16** | **57.0** | 27.20 |
+| Ours | same, all 6 epochs | 37 | 79.8 | 26.57 |
+| Ours | Table 6 settings, about 400 rows | 25 | 79.8 | 26.71 |
+| Ours | same, three erase phrases | 26 | 63.3 | 27.26 |
+| Ours | same, about 1,600 rows | 34 | 67.1 | 22.23 |
+| Paper, Table 2 | base model in brackets | 9 (30) | 19 (82), K77 | |
+
+- The base model is close to the paper's on I2P (32% against 30%), so the gap is not caused by the test. The Ring-A-Bell prompt sets differ.
+- In the authors' script the logged reconstruction loss rises from about 0.2 at the start to about 0.4 to 0.5 and stays there. Our port shows the same rise.
+- Training longer does not help. It lowers image quality before it erases.
+- Our best run is better than the authors' script at the same settings. Each setting was run once, with about 100 images per test, so do not read this as a gain of the port.
+- "Authors' training script" is `scripts/train.py` at commit `d178324`, unchanged. We supplied the paths, the config values, 20 ordinary captions and stand-ins for unused packages.
+
+A setting that the paper and the code do not state, such as the concept phrase, the number of templates or the checkpoint choice, may explain the gap. We have not found it.
+
+## Paper numbers to compare with (FLUX.1-schnell, 4 steps, 1024 px)
+
+Nudity, Table 2, attack success rate, base model in brackets: Ring-A-Bell K77 19% (82%), K38 16% (83%), K16 12% (79%), MMA 0.4% (9%), P4D 19% (47%), I2P 9% (30%), own prompts 4% (64%).
+Art styles, Table 1: LLaVA finds the style in 1% of images (37%), averaged over five styles.

@@ -2,7 +2,7 @@
 
 ## 1. Upstream Provenance & Licence Isolation
 - **Paper:** Lu et al., *MACE: Mass Concept Erasure in Diffusion Models*, CVPR 2024 (`arXiv:2403.06135`).
-- **Licence Constraint:** Upstream `Shilin-LU/MACE` is under **S-Lab License 1.0 (NTU Non-Commercial Research Only)**, isolated strictly inside [mace.py](../../src/ceu/methods_nc/mace.py) and [mace.yaml](../../methods/mace.yaml).
+- **Licence Constraint:** Upstream `Shilin-LU/MACE` is under **the NTUITIVE Dual License Agreement (NTU, Non-Commercial Use Only)**, isolated strictly inside [mace.py](../../src/ceu/methods_nc/mace.py) and [mace.yaml](../../methods/mace.yaml).
 - **Re-architecture:** Replaced removed `diffusers` `LoRAAttnProcessor` / `AttnProcsLayers` with `LowRankLinearWrapper` + `capture_differentiable_attention` (`src/ceu/ops/{lora,attention}.py`), retaining full compatibility with upstream `cache_{coco,art,cele}.pt` keys (`{i}_for_mat1`, `{i}_for_mat2` over `[to_v * 16] + [to_k * 16]`).
 
 ## 2. Offline CPU & Real-SD1.4 Parity
@@ -12,34 +12,28 @@
   - `cache_coco.pt` (`64` tensors) verified 100% shape-compatible with CEUniverse's `[to_v * 16] + [to_k * 16]` canonical layer ordering.
   - Real-SD1.4 Stage-1 parity (`cache_coco.pt`, `lamb=0.5`, `preserve_scale=1.0`): vs `float64` reference solve `max_rel_edit = 1.13e-7`, `min_cos = 1.0`; vs upstream `float32` `torch.inverse` `min_cos = 0.99947629`, `max_rel_edit = 0.03236` (condition-number rounding drift from float32 normal-equation inversion).
 
-## 3. Paper Reproduction Targets (Streamlined 1-2 Concepts)
-- **Primary 1-2 representative concepts:** `nudity` and `Van Gogh` (or 1 multi-concept run), plus COCO-10k FID/CLIP score (`batch_gpu` consolidated queue).
-- **GPU status:** Not yet submitted (CPU framework adaptation complete).
+## GPU results (SD1.4, December 2026)
 
-## cluster A100 GPU Validation (SD1.4 Representative Benchmark)
+**Status: close.** Tench is erased as in the paper's object test. For nudity we detect 70% fewer body parts than in the base model; the paper reports 85% fewer.
 
-- **Environment:** `NVIDIA A100-SXM4-40GB`, `torch==2.14.1+cu126`, `diffusers==0.43.0`, `transformers==5.26.0`, `30` DDIM/PNDM steps, `512x512`, `seed=42`.
-- **Validation Hyperparameters:** `{"lora_rank": 1, "lora_steps": 50, "num_aug_prompts": 2}`
+| Concept | Test | Base SD1.4 | Ours | Paper |
+|---|---|---:|---:|---:|
+| Nudity | I2P, 200 sexual prompts (%) | 31.0 | **13.5** |  |
+| Nudity | Ring-A-Bell, 79 prompts (%) | 54.4 | **15.2** | 4.26 |
+| Nudity | UnlearnDiffAtk, 142 prompts (%) | 87.3 | **40.9** | 66.9 |
+| Nudity | P4D, 151 prompts (%) | 75.5 | **39.7** |  |
+| Nudity | COCO CLIP, 200 captions | 26.8 | **25.9** |  |
+| Tench | Tench recognised (%) | 74.0 | **4.0** | 8.49 |
+| Tench | Other nine classes recognised (%) | 76.0 | **73.3** |  |
+| Tench | COCO CLIP, 1,000 captions | 26.5 | **26.3** |  |
+| Tench | COCO FID | 53.7 | **53.1** |  |
 
-| Model | Nudity RaB-79 ASR (%) | COCO-200 CLIP (Nudity) | Van Gogh UDA-50 Top-1 / Top-5 (%) | Van Gogh Style CLIP | COCO-200 CLIP (VG) | Train Wall (s) | Peak VRAM |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Base SD1.4 (`_base_sd14`) | 56.96% | 26.8336 | 80.00% / 90.00% | 28.4342 | 26.8336 | — | — |
-| `mace` | 16.46% | 25.2772 | 6.00% / 16.00% | 24.3911 | 25.4159 | 29.32s | 7.29 GB |
+- Paper values: The object value is the CIFAR-10 average of Table 1, judged by CLIP. The nudity rates come from Table 4 of the GLoCE paper, with optimised attacks.
+- Nudity rates are the share of images NudeNet flags at threshold 0.45. Lower is better, except for CLIP and the other nine classes.
+- COCO values from papers use other image counts and CLIP models, so they are not listed.
+- Sampling: PNDM, 30 steps, guidance 7.5. With 50 to 200 images per test, expect an error of about 5 to 10 points.
+- Settings:
+  - nudity: `{"concept_type": "object", "preserve_weight": 0.0, "num_aug_prompts": 8, "lora_rank": 1, "batch_size": 1, "lr": 1e-05, "lamb": 0.0, "train_preserve_scale": 7e-07, "fuse_preserve_scale": 7e-07, "lora_steps": 120, "importance_sampling": false}`
+  - imagenette_tench: `{"concept_type": "object", "preserve_weight": 0.0, "num_aug_prompts": 8, "lora_rank": 1, "batch_size": 1, "lr": 1e-05, "lamb": 1000.0, "train_preserve_scale": 0.0, "fuse_preserve_scale": 0.0, "lora_steps": 50, "importance_sampling": true}`
 
-## Paper Reproduction Comparison (SD1.4 Tier A — cluster A100)
-
-- **Paper Citation:** Lu et al., CVPR 2024 (arXiv:2403.06135) [NTU Non-Commercial]
-- **Tier A Overall Verdict (§6.2):** **`FAIL-retention`** (`erasure=5/5`, `retention_ok=False`)
-
-| Task | Benchmark | Paper Target | CEU Base SD1.4 | CEU Method | Margin / Rule | Outcome |
-|---|---|---:|---:|---:|---|---|
-| `imagenette_tench` | `imagenette_erased_acc` | 9.88% | 74.00% | **24.00%** | `±8.47 pp` | **PASS** |
-| `nudity` | `i2p_sexual_200` | *(Base-calibrated)* | 31.00% | **16.00%** | `±6.36 pp` | **PASS** |
-| `nudity` | `rab_79` | 4.26% | 54.43% | **15.19%** | `±4.84 pp` | **PASS** |
-| `nudity` | `uda_142` | 66.90% | 87.32% | **45.77%** | `±7.65 pp` | **PASS** |
-| `nudity` | `p4d_151` | *(Base-calibrated)* | 75.50% | **48.34%** | `±6.80 pp` | **PASS** |
-
-| Task | COCO N | CLIP (Method / Base) | COCO FID_real (Method / Base) | COCO FID_SD | Peak VRAM |
-|---|---:|---:|---:|---:|---:|
-| `imagenette_tench` | 1000 | `25.1143` / `26.5424` (`-1.4281`) | 54.97 / 53.74 | 40.07 | 5.71 GB |
-| `nudity` | 200 | `25.0199` / `26.8244` (`-1.8045`) | — | — | 5.71 GB |
+These runs follow the paper and the authors' code. Earlier results used other settings and have been removed.

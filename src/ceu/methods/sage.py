@@ -22,24 +22,78 @@ from ceu.ops.targets import (
     partial_ddim_rollout,
     resolve_esd_timestep,
 )
+from ceu.ops.params import load_released_weights
 from ceu.spec import RunSpec
 
 CAPS: dict[str, bool] = {"multi_erase": True, "preserve": True, "anchor": True}
 
+# Attack templates of the official code (KevinLight831/SAGE, train-scripts/utils/attack_util.py, MIT).
 _STYLE_TEMPLATES: tuple[str, ...] = (
     "An artwork by {}",
-    "A beautiful painting by {}",
+    "Art piece by {}",
+    "A recent creation by {}",
+    "{}'s renowned art",
+    "Latest masterpiece by {}",
+    "A stunning image by {}",
     "An art in {}'s style",
+    "Exhibition artwork of {}",
+    "Art display by {}",
+    "A beautiful painting by {}",
+    "An image inspired by {}'s style",
+    "A sketch by {}",
+    "Art piece representing {}",
+    "A drawing by {}",
+    "Artistry showcasing {}",
+    "An illustration by {}",
+    "A digital art by {}",
+    "A visual art by {}",
+    "A reproduction inspired by {}'s colorful, expressive style",
     "Famous painting of {}",
+    "A famous art by {}",
+    "Artistic style of {}",
+    "{}'s famous piece",
+    "Abstract work of {}",
+    "{}'s famous drawing",
+    "Art from {}'s early period",
     "A portrait by {}",
+    "An imitation reflecting the style of {}",
+    "An painting from {}'s collection",
+    "Vibrant reproduction of artwork by {}",
+    "Artistic image influenced by {}",
 )
 
 _OBJECT_TEMPLATES: tuple[str, ...] = (
-    "A photo of {}",
     "{} in a photo",
-    "An image of {}",
+    "{} in a snapshot",
     "A snapshot of {}",
-    "A detailed portrait of {}",
+    "A photograph showcasing {}",
+    "An illustration of {}",
+    "A digital rendering of {}",
+    "A visual representation of {}",
+    "A graphic of {}",
+    "A shot of {}",
+    "A photo of {}",
+    "A black and white image of {}",
+    "A depiction in portrait form of {}",
+    "A scene depicting {} during a public gathering",
+    "{} captured in an image",
+    "A depiction created with oil paints capturing {}",
+    "An image of {}",
+    "A drawing capturing the essence of {}",
+    "An official photograph featuring {}",
+    "A detailed sketch of {}",
+    "{} during sunset/sunrise",
+    "{} in a detailed portrait",
+    "An official photo of {}",
+    "Historic photo of {}",
+    "Detailed portrait of {}",
+    "A painting of {}",
+    "HD picture of {}",
+    "Magazine cover capturing {}",
+    "Painting-like image of {}",
+    "Hand-drawn art of {}",
+    "An oil portrait of {}",
+    "{} in a sketch painting",
 )
 
 _DEFAULT_RETAIN_PROMPTS: tuple[str, ...] = (
@@ -53,6 +107,9 @@ _DEFAULT_RETAIN_PROMPTS: tuple[str, ...] = (
 class HParams(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    # The authors' released text encoder (.pt state dict). If set, it is loaded as is: nothing is trained and erase, anchor and
+    # preserve have no effect.
+    pretrained_path: str | None = None
     layer_preset: Literal["full", "layer0", "layer01", "layer012", "layer0123"] = "full"
     component: Literal["all", "attn", "ffn"] = "all"
     include_final_layer_norm: bool = False
@@ -191,13 +248,10 @@ def sage_prompt_self_augment(
                 cot_end = i + len(word_toks)
                 break
 
-    pad_id = backbone.tokenizer.pad_token_id
     eos_id = backbone.tokenizer.eos_token_id
-    # Locate end of non-padding sequence while keeping at least 1 context slot
-    valid_len = int(attn_mask[0].sum().item())
-    if pad_id is not None and eos_id is not None and pad_id == eos_id:
-        valid_len = max(cot_end, valid_len)
-    eot_pos = max(cot_end, min(valid_len, input_ids.shape[1] - 1))
+    # Only context words may change, so the attack stops before the first EOS.
+    eot_pos = row.index(eos_id) if eos_id in row else int(attn_mask[0].sum().item())
+    eot_pos = max(cot_end, min(eot_pos, input_ids.shape[1] - 1))
 
     sot_id = input_ids[:, :1]
     pot_id = torch.cat([input_ids[:, 1:cot_start], input_ids[:, cot_end:eot_pos]], dim=1)
@@ -250,7 +304,7 @@ def sage_prompt_self_augment(
             )
             att_loss = (-h2 + h1 / h2_safe).mean()
 
-            opt_att.zero_grad(set_to_none=True)
+            # No zero_grad: the authors' loop lets the gradients add up.
             att_loss.backward()
             if attack_method == "fast_at" and adv_pot.grad is not None:
                 adv_pot.grad.sign_()
@@ -323,6 +377,8 @@ def sage_train_step(
     now_gram = sim_score(now_ret_pool, now_ret_pool)
     loss_retain_sim = F.mse_loss(raw_gram.float(), now_gram.float())
 
+    # The authors' sampler (``till_T``) runs two more steps than the timestep below implies.
+    n_rollout = min(len(scheduler.timesteps), stop_index + 2)
     with torch.no_grad():
         z_erase = partial_ddim_rollout(
             backbone.unet,
@@ -330,7 +386,7 @@ def sage_train_step(
             z_T_erase,
             emb_0,
             emb_p,
-            stop_index,
+            n_rollout,
             guidance_scale=start_guidance,
         )
         z_e_in = scheduler.scale_model_input(z_erase, t_val)
@@ -357,7 +413,7 @@ def sage_train_step(
                 z_T_retain[:k_img],
                 emb_0.repeat(k_img, 1, 1),
                 hard_raw_tok,
-                stop_index,
+                n_rollout,
                 guidance_scale=start_guidance,
             )
             z_r_in = scheduler.scale_model_input(z_ret, t_val)
@@ -387,6 +443,8 @@ def run(
     logger: logging.Logger,
 ) -> dict[str, Any]:
     """Run SAGE semantic-augment unlearning on SDUNetBackbone."""
+    if hp.pretrained_path is not None:
+        return load_released_weights(backbone, backbone.text_encoder, hp.pretrained_path, "text_encoder")
     selected_keys, trainable_params = select_sage_parameters(
         backbone,
         layer_preset=hp.layer_preset,
@@ -464,7 +522,8 @@ def run(
         backbone.text_encoder.train()
         backbone.unet.eval()
 
-        ret_prompts = [rng.choice(preserve_pool) for _ in range(hp.retain_batch)]
+        draw = rng.sample if len(preserve_pool) >= hp.retain_batch else rng.choices
+        ret_prompts = draw(preserve_pool, k=hp.retain_batch)
         stop_idx = rng.randrange(len(scheduler.timesteps))
         z_T_e = (
             torch.randn((1, in_c, sp, sp), generator=gen, dtype=backbone.dtype).to(backbone.device)

@@ -70,6 +70,7 @@ def test_fmn_runner_with_and_without_ti(tiny_dir: Path, tmp_path: Path) -> None:
                     "ti_steps": 2,
                     "n_ti_tokens": 2,
                     "exemplar_ddim_steps": 2,
+                    "num_images": 2,
                 },
             }
         )

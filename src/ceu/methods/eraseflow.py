@@ -38,7 +38,7 @@ class HParams(BaseModel):
     target_modules: list[str] = Field(
         default_factory=lambda: ["to_q", "to_k", "to_v", "to_out.0"]
     )
-    num_epochs: int = Field(default=40, ge=1)
+    num_epochs: int = Field(default=20, ge=1)
     switch_epoch: int | None = Field(default=20, ge=0)
     batch_size: int = Field(default=1, ge=1)
     num_steps: int = Field(default=50, ge=2)
@@ -496,16 +496,15 @@ def _run_eraseflow_flux(
                     v_pred = _predict_flux_tr(
                         peft_tr, j_lat, t_j, erase_cond, hp.guidance_scale, num_train_t
                     )
-                    _, log_pf, log_pb = flux_sde_step_with_logprob(
+                    _, log_pf = flux_sde_step_with_logprob(
                         scheduler,
                         v_pred,
                         t_j,
                         j_lat,
                         noise_level=0.7,
                         prev_sample=next_lat,
-                        calculate_pb=True,
                     )
-                    flow_sum = flow_sum + (log_pf - log_pb)
+                    flow_sum = flow_sum + log_pf  # the FLUX objective has no backward term (paper App. E)
                 loss = torch.mean((flow_sum + (z_model.float() - float(hp.logbeta))).pow(2))
                 optimizer.zero_grad(set_to_none=True)
                 loss.backward()
@@ -569,6 +568,8 @@ def run(
         lora_alpha=hp.lora_alpha,
         init_lora_weights=init_arg,
     )
+    if backbone.device.type != "cpu" and hasattr(peft_unet, "enable_gradient_checkpointing"):
+        peft_unet.enable_gradient_checkpointing()  # the loss keeps the graph of 20 UNet passes
     backbone.unet = peft_unet
 
     lora_params = [p for p in peft_unet.parameters() if p.requires_grad]

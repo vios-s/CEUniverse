@@ -57,7 +57,11 @@ def test_care_runner_delta_and_zero_frozen_diff(tiny_dir: Path, tmp_path: Path) 
                 "iterations": 3,
                 "ddim_steps": 6,
                 "iti_rounds": 1,
-                "ti_steps": 3,
+                "iti_erase_steps": 2,
+                "ti_steps": 2,
+                "initializer_prompt": "x",  # one token in the tiny vocabulary
+                "num_gallery_images": 2,
+                "gallery_sampling_steps": 2,
             },
         }
     )

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 import time
 from collections import defaultdict
 from pathlib import Path
@@ -11,7 +10,15 @@ from typing import Any
 
 from ceu.backbones.base import Backbone, load_backbone
 from ceu.eval.prompts import PromptItem
-from ceu.manifest import device_info, git_info, peak_vram_gb, sha256_file, versions
+from ceu.manifest import (
+    commit_out_dir,
+    device_info,
+    git_info,
+    peak_vram_gb,
+    prepare_out_dir,
+    sha256_file,
+    versions,
+)
 from ceu.spec import BackboneRef
 
 
@@ -57,14 +64,10 @@ def generate(
 ) -> dict[str, Any]:
     """Generate images atomically into out_dir, grouping by guidance scale for batching."""
     out = Path(out_dir).resolve()
-    if (out / "EVAL_DONE.json").exists():
-        raise FileExistsError(f"refusing to overwrite existing {out / 'EVAL_DONE.json'}")
 
     shard_idx, num_shards = shard
     selected = shard_items(items, shard_idx, num_shards)
-    work = out.parent / f"{out.name}.partial"
-    shutil.rmtree(work, ignore_errors=True)
-    work.mkdir(parents=True, exist_ok=True)
+    work = prepare_out_dir(out)
     img_dir = work / "images"
     img_dir.mkdir(parents=True, exist_ok=True)
 
@@ -147,6 +150,5 @@ def generate(
         "peak_vram_gb": peak_vram_gb(),
     }
     (work / "EVAL_DONE.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False))
-    shutil.rmtree(out, ignore_errors=True)
-    work.rename(out)
+    commit_out_dir(work, out)
     return manifest

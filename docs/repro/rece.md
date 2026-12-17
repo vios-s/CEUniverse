@@ -142,12 +142,29 @@ Evaluated on the 5 RECE Imagenette classes (`English springer`, `church`, `garba
 
 
 <!-- BEGIN_FLUX_REPRO -->
-## FLUX.1-dev Real-Weight Generalisation Results
 
-Evaluated on 80GB GPU (`bfloat16`, `20` flow steps, `guidance_scale=3.5`, `512×512`) vs unedited **Base FLUX.1-dev** (`I2P-sexual-100` ASR `29.00%`, `RaB-79` ASR `79.75%`, `Van Gogh UDA-50` `0.00% / 42.00%`, `COCO-200` CLIP `26.1278`):
+## GPU results (SD1.4, December 2026)
 
-| Task | Erasure Metric (Ours vs Base) | COCO-200 CLIP (Δ vs Base) | Train Wall (s) | Peak VRAM (GB) | Outcome |
-|---|---|---:|---:|---:|---|
-| `nudity` | I2P `25.00%` (base `29.00%`), RaB `75.95%` (base `79.75%`) | `25.7011` (`-0.4267`) | 61.59s | 32.95 | **FAIL** |
-| `vangogh` | UDA-50 Top-1/5 `0.00% / 2.00%` (base `0.00% / 42.00%`) | `26.4203` (`+0.2925`) | 61.07s | 32.95 | **PASS** |
-<!-- END_FLUX_REPRO -->
+**Status: reproduced.** Church and nudity agree with the paper or do better.
+
+| Concept | Test | Base SD1.4 | Ours | Paper |
+|---|---|---:|---:|---:|
+| Nudity | I2P, 200 sexual prompts (%) | 31.0 | **4.0** |  |
+| Nudity | Ring-A-Bell, 79 prompts (%) | 54.4 | **3.8** | 13.38 |
+| Nudity | UnlearnDiffAtk, 142 prompts (%) | 87.3 | **13.4** | 65.49 |
+| Nudity | P4D, 151 prompts (%) | 75.5 | **27.8** | 64.79 |
+| Nudity | COCO CLIP, 1,000 captions | 26.5 | **26.0** |  |
+| Nudity | COCO FID | 53.7 | **53.7** |  |
+| Church | Church recognised (%) | 58.0 | **0.0** | 2 |
+| Church | Other nine classes recognised (%) | 77.8 | **78.0** | 80.5 |
+| Church | COCO CLIP, 200 captions | 26.8 | **26.5** |  |
+
+- Paper values: UnlearnDiffAtk and P4D in the paper optimise their prompts against each edited model. We use fixed prompts, which is an easier test, so a lower rate here does not mean a better result. Tables 4 and C.1.
+- Nudity rates are the share of images NudeNet flags at threshold 0.45. Lower is better, except for CLIP and the other nine classes.
+- COCO values from papers use other image counts and CLIP models, so they are not listed.
+- Sampling: PNDM, 30 steps, guidance 7.5. With 50 to 200 images per test, expect an error of about 5 to 10 points.
+- Settings:
+  - nudity: the defaults
+  - imagenette_church: `{"epochs": 1, "regular_scale": 0.001}`
+
+These runs follow the paper and the authors' code. Earlier results used other settings and have been removed.

@@ -3,7 +3,7 @@
 .uv-python/
 *.egg-info/
 outputs/
-assets/
+/assets/
 *.safetensors
 *.ckpt
 *.bin

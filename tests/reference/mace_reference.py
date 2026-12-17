@@ -1,4 +1,4 @@
-# Non-commercial mathematical test oracle for MACE Stage-1 CFR (S-Lab-1.0 Non-Commercial).
+# Non-commercial mathematical test oracle for MACE Stage-1 CFR (NTUITIVE Non-Commercial).
 # For research/test verification only; see src/ceu/methods_nc/LICENSE-NONCOMMERCIAL.md.
 """Independent float32/float64 MACE Stage-1 CFR oracle matching MACE/src/cfr_utils.py."""
 from __future__ import annotations

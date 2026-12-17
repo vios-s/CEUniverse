@@ -47,7 +47,7 @@ def test_sepme_runner_and_orthogonality_roundtrip(tiny_dir: Path, tmp_path: Path
             "seed": 33,
             "device": "cpu",
             "out_dir": str(out_dir),
-            "hparams": {"iterations": 6, "lr": 1e-2, "ddim_steps": 6},
+            "hparams": {"iterations": 3, "lr": 1e2, "num_images": 2, "sampling_steps": 2, "stop_threshold": -1e9},
         }
     )
     done = run_spec(spec)
@@ -62,3 +62,9 @@ def test_sepme_runner_and_orthogonality_roundtrip(tiny_dir: Path, tmp_path: Path
     base_bb.load_delta(out_dir, strict_base=True)
     after = base_bb.parameters("text_kv")
     assert any(not torch.allclose(before[k], after[k], atol=1e-7) for k in before)
+
+
+def test_sepme_null_space_keeps_the_padding_tokens(tiny_dir: Path) -> None:
+    bb = load_backbone(BackboneRef(id="tiny-sd", path=tiny_dir, dtype="float32"), device="cpu")
+    rows = sepme._extract_unique_retain_tokens(bb, ["", "a dog"])
+    assert rows.shape[0] == 2 * bb.tokenizer.model_max_length

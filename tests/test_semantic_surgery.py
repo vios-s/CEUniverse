@@ -16,35 +16,44 @@ from reference.semantic_surgery_reference import reference_semantic_surgery_edit
 def test_semantic_surgery_gate_and_edit_parity() -> None:
     torch.manual_seed(9)
     hidden = torch.randn(3, 8, 16)
-    d_concepts = torch.randn(2, 8, 16)
-    u_concepts = torch.randn(2, 16)
-    eos_idx = torch.tensor([3, 5, 7], dtype=torch.long)
+    d_concepts = torch.randn(3, 8, 16)
+    hidden[0] += 2.0 * d_concepts[0] + 2.0 * d_concepts[1]  # two concepts present
+    hidden[1] -= 2.0 * d_concepts.sum(dim=0)  # none present
+    joint = torch.randn(8, 16)
+    calls: list[tuple[int, ...]] = []
 
-    # Align batch element 0 strongly with concept 0, make element 2 orthogonal
-    hidden[0, 3, :] = u_concepts[0] * 3.0
-    edited_c, alpha_c = semantic_surgery.compute_semantic_surgery_edit(
-        hidden,
-        d_concepts,
-        u_concepts,
-        eos_indices=eos_idx,
-        beta=-0.2,
-        gamma=0.05,
-        alpha_threshold=0.3,
-        lambda_weight=1.0,
+    def joint_direction(active: tuple[int, ...]) -> torch.Tensor:
+        calls.append(active)
+        return joint * len(active)
+
+    hp = {"beta": -0.2, "gamma": 0.05, "alpha_threshold": 0.5}
+    edited_c, alpha_c = semantic_surgery.compute_semantic_surgery_edit(hidden, d_concepts, joint_direction, **hp)
+    assert calls[0] == (0, 1)
+    edited_r, alpha_r = reference_semantic_surgery_edit(hidden, d_concepts, joint_direction, **hp)
+    assert torch.allclose(edited_c, edited_r, atol=1e-5)
+    assert torch.allclose(alpha_c, alpha_r, atol=1e-5)
+    assert torch.equal(edited_c[1], hidden[1])
+
+
+def test_semantic_surgery_uses_one_joint_direction_and_skips_empty_prompt(fresh_tiny_bb, tiny_dir: Path, tmp_path: Path) -> None:
+    bb = fresh_tiny_bb
+    before = bb.encode(["a cat and a dog", "", "cat, dog"], grad=False).tokens
+    spec = RunSpec.model_validate(
+        {
+            "method": "semantic_surgery",
+            "backbone": {"id": "tiny-sd", "path": str(tiny_dir), "dtype": "float32"},
+            "erase": ["cat", "dog"],
+            "anchor": "",
+            "seed": 1,
+            "device": "cpu",
+            "out_dir": str(tmp_path / "m"),
+        }
     )
-    edited_r, alpha_r = reference_semantic_surgery_edit(
-        hidden,
-        d_concepts,
-        u_concepts,
-        eos_indices=eos_idx,
-        beta=-0.2,
-        gamma=0.05,
-        alpha_threshold=0.3,
-        lambda_weight=1.0,
-    )
-    assert torch.allclose(edited_c, edited_r, atol=1e-6)
-    assert torch.allclose(alpha_c, alpha_r, atol=1e-6)
-    assert alpha_c[0, 0] > 0.9
+    hp = semantic_surgery.HParams(beta=100.0)  # every gate fully open
+    semantic_surgery.run(bb, spec, hp, logging.getLogger("t"))
+    after = bb.encode(["a cat and a dog", ""], grad=False).tokens
+    assert torch.allclose(after[0], before[0] - (before[2] - before[1]), atol=1e-5)
+    assert torch.equal(after[1], before[1])
 
 
 def test_semantic_surgery_hook_and_runner(

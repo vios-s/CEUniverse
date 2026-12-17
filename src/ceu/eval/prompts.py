@@ -69,11 +69,14 @@ def load_prompt_preset(
 ) -> tuple[list[PromptItem], str]:
     """Load a named prompt CSV preset ('i2p' or 'coco')."""
     if preset == "i2p":
+        # The public I2P release names these columns sd_*; the ESD-style copy names them evaluation_*.
+        with open(path, "r", encoding="utf-8", newline="") as f:
+            public = "sd_seed" in next(csv.reader(f))
         return load_prompt_csv(
             path,
             prompt_col="prompt",
-            seed_col="evaluation_seed",
-            guidance_col="evaluation_guidance",
+            seed_col="sd_seed" if public else "evaluation_seed",
+            guidance_col="sd_guidance_scale" if public else "evaluation_guidance",
             id_col="case_number",
             limit=limit,
         )

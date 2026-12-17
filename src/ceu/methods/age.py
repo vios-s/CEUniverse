@@ -1,7 +1,7 @@
 # MIT License — Copyright (c) 2026 CEUniverse authors
 """AGE (Concept Unlearning in Diffusion Models via Adaptive Guided Erasure).
 
-Clean-room reimplementation of AGE (Bui et al., ICML 2024; upstream
+Clean-room reimplementation of AGE (Bui et al., ICLR 2025; upstream
 ``erase-eval/train_methods/train_age.py``) onto ``SDUNetBackbone`` with
 top-k sparse Gumbel-Softmax surrogate selection and dynamic anchor replacement.
 """
@@ -21,6 +21,7 @@ from ceu.backbones.base import Backbone
 from ceu.methods.eap import (
     build_candidate_pool,
     project_x0_from_eps,
+    rollout_steps,
     select_eap_preserve_set,
 )
 from ceu.ops.params import (
@@ -58,11 +59,11 @@ class HParams(BaseModel):
     max_vocab_scan: int = Field(default=5000, ge=16)
     ddim_steps: int = Field(default=50, ge=2)
     start_guidance: float = 3.0
-    rollout_cfg: bool = False
+    rollout_cfg: bool = True
     negative_guidance: float = 1.0
     age_lambda: float = Field(default=1.0, ge=0.0)
     resolution: int | None = Field(default=None, ge=8)
-    alpha_bar_source: Literal["ddpm", "ddim_idx"] = "ddpm"
+    alpha_bar_source: Literal["ddpm", "ddim_idx"] = "ddim_idx"
 
 
 def age_gumbel_softmax(
@@ -252,8 +253,8 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
                 scheduler,
                 start_code,
                 emb_c_e,
-                emb_0 if hp.rollout_cfg else None,
-                until=t_enc,
+                emb_uncond if hp.rollout_cfg else None,
+                until=rollout_steps(t_enc, hp.ddim_steps),
                 ddim_steps=hp.ddim_steps,
                 guidance_scale=hp.start_guidance,
                 rollout_cfg=hp.rollout_cfg,
@@ -264,7 +265,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
                 start_code,
                 emb_c_t,
                 emb_uncond if hp.rollout_cfg else None,
-                until=t_enc,
+                until=rollout_steps(t_enc, hp.ddim_steps),
                 ddim_steps=hp.ddim_steps,
                 guidance_scale=hp.start_guidance,
                 rollout_cfg=hp.rollout_cfg,
@@ -277,7 +278,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
         eps_t = backbone.unet(z_c_t, t_ddpm, encoder_hidden_states=emb_c_t).sample
 
         if hp.alpha_bar_source == "ddim_idx":
-            ab_idx = min(t_enc, len(scheduler.alphas_cumprod) - 1)
+            ab_idx = int(scheduler.timesteps[hp.ddim_steps - 1 - t_enc])
         else:
             ab_idx = min(int(t_ddpm.item()), len(scheduler.alphas_cumprod) - 1)
         alpha_bar = scheduler.alphas_cumprod[ab_idx]

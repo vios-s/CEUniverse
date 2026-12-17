@@ -23,14 +23,16 @@ hparam_defaults:
   batch_size: 1
   lr: 1.0e-6
   weight_decay: 1.0e-2
-  max_grad_norm: 1.0
+  accumulate_grads: true
+  max_grad_norm: 0.0
   ddim_steps: 50
   max_early_timestep: 25
-  trajectory_guidance_scale: 7.5
+  trajectory_guidance_scale: 3.0
   ref_guidance_scale: 15.0
   beta: 1.0
   margin: 0.01
   preserve_scale: 100.0
+  pretrained_path: null
 presets:
   nudity_stage2:
     run_stage1_first: true
@@ -44,10 +46,10 @@ presets:
 original:
   code_url: "https://github.com/ddgoodgood/TRCE"
   commit: null
-  licence: "no licence stated"
+  licence: "None stated; depends on trce_stage1 (non-commercial)"
   checkpoints: []
 ported_from:
-  - "TRCE arXiv:2503.07389 paper & ddgoodgood/TRCE::run_trce_stage2.py"
+  - "TRCE arXiv:2503.07389 paper & ddgoodgood/TRCE::run_trce_stage2.py (isolated in src/ceu/methods_nc/)"
 cost_card:
   reported_steps: 300
 status: repro-pass

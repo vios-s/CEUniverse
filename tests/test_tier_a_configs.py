@@ -58,14 +58,14 @@ def test_gpu_repro_tier_a_summary_assembly_from_cached_tasks(tmp_path: Path) -> 
     assert isinstance(summary["device"], dict)
 
 
-def test_tier_a_specs_cover_all_40_methods_and_validate_hparams() -> None:
+def test_tier_a_specs_cover_the_sd_methods_and_validate_hparams() -> None:
     ta = _load_tier_a()
     reg = load_registry(REPO_ROOT / "methods")
 
     expected = {
         k
         for k in reg
-        if k not in {"uce", "rece", "speed", "trce_stage1", "esd", "eraseanything", "mosaic"}
+        if k not in {"speed", "trce_stage1", "esd", "eraseanything", "mosaic", "mce"}
     }
     assert len(expected) == 40
     assert set(ta.TIER_A_SPECS.keys()) == expected
@@ -94,7 +94,7 @@ def test_flux_repro_specs_validate_against_method_hparams() -> None:
     flux = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(flux)
 
-    expected = {"uce", "rece", "speed", "esd", "eraseflow", "eraseanything", "mosaic"}
+    expected = {"uce", "rece", "speed", "esd", "eraseflow", "eraseanything", "mce"}
     assert set(flux.FLUX_SPECS.keys()) == expected
     for method_id, entry in flux.FLUX_SPECS.items():
         mod = get_method_module(method_id)
@@ -102,3 +102,11 @@ def test_flux_repro_specs_validate_against_method_hparams() -> None:
             assert t_cfg["task"] in flux.FLUX_TASK_DEFS
             hp = mod.HParams(**t_cfg["hparams"])
             assert hp is not None
+
+
+def test_baseline_folder_depends_on_the_sampler(monkeypatch) -> None:
+    runner = _load_gpu_repro_tier_a()
+    default = runner.base_dir_name(30)
+    assert default == f"_base_{runner.BACKBONE_ID}"
+    monkeypatch.setattr(runner, "SAMPLER", "ddim")
+    assert len({default, runner.base_dir_name(30), runner.base_dir_name(50)}) == 3

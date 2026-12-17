@@ -1,31 +1,45 @@
 # MIT License — Copyright (c) 2026 CEUniverse authors
-"""Clean-room standalone Mosaic InfoNCE steering loss reference oracle."""
+"""Test oracle: the mask and sampling loop of kojunseok0217/Mosaic @4050c72, mosaic_runner/run_mosaic_flux.py, retyped.
+
+Upstream states no licence; permission from the authors is pending. Left out: plots, EMA and the options that the
+README command does not use.
+"""
 from __future__ import annotations
 
 import torch
-import torch.nn.functional as F
 
 
-def reference_mosaic_steer_loss(
-    unlearn_attn: torch.Tensor,
-    neg_attn: torch.Tensor,
-    irr_attn_lst: list[torch.Tensor],
-    *,
-    temperature: float = 0.07,
-) -> torch.Tensor:
-    """Direct transcription of ``Mosaic/target_erasure/utils/infoNCE.py``."""
-    u = unlearn_attn.mean(1).unsqueeze(1)
-    n = neg_attn.mean(1).unsqueeze(1)
-    irr_attn = None
-    for item in irr_attn_lst:
-        part = item.mean(1).unsqueeze(1)
-        irr_attn = part if irr_attn is None else torch.cat([irr_attn, part], dim=1)
+def normalize_quantile(x, q_low=0.05, q_high=0.95, eps=1e-6):
+    x_f = x.float()
+    low = torch.quantile(x_f, q_low)
+    high = torch.quantile(x_f, q_high)
+    return ((x_f - low) / (high - low + eps)).clamp(0.0, 1.0).to(x.dtype)
 
-    pn_embeds = torch.cat([u, irr_attn], dim=1)
-    pn_norm = F.normalize(pn_embeds, p=2, dim=2)
-    neg_norm = F.normalize(n, p=2, dim=2)
 
-    logits = torch.einsum("bnc,bmc->bnm", [neg_norm, pn_norm]) / temperature
-    nominator = torch.logsumexp(logits[:, :, : n.shape[1]], dim=(1, 2))
-    denominator = torch.logsumexp(logits, dim=(1, 2))
-    return torch.mean(nominator - denominator)
+def compose(v_base_c, v_loras, q_low=0.1, q_high=0.9, continuous_mask_threshold=0.5):
+    """mask_type="continuous", scaling=True, do_ema=False"""
+    K = len(v_loras)
+    d = torch.stack([(v_base_c - v_k).norm(dim=-1) for v_k in v_loras], dim=0)
+    m = torch.stack([normalize_quantile(d[k], q_low, q_high) for k in range(K)], dim=0)
+    denom = d.sum(dim=0) + 1e-6
+    r = d / denom.unsqueeze(0)
+    m = r * m
+    m = (m >= continuous_mask_threshold).to(m.dtype)
+    m_base = (m.sum(dim=0) == 0).to(m.dtype)
+    mask_base_ = m_base.unsqueeze(-1)
+    mask_ = m.unsqueeze(-1)
+    v_comp = mask_base_ * v_base_c
+    for k, v_k in enumerate(v_loras):
+        v_comp = v_comp + mask_[k] * v_k
+    return v_comp
+
+
+def run_mosaic(base_vf, lora_vfs, latents, scheduler, mask_apply_start_step=0, mask_apply_end_step=21):
+    """Sampling loop. base_vf and lora_vfs are functions of (latents, t); scheduler timesteps are already set."""
+    for step_idx, t in enumerate(scheduler.timesteps):
+        do_apply = mask_apply_start_step <= step_idx <= mask_apply_end_step
+        v_comp = base_vf(latents, t)
+        if do_apply:
+            v_comp = compose(v_comp, [f(latents, t) for f in lora_vfs])
+        latents = scheduler.step(v_comp, t, latents).prev_sample
+    return latents

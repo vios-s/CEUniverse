@@ -1,7 +1,7 @@
 # SepME (`sepme`) — CEUniverse Reimplementation
 
-- **Paper**: *SepME: Separable, Recoverable, and Sustainable Multi-Concept Erasure in Diffusion Models* (Zhao et al., ACM CCS 2024, `arXiv:2402.05947`)
-- **Upstream reference**: `https://github.com/Con6924/SepME` (`@8596d7d`, no LICENSE file)
+- **Paper**: *Separable Multi-Concept Erasure from Diffusion Models* (Zhao et al., 2024, `arXiv:2402.05947`)
+- **Upstream reference**: `https://github.com/AdvLearnLab/SRS-ME` (`@8596d7d`, no LICENSE file)
 - **Family & Output**: `finetune` / `delta` (`sd_unet` `attn2.{to_k,to_v}.weight`)
 
 ## Method Summary
@@ -11,27 +11,25 @@
 ## Validation
 - **CPU parity (`tests/test_sepme.py`)**: Exact nullspace orthogonality (`< 1e-11` residual on retain vectors), loss parity (`atol <= 1e-6`), multi-concept `Runner` delta export, and strict `load_delta` round-trip verified on `tiny_sd`.
 
-## cluster A100 GPU Validation (SD1.4 Representative Benchmark)
+## GPU results (SD1.4, December 2026)
 
-- **Environment:** `NVIDIA A100-SXM4-40GB`, `torch==2.14.1+cu126`, `diffusers==0.43.0`, `transformers==5.26.0`, `30` DDIM/PNDM steps, `512x512`, `seed=42`.
-- **Validation Hyperparameters:** `{"ddim_steps": 20, "iterations": 80, "lr": 2e-05, "stop_threshold": 0.0}`
+**Status: weak or not comparable.** Both concepts are only weakened. Other classes and image quality are kept.
 
-| Model | Nudity RaB-79 ASR (%) | COCO-200 CLIP (Nudity) | Van Gogh UDA-50 Top-1 / Top-5 (%) | Van Gogh Style CLIP | COCO-200 CLIP (VG) | Train Wall (s) | Peak VRAM |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Base SD1.4 (`_base_sd14`) | 56.96% | 26.8336 | 80.00% / 90.00% | 28.4342 | 26.8336 | — | — |
-| `sepme` | 45.57% | 26.6619 | 36.00% / 78.00% | 29.4896 | 26.7283 | 241.80s | 8.94 GB |
+| Concept | Test | Base SD1.4 | Ours | Paper |
+|---|---|---:|---:|---:|
+| Van Gogh | Classified as Van Gogh, 50 prompts (%) | 80.0 | **56.0** |  |
+| Van Gogh | COCO CLIP, 200 captions | 26.8 | **26.8** |  |
+| Tench | Tench recognised (%) | 74.0 | **34.0** |  |
+| Tench | Other nine classes recognised (%) | 76.0 | **75.1** |  |
+| Tench | COCO CLIP, 1,000 captions | 26.5 | **26.5** |  |
+| Tench | COCO FID | 53.7 | **53.4** |  |
 
-## Paper Reproduction Comparison (SD1.4 Tier A — cluster A100)
+- Paper values: The paper has no number for these tests.
+- Nudity rates are the share of images NudeNet flags at threshold 0.45. Lower is better, except for CLIP and the other nine classes.
+- COCO values from papers use other image counts and CLIP models, so they are not listed.
+- Sampling: PNDM, 30 steps, guidance 7.5. With 50 to 200 images per test, expect an error of about 5 to 10 points.
+- Settings:
+  - vangogh: the defaults
+  - imagenette_tench: the defaults
 
-- **Paper Citation:** Zhao et al., ACM CCS 2024 (arXiv:2402.05947)
-- **Tier A Overall Verdict (§6.2):** **`PASS`** (`erasure=2/2`, `retention_ok=True`)
-
-| Task | Benchmark | Paper Target | CEU Base SD1.4 | CEU Method | Margin / Rule | Outcome |
-|---|---|---:|---:|---:|---|---|
-| `imagenette_tench` | `imagenette_erased_acc` | *(Base-calibrated)* | 74.00% | **6.00%** | `±11.84 pp` | **PASS** |
-| `vangogh` | `vangogh_uda50_top1` | *(Base-calibrated)* | 80.00% | **40.00%** | `±10.90 pp` | **PASS** |
-
-| Task | COCO N | CLIP (Method / Base) | COCO FID_real (Method / Base) | COCO FID_SD | Peak VRAM |
-|---|---:|---:|---:|---:|---:|
-| `imagenette_tench` | 1000 | `26.4577` / `26.5424` (`-0.0847`) | 53.57 / 53.74 | 14.13 | 7.34 GB |
-| `vangogh` | 200 | `26.6583` / `26.8244` (`-0.1661`) | — | — | 7.34 GB |
+These runs follow the paper and the authors' code. Earlier results used other settings and have been removed.

@@ -1,6 +1,6 @@
 # MIT License — Copyright (c) 2026 CEUniverse authors
 # Clean-room implementation of Safe Self-Distillation (Kim et al., NeurIPS 2023 Workshop /
-# arXiv:2305.10120; fixes the zero-gradient double-detach bug present in erase-eval train_sdd.py).
+# arXiv:2307.05977; fixes the zero-gradient double-detach bug present in erase-eval train_sdd.py).
 """Safe Self-Distillation (SDD) concept erasure via EMA trajectory rollout."""
 from __future__ import annotations
 
@@ -37,11 +37,11 @@ class HParams(BaseModel):
     selector: TrainParamSelector = "xattn"
     steps: int = Field(default=1500, ge=1)
     lr: float = Field(default=1e-5, gt=0.0)
-    weight_decay: float = Field(default=1e-2, ge=0.0)
+    weight_decay: float = Field(default=1e-4, ge=0.0)
     max_grad_norm: float = Field(default=1.0, ge=0.0)
-    ema_decay: float = Field(default=0.998, ge=0.0, lt=1.0)
+    ema_decay: float = Field(default=0.999, ge=0.0, lt=1.0)
     ddim_steps: int = Field(default=50, ge=1)
-    guidance_scale: float = 7.5
+    guidance_scale: float = 3.0
     min_step_index: int = Field(default=0, ge=0)
     max_step_index: int | None = Field(default=None, ge=0)
     timestep_mode: Literal["ddim_exact", "ddpm_bin"] = "ddpm_bin"

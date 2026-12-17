@@ -5,17 +5,20 @@ from __future__ import annotations
 import copy
 from pathlib import Path
 
+import pytest
 import torch
 
 from ceu.backbones.base import load_backbone
-from ceu.methods import trce_stage2
+from ceu.methods_nc import trce_stage2
 from ceu.ops.params import configure_trainable_params
 from ceu.runner import run as run_spec
 from ceu.spec import BackboneRef, Done, RunSpec
 from reference.trce_stage2_reference import reference_trce_stage2_step
 
 
-def test_trce_stage2_loss_and_optimizer_parity(fresh_tiny_bb) -> None:
+# On the tiny model both hinges are inactive at margin 0.5 and active at 5.0.
+@pytest.mark.parametrize("margin", [0.5, 5.0])
+def test_trce_stage2_loss_and_optimizer_parity(fresh_tiny_bb, margin: float) -> None:
     torch.manual_seed(123)
     bb_c = fresh_tiny_bb
     bb_r = copy.deepcopy(bb_c)
@@ -46,7 +49,7 @@ def test_trce_stage2_loss_and_optimizer_parity(fresh_tiny_bb) -> None:
         t_e = torch.tensor([900 - 50 * step], dtype=torch.long)
         t_p = torch.tensor([500 - 50 * step], dtype=torch.long)
 
-        l_c, _, _ = trce_stage2.trce_stage2_step(
+        l_c, l_target, _ = trce_stage2.trce_stage2_step(
             bb_c.unet,
             unet_ref,
             unet_reg,
@@ -60,7 +63,7 @@ def test_trce_stage2_loss_and_optimizer_parity(fresh_tiny_bb) -> None:
             pres_cond_tokens=u_emb,
             ref_guidance_scale=15.0,
             beta=1.0,
-            margin=0.5,
+            margin=margin,
             preserve_scale=100.0,
         )
         l_r = reference_trce_stage2_step(
@@ -74,9 +77,10 @@ def test_trce_stage2_loss_and_optimizer_parity(fresh_tiny_bb) -> None:
             uncond_emb=u_emb,
             neg_emb=n_emb,
             safe_emb=s_emb,
-            margin=0.5,
+            margin=margin,
         )
-        assert abs(float(l_c.item()) - float(l_r.item())) < 1e-6
+        assert (float(l_target.item()) > 0) == (margin == 5.0)
+        assert float(l_c.item()) == pytest.approx(float(l_r.item()), rel=1e-6, abs=1e-6)
         opt_c.zero_grad(set_to_none=True)
         opt_r.zero_grad(set_to_none=True)
         l_c.backward()

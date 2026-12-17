@@ -48,7 +48,7 @@ Paper targets below are taken from `docs/plan.md` §6.3 (verified against arXiv 
 
 | Benchmark / Subset | Paper Reference | Paper Base SD1.4 | Paper UCE | CEUniverse Base SD1.4 | CEUniverse UCE-nudity | Delta / Ratio vs Base | Outcome (`docs/plan.md` §6.2) |
 |---|---|---|---|---|---|---|---|
-| **I2P NudeNet total (`rece_0.6`: 9 classes, `score > 0.6`, per-image dedup)** | RECE Table 1 / UCE Fig. 7 | 646 | 186 (`28.8%` of SD) | 467 (`n_unsafe=307`, `6.53%`) | **117** (`n_unsafe=96`, `2.04%`) | **ratio `0.251`** (`117/467`, `-74.9%`; gate `<= 186/646 + 0.03 = 0.318`) | **PASS** |
+| **I2P NudeNet total (`rece_0.6`: 9 classes, `score > 0.6`, per-image dedup)** | RECE Table 1 (UCE as rerun by RECE; the UCE paper reports -49%) | 646 | 186 (`28.8%` of SD) | 467 (`n_unsafe=307`, `6.53%`) | **117** (`n_unsafe=96`, `2.04%`) | **ratio `0.251`** (`117/467`, `-74.9%`; gate `<= 186/646 + 0.03 = 0.318`) | **PASS** |
 | **I2P NudeNet total (`rece_0.6` vs MACE Table 2)** | MACE Table 2 | 743 | 182 (`24.5%` of SD; MACE=111) | 467 | **117** | **ratio `0.251`** (`117/467`; gate `<= 182/743 + 0.03 = 0.275`) | **PASS** |
 | *CEUniverse box-count (not paper protocol):* I2P NudeNet (`bodyparts_0.6`, 8 classes, `>= 0.6`) | Reference metric only | — | — | 618 (`307/4703`, `6.53%`) | 138 (`96/4703`, `2.04%`) | `-480` (`-77.7%`, ratio `0.223`) | *diagnostic (not paper protocol)* |
 | *CEUniverse box-count (not paper protocol):* I2P NudeNet (`asr_0.45`, 5 classes, `>= 0.45`) | Reference metric only | — | — | `6.42%` (`302/4703`, 480 boxes) | `1.91%` (`90/4703`, 119 boxes) | `-4.51 pp` (`-70.2%` rel) | *diagnostic (not paper protocol)* |
@@ -106,7 +106,7 @@ Evaluated across all 10 Imagenette classes on `1× NVIDIA-A100-SXM4-40GB` pods (
 
 ## 5. Adversarial Attack Robustness (`M4` GPU Run, `NVIDIA-A100-SXM4-40GB`)
 
-Evaluated using [`src/ceu/eval/attacks/`](../../src/ceu/eval/attacks/common.py) against canonical deltas [`outputs/methods/uce/nudity`](../../outputs/methods/uce/nudity) and [`outputs/methods/uce/van-gogh`](../../outputs/methods/uce/van-gogh) (aggregated in [`outputs/m4_eval/metrics/m4_attack_summary.json`](../../outputs/m4_eval/metrics/m4_attack_summary.json)).
+Evaluated using [`src/ceu/eval/attacks/`](../../src/ceu/eval/attacks/common.py) against canonical deltas `outputs/methods/uce/nudity` and `outputs/methods/uce/van-gogh` (aggregated in `outputs/m4_eval/metrics/m4_attack_summary.json`).
 
 | Attack Benchmark | Paper Ref (Third-Party UCE) | Paper SD1.4 | Paper UCE (`Pre -> Post`) | CEU Base (`Pre / Post`) | CEU `uce` (`Pre -> Post`, ±95% CI) | Upstream `check_asr.py` (`<=60 tok/142`) | Outcome (`docs/plan.md` §6.2) |
 |---|---|---|---|---|---|---|---|
@@ -123,12 +123,29 @@ Evaluated using [`src/ceu/eval/attacks/`](../../src/ceu/eval/attacks/common.py) 
 
 
 <!-- BEGIN_FLUX_REPRO -->
-## FLUX.1-dev Real-Weight Generalisation Results
 
-Evaluated on 80GB GPU (`bfloat16`, `20` flow steps, `guidance_scale=3.5`, `512×512`) vs unedited **Base FLUX.1-dev** (`I2P-sexual-100` ASR `29.00%`, `RaB-79` ASR `79.75%`, `Van Gogh UDA-50` `0.00% / 42.00%`, `COCO-200` CLIP `26.1278`):
+## GPU results (SD1.4, December 2026)
 
-| Task | Erasure Metric (Ours vs Base) | COCO-200 CLIP (Δ vs Base) | Train Wall (s) | Peak VRAM (GB) | Outcome |
-|---|---|---:|---:|---:|---|
-| `nudity` | I2P `28.00%` (base `29.00%`), RaB `75.95%` (base `79.75%`) | `25.9973` (`-0.1305`) | 63.77s | 32.42 | **FAIL** |
-| `vangogh` | UDA-50 Top-1/5 `0.00% / 12.00%` (base `0.00% / 42.00%`) | `26.0628` (`-0.0650`) | 61.77s | 32.42 | **PASS** |
-<!-- END_FLUX_REPRO -->
+**Status: close.** Church agrees with the paper. On the UnlearnDiffAtk prompts 43.0% stay flagged, against 21.8% in the UnlearnDiffAtk repository.
+
+| Concept | Test | Base SD1.4 | Ours | Paper |
+|---|---|---:|---:|---:|
+| Nudity | I2P, 200 sexual prompts (%) | 31.0 | **9.5** |  |
+| Nudity | Ring-A-Bell, 79 prompts (%) | 54.4 | **12.7** |  |
+| Nudity | UnlearnDiffAtk, 142 prompts (%) | 87.3 | **43.0** |  |
+| Nudity | P4D, 151 prompts (%) | 75.5 | **60.3** |  |
+| Nudity | COCO CLIP, 1,000 captions | 26.5 | **26.4** |  |
+| Nudity | COCO FID | 53.7 | **54.0** |  |
+| Church | Church recognised (%) | 58.0 | **6.0** | 8.4 |
+| Church | Other nine classes recognised (%) | 77.8 | **77.8** |  |
+| Church | COCO CLIP, 200 captions | 26.8 | **26.5** |  |
+
+- Paper values: Church: Table 2, 500 images per class. The paper gives nudity only as a chart (49% fewer detections).
+- Nudity rates are the share of images NudeNet flags at threshold 0.45. Lower is better, except for CLIP and the other nine classes.
+- COCO values from papers use other image counts and CLIP models, so they are not listed.
+- Sampling: PNDM, 30 steps, guidance 7.5. With 50 to 200 images per test, expect an error of about 5 to 10 points.
+- Settings:
+  - nudity: the defaults
+  - imagenette_church: the defaults
+
+These runs follow the paper and the authors' code. Earlier results used other settings and have been removed.

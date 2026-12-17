@@ -49,7 +49,7 @@ def partial_ddim_rollout(
     guidance_scale: float = 3.0,
 ) -> torch.Tensor:
     """Denoise initial noise latents x_T along DDIM timesteps[:stop_index] with CFG."""
-    if stop_index < 0 or stop_index >= len(scheduler.timesteps):
+    if stop_index < 0 or stop_index > len(scheduler.timesteps):
         raise ValueError(f"stop_index={stop_index} out of range for {len(scheduler.timesteps)} steps")
     if stop_index == 0:
         return latents

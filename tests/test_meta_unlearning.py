@@ -1,5 +1,5 @@
 # MIT License — Copyright (c) 2026 CEUniverse authors
-"""CPU tests for Meta-Unlearning: meta-gradient combination parity and Runner delta export."""
+"""CPU tests for Meta-Unlearning: gradient accumulation and Runner delta export."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -10,29 +10,22 @@ from ceu.backbones.base import load_backbone
 from ceu.methods import meta_unlearning
 from ceu.runner import run as run_spec
 from ceu.spec import BackboneRef, Done, RunSpec
-from reference.meta_unlearning_reference import reference_combine_meta_gradients
 
 
-def test_meta_unlearning_gradient_combination_parity() -> None:
-    torch.manual_seed(41)
-    shapes = [(4, 8), (8,)]
-    gu = [torch.randn(s) for s in shapes]
-    g1i = [torch.randn(s) for s in shapes]
-    g1t = [torch.randn(s) for s in shapes]
-    g2h = [torch.randn(s) for s in shapes]
-    g2t = [torch.randn(s) for s in shapes]
-    g2i = [torch.randn(s) for s in shapes]
-
-    out_c = meta_unlearning.combine_meta_gradients(
-        gu, g1i, g1t, g2h, g2t, g2i,
-        gamma1_irt=0.1, gamma1_tgt=0.2, gamma2_hrm=0.15, gamma2_tgt=0.05, gamma2_irt=0.08,
-    )
-    out_r = reference_combine_meta_gradients(
-        gu, g1i, g1t, g2h, g2t, g2i,
-        gamma1_irt=0.1, gamma1_tgt=0.2, gamma2_hrm=0.15, gamma2_tgt=0.05, gamma2_irt=0.08,
-    )
-    for gc, gr in zip(out_c, out_r):
-        assert torch.allclose(gc, gr, atol=1e-7)
+def test_denoise_grads_do_not_depend_on_micro_batch(tiny_dir: Path) -> None:
+    bb = load_backbone(BackboneRef(id="tiny-sd", path=tiny_dir, dtype="float32"), device="cpu")
+    params = list(bb.unet.parameters())
+    hw = bb.unet.config.sample_size
+    x = torch.randn(3, bb.unet.config.in_channels, hw, hw)
+    tokens = bb.encode(["a", "b", "c"]).tokens
+    out = []
+    for micro, coef in ((3, 1.0), (2, -0.5)):
+        torch.manual_seed(0)
+        acc = [torch.zeros_like(p) for p in params]
+        meta_unlearning.add_denoise_grads(bb, bb.unet, params, x, tokens, acc, coef, micro)
+        out.append(torch.cat([g.flatten() for g in acc]))
+    assert out[0].abs().sum() > 0
+    assert torch.allclose(out[0], -2.0 * out[1], atol=1e-5)
 
 
 def test_meta_unlearning_runner_and_delta(tiny_dir: Path, tmp_path: Path) -> None:
@@ -47,7 +40,7 @@ def test_meta_unlearning_runner_and_delta(tiny_dir: Path, tmp_path: Path) -> Non
             "seed": 44,
             "device": "cpu",
             "out_dir": str(out_dir),
-            "hparams": {"steps": 4, "lr": 1e-3, "inner_lr": 1e-3, "pool_size": 1, "ddim_steps": 4},
+            "hparams": {"steps": 4, "lr": 1e-3, "inner_lr": 1e-3, "pool_size": 3, "batch_size": 2, "ddim_steps": 4},
         }
     )
     done = run_spec(spec)

@@ -45,6 +45,9 @@ def test_stereo_runner_ste_and_reo_stages(tiny_dir: Path, tmp_path: Path) -> Non
                 "ci_steps": 2,
                 "reo_steps": 2,
                 "ddim_steps": 4,
+                "initializer_prompt": "x",  # one token in the tiny vocabulary
+                "num_gallery_images": 2,
+                "gallery_sampling_steps": 2,
             },
         }
     )
@@ -54,4 +57,5 @@ def test_stereo_runner_ste_and_reo_stages(tiny_dir: Path, tmp_path: Path) -> Non
     assert (out_dir / "edited.safetensors").is_file()
     assert done.metrics["max_frozen_abs_diff"] == 0.0
     assert done.metrics["n_discovered_adv"] == 1
+    assert done.metrics["ste_loss_mean"] > 0  # zero when stage 1 erases nothing
     assert done.metrics["n_changed"] > 0

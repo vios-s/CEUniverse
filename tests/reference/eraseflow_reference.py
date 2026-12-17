@@ -1,12 +1,17 @@
 # MIT License — Copyright (c) 2026 CEUniverse authors
-"""Independent reference transcription of EraseFlow DDIM logprob & TB loss for test equivalence."""
-from __future__ import annotations
+"""Independent check for EraseFlow (NeurIPS 2025, arXiv:2511.00804), derived from published equations.
 
-import math
+Contains no upstream code. The forward kernel is the stochastic DDIM step (Song et al., arXiv:2010.02502,
+Eqs. 12 and 16), the backward kernel is the DDPM noising step between the two timesteps
+(Ho et al., arXiv:2006.11239, Eq. 2), and the loss is GFlowNet trajectory balance (Malkin et al.,
+arXiv:2201.13259). Densities come from ``torch.distributions``, averaged over latent elements.
+"""
+from __future__ import annotations
 
 import torch
 import torch.nn as nn
 from diffusers import DDIMScheduler
+from torch.distributions import Normal
 
 
 def reference_ddim_step_with_logprob(
@@ -18,44 +23,26 @@ def reference_ddim_step_with_logprob(
     prev_sample: torch.Tensor | None = None,
     calculate_pb: bool = True,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Literal reference from EraseFlow/utils/diffusers_patch/ddim_with_logprob.py."""
-    num_train = scheduler.config.num_train_timesteps
-    prev_timestep = torch.clamp(timestep - num_train // scheduler.num_inference_steps, 0, num_train - 1)
-    alphas = scheduler.alphas_cumprod.cpu()
-    a_t = alphas.gather(0, timestep.cpu()).reshape(-1, 1, 1, 1).to(sample.device)
-    a_prev = alphas.gather(0, prev_timestep.cpu()).reshape(-1, 1, 1, 1).to(sample.device)
-    b_t = 1.0 - a_t
-    b_prev = 1.0 - a_prev
+    """Return (x_prev, log p_F(x_prev | x_t), log p_B(x_t | x_prev)) for epsilon prediction."""
+    assert scheduler.config.prediction_type == "epsilon"
+    stride = scheduler.config.num_train_timesteps // scheduler.num_inference_steps
+    t_prev = (timestep - stride).clamp(min=0)
+    shape = (-1,) + (1,) * (sample.ndim - 1)
+    a_t = scheduler.alphas_cumprod[timestep].view(shape)
+    a_prev = scheduler.alphas_cumprod[t_prev].view(shape)
 
-    pred_x0 = (sample - (b_t ** 0.5) * model_output) / (a_t ** 0.5)
+    sigma = eta * ((1 - a_prev) / (1 - a_t) * (1 - a_t / a_prev)).sqrt()
+    x0 = (sample - (1 - a_t).sqrt() * model_output) / a_t.sqrt()
     if scheduler.config.clip_sample:
-        pred_x0 = pred_x0.clamp(
-            -scheduler.config.clip_sample_range, scheduler.config.clip_sample_range
-        )
-    variance = (b_prev / b_t.clamp_min(1e-12)) * (1.0 - a_t / a_prev.clamp_min(1e-12))
-    std_dev_t = (eta * (variance.clamp_min(0.0) ** 0.5)).clamp_min(1e-6)
-    pred_dir = (1.0 - a_prev - std_dev_t ** 2).clamp_min(0.0) ** 0.5 * model_output
-    prev_mean = (a_prev ** 0.5) * pred_x0 + pred_dir
-
-    assert prev_sample is not None
-    log_pf = (
-        -((prev_sample.detach() - prev_mean) ** 2) / (2.0 * (std_dev_t ** 2))
-        - torch.log(std_dev_t)
-        - torch.log(torch.sqrt(2.0 * torch.as_tensor(math.pi)))
-    ).mean(dim=(1, 2, 3))
-
+        bound = scheduler.config.clip_sample_range
+        x0 = x0.clamp(-bound, bound)
+    forward = Normal(a_prev.sqrt() * x0 + (1 - a_prev - sigma**2).sqrt() * model_output, sigma)
+    x_prev = forward.sample() if prev_sample is None else prev_sample
+    log_pf = forward.log_prob(x_prev).flatten(1).mean(1)
     if not calculate_pb:
-        return prev_sample, log_pf, torch.zeros_like(log_pf)
-
-    alpha_ddim = (a_t / a_prev).clamp(min=1e-6, max=1.0 - 1e-6)
-    pb_mean = alpha_ddim.sqrt() * prev_sample
-    pb_std = (1.0 - alpha_ddim).sqrt()
-    log_pb = (
-        -((sample.detach() - pb_mean.detach()) ** 2) / (2.0 * (pb_std ** 2))
-        - torch.log(pb_std)
-        - torch.log(torch.sqrt(2.0 * torch.as_tensor(math.pi)))
-    ).mean(dim=(1, 2, 3))
-    return prev_sample, log_pf, log_pb
+        return x_prev, log_pf, torch.zeros_like(log_pf)
+    backward = Normal((a_t / a_prev).sqrt() * x_prev, (1 - a_t / a_prev).sqrt())
+    return x_prev, log_pf, backward.log_prob(sample).flatten(1).mean(1)
 
 
 def reference_eraseflow_loss(
@@ -73,19 +60,15 @@ def reference_eraseflow_loss(
     guidance_scale: float = 5.0,
     logbeta: float = 2.5,
 ) -> torch.Tensor:
-    embeds = torch.cat([uncond_emb, erase_emb], dim=0)
-    total = 0.0
-    for j in indices:
-        j_lat = latents[:, j]
-        nxt = next_latents[:, j]
-        t_j = timesteps[:, j]
-        out_u, out_c = unet(
-            torch.cat([j_lat, j_lat]), torch.cat([t_j, t_j]), encoder_hidden_states=embeds
-        ).sample.chunk(2)
-        pred = out_u + guidance_scale * (out_c - out_u)
+    """Trajectory balance: (log Z + sum_t (log p_F - log p_B) - log reward)^2 over the chosen steps."""
+    residual = z_model - logbeta
+    for i in indices:
+        x, t = latents[:, i], timesteps[:, i]
+        null = unet(x, t, encoder_hidden_states=uncond_emb).sample
+        cond = unet(x, t, encoder_hidden_states=erase_emb).sample
+        guided = (1 - guidance_scale) * null + guidance_scale * cond
         _, log_pf, log_pb = reference_ddim_step_with_logprob(
-            scheduler, pred, t_j, j_lat, eta=eta, prev_sample=nxt, calculate_pb=True
+            scheduler, guided, t, x, eta=eta, prev_sample=next_latents[:, i]
         )
-        total = total + (log_pf - log_pb)
-    total = total + (z_model - logbeta)
-    return torch.mean(total.pow(2))
+        residual = residual + log_pf - log_pb
+    return residual.square().mean()

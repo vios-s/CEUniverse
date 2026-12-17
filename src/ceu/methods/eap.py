@@ -1,7 +1,7 @@
 # MIT License — Copyright (c) 2026 CEUniverse authors
 """EAP (Erasing Undesirable Concepts in Diffusion Models with Adversarial Preservation).
 
-Clean-room reimplementation of EAP (Bui et al., ECCV 2024; upstream
+Clean-room reimplementation of EAP (Bui et al., NeurIPS 2024; upstream
 ``erase-eval/train_methods/train_eap.py``) onto ``SDUNetBackbone`` with
 in-memory vocabulary clustering, pure-PyTorch 1D k-means, and no disk caches
 or sklearn/torch_kmeans dependencies.
@@ -202,6 +202,15 @@ def project_x0_from_eps(z_t: torch.Tensor, eps: torch.Tensor, alpha_bar: torch.T
     return (z_t - torch.sqrt(1.0 - ab) * eps) / torch.sqrt(ab)
 
 
+def rollout_steps(t_enc: int, ddim_steps: int) -> int:
+    """Number of DDIM steps to run so that ``t_enc`` steps remain.
+
+    ``t_enc`` indexes ascending noise levels, so the latent must be nearly clean for a small ``t_enc``.
+    The count matches the ``till_T`` stop rule of the original ESD/EAP sampler.
+    """
+    return min(ddim_steps, ddim_steps - t_enc + 1)
+
+
 @torch.no_grad()
 def sample_until_step(
     unet: torch.nn.Module,
@@ -356,7 +365,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
                 start_code,
                 emb_0,
                 emb_n,
-                until=t_enc,
+                until=rollout_steps(t_enc, hp.ddim_steps),
                 ddim_steps=hp.ddim_steps,
                 guidance_scale=hp.start_guidance,
             )
@@ -366,7 +375,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
                 start_code,
                 emb_0,
                 emb_r,
-                until=t_enc,
+                until=rollout_steps(t_enc, hp.ddim_steps),
                 ddim_steps=hp.ddim_steps,
                 guidance_scale=hp.start_guidance,
             )
@@ -378,7 +387,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
         e_r_stu = backbone.unet(z_r, t_ddpm, encoder_hidden_states=emb_r).sample
 
         if hp.alpha_bar_source == "ddim_idx":
-            ab_idx = min(t_enc, len(scheduler.alphas_cumprod) - 1)
+            ab_idx = int(scheduler.timesteps[hp.ddim_steps - 1 - t_enc])
         else:
             ab_idx = min(int(t_ddpm.item()), len(scheduler.alphas_cumprod) - 1)
         alpha_bar = scheduler.alphas_cumprod[ab_idx]

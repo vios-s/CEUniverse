@@ -19,7 +19,8 @@ from diffusers import DDIMScheduler
 from pydantic import BaseModel, Field
 
 from ceu.backbones.base import Backbone
-from ceu.methods.eap import sample_until_step
+from ceu.methods.eap import rollout_steps, sample_until_step
+from ceu.methods import esd
 from ceu.ops.params import (
     TrainParamSelector,
     clone_frozen_unet,
@@ -41,7 +42,9 @@ class HParams(BaseModel):
     """Hyperparameters matching RACE (``train_race.py`` & ``utils.py``)."""
 
     selector: TrainParamSelector = "xattn"
-    iterations: int = Field(default=1000, ge=1)
+    # RACE hardens a model that ESD has already erased. 0: the backbone is already an ESD model.
+    esd_iterations: int = Field(default=1000, ge=0)
+    iterations: int = Field(default=3000, ge=1)
     lr: float = Field(default=1e-5, gt=0.0)
     adv_train: bool = True
     pgd_steps: int = Field(default=10, ge=1)
@@ -53,7 +56,7 @@ class HParams(BaseModel):
     ddim_steps: int = Field(default=50, ge=2)
     start_guidance: float = 3.0
     negative_guidance: float = 1.0
-    rollout_cfg: bool = False
+    rollout_cfg: bool = True
     loss_abort_threshold: float = 500.0
     resolution: int | None = Field(default=None, ge=8)
 
@@ -140,6 +143,11 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
 
     base_snapshot_cpu = snapshot_parameters_cpu(backbone)
     unet_orig = clone_frozen_unet(backbone)
+    if hp.esd_iterations > 0:
+        variants = {"xattn": "esd-x", "noxattn": "esd-u"}
+        if hp.selector not in variants:
+            raise ValueError("The ESD stage of RACE needs selector 'xattn' or 'noxattn'; set esd_iterations=0 for others.")
+        esd.run(backbone, spec, esd.HParams(variant=variants[hp.selector], iterations=hp.esd_iterations), logger)
     trainable_names, trainable_params = configure_trainable_params(backbone, hp.selector)
     if not trainable_params:
         raise RuntimeError(f"RACE selector {hp.selector!r} matched zero UNet parameters.")
@@ -189,14 +197,14 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
                     start_code,
                     emb_0,
                     emb_p,
-                    until=t_enc,
+                    until=rollout_steps(t_enc, hp.ddim_steps),
                     ddim_steps=hp.ddim_steps,
                     guidance_scale=hp.start_guidance,
                 )
             else:
                 scheduler.set_timesteps(hp.ddim_steps, device=backbone.device)
                 z = start_code
-                for s_i in range(min(t_enc, len(scheduler.timesteps))):
+                for s_i in range(rollout_steps(t_enc, hp.ddim_steps)):
                     t_s = scheduler.timesteps[s_i]
                     z_in = scheduler.scale_model_input(z, t_s)
                     eps_r = backbone.unet(z_in, t_s, encoder_hidden_states=emb_p).sample

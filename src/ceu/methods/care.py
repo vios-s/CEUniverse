@@ -19,6 +19,8 @@ import torch.nn as nn
 import torch.nn.functional as F
 from pydantic import BaseModel, ConfigDict, Field
 
+from ceu.methods.salun import _load_or_generate_latents
+from ceu.methods.stereo import discover_adversarial_embeddings
 from ceu.ops.params import (
     TrainParamSelector,
     clone_frozen_unet,
@@ -41,19 +43,29 @@ class HParams(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    selector: TrainParamSelector = "xattn"
-    iterations: int = Field(default=500, ge=1)
-    lr: float = Field(default=1e-5, gt=0.0)
-    compositional_guidance_scale: float = 3.0
+    selector: TrainParamSelector = "non_text"  # the authors train everything outside attn2
+    iterations: int = Field(default=200, ge=1)
+    lr: float = Field(default=2e-5, gt=0.0)
+    compositional_guidance_scale: float = 2.0
     eta: float = 1.0
     norm_threshold: float = 0.0
     retain_weight: float = Field(default=1.0, ge=0.0)
     ddim_steps: int = Field(default=50, ge=2)
     start_guidance: float = 3.0
-    iti_rounds: int = Field(default=1, ge=0)
-    ti_steps: int = Field(default=10, ge=1)
-    ti_lr: float = Field(default=5e-2, gt=0.0)
-    max_grad_norm: float = Field(default=1.0, ge=0.0)
+    max_grad_norm: float = Field(default=0.0, ge=0.0)
+    # Stage 1: erase, then invert a token that brings the concept back. 0 rounds skips it.
+    iti_rounds: int = Field(default=2, ge=0)
+    iti_erase_steps: int = Field(default=200, ge=1)
+    iti_erase_lr: float = Field(default=5e-6, gt=0.0)
+    negative_guidance: float = Field(default=2.0, gt=1.0)
+    ti_steps: int = Field(default=3000, ge=1)
+    ti_lr: float = Field(default=5e-3, gt=0.0)
+    initializer_prompt: str = "object"
+    learnable_property: Literal["object", "style"] = "object"
+    gallery_prompt: str | None = None
+    num_gallery_images: int = Field(default=500, ge=1)
+    gallery_sampling_steps: int = Field(default=50, ge=1)
+    gallery_dir: str | None = None
 
 
 class MomentumBuffer:
@@ -146,55 +158,6 @@ def compute_care_loss(
     return total, erase_loss, retain_loss
 
 
-def _mine_in_memory_adv_tokens(
-    backbone: Any,
-    teacher: nn.Module,
-    scheduler: Any,
-    *,
-    base_prompt: str,
-    iti_rounds: int,
-    ti_steps: int,
-    ti_lr: float,
-    gen: torch.Generator,
-) -> list[torch.Tensor]:
-    """Optimize in-memory adversarial concept token sequences without editing tokenizer vocab."""
-    if iti_rounds <= 0:
-        return []
-    with torch.no_grad():
-        tpl_emb, tpl_ids, tpl_mask = backbone.token_embeddings([f"a photo of {base_prompt}"])
-        base_cond = backbone.encode([base_prompt], grad=False).tokens.detach().to(torch.float32)
-
-    in_ch = int(teacher.config.in_channels)
-    hw = int(teacher.config.sample_size)
-    pos = max(1, int(tpl_mask[0].sum().item()) - 2)
-    init_vec = tpl_emb[:, pos : pos + 1, :].detach().clone()
-    num_train_t = int(getattr(scheduler.config, "num_train_timesteps", 1000))
-
-    adv_conds: list[torch.Tensor] = []
-    for _r in range(iti_rounds):
-        x0 = torch.randn((1, in_ch, hw, hw), generator=gen, dtype=torch.float32).to(backbone.device)
-        vec = nn.Parameter(init_vec.clone().to(device=backbone.device, dtype=torch.float32))
-        opt = torch.optim.AdamW([vec], lr=ti_lr)
-        for _step in range(ti_steps):
-            opt.zero_grad(set_to_none=True)
-            t_val = torch.tensor(100, device=backbone.device, dtype=torch.long)
-            noise = torch.randn((1, in_ch, hw, hw), generator=gen, dtype=torch.float32).to(backbone.device)
-            alpha_t = scheduler.alphas_cumprod.to(device=backbone.device, dtype=torch.float32)[min(t_val.item(), num_train_t - 1)]
-            noisy = alpha_t.sqrt() * x0 + (1.0 - alpha_t).sqrt() * noise
-            patched = torch.cat([tpl_emb[:, :pos, :].to(backbone.device), vec, tpl_emb[:, pos + 1 :, :].to(backbone.device)], dim=1)
-            cond_seq = backbone.encode_from_embeddings(patched, tpl_ids, tpl_mask).tokens
-            pred = teacher(noisy, t_val, encoder_hidden_states=cond_seq).sample
-            loss = F.mse_loss(pred.float(), noise.float())
-            loss.backward()
-            opt.step()
-        with torch.no_grad():
-            patched = torch.cat([tpl_emb[:, :pos, :].to(backbone.device), vec.detach(), tpl_emb[:, pos + 1 :, :].to(backbone.device)], dim=1)
-            adv_tok = backbone.encode_from_embeddings(patched, tpl_ids, tpl_mask).tokens.detach().to(torch.float32)
-            # Keep clean blend anchored to CLIP dimensionality
-            adv_conds.append(0.5 * adv_tok + 0.5 * base_cond)
-    return adv_conds
-
-
 def run(backbone: Any, spec: RunSpec, hp: HParams, logger: logging.Logger) -> dict[str, Any]:
     """Run CARE two-stage compositional unlearning on SD UNet."""
     if not spec.erase:
@@ -229,29 +192,52 @@ def run(backbone: Any, spec: RunSpec, hp: HParams, logger: logging.Logger) -> di
     retain_prompts = list(spec.preserve) if spec.preserve else ["a photo of an object"]
 
     gen = torch.Generator("cpu").manual_seed(spec.seed)
-    adv_tokens = _mine_in_memory_adv_tokens(
-        backbone,
-        teacher,
-        scheduler,
-        base_prompt=erase_prompts[0],
-        iti_rounds=hp.iti_rounds,
-        ti_steps=hp.ti_steps,
-        ti_lr=hp.ti_lr,
-        gen=gen,
-    )
-
     unique_prompts = list(dict.fromkeys([""] + erase_prompts + anchor_prompts + retain_prompts))
     cond_all = backbone.encode(unique_prompts, grad=False).tokens.to(
         device=backbone.device, dtype=torch.float32
     )
     tok_map = {txt: cond_all[i : i + 1].detach() for i, txt in enumerate(unique_prompts)}
     emb_0 = tok_map[""]
+    hw = int(student.config.sample_size)
+    adv_tokens: list[torch.Tensor] = []
+    if hp.iti_rounds > 0:
+        gallery, _ = _load_or_generate_latents(
+            backbone,
+            prompts=[hp.gallery_prompt] if hp.gallery_prompt else [f"a photo of {w}" for w in erase_prompts],
+            num_images=max(hp.num_gallery_images, hp.iti_rounds),
+            data_dir=hp.gallery_dir,
+            image_size=hw * 2 ** (len(backbone.vae.config.block_out_channels) - 1),
+            sampling_steps=hp.gallery_sampling_steps,
+            guidance_scale=7.5,
+            sample_batch_size=8,
+            vae_scale_latents=True,
+            seed=spec.seed,
+        )
+        adv_tokens, _ = discover_adversarial_embeddings(
+            backbone,
+            gallery,
+            erase_embs=[tok_map[e] for e in erase_prompts],
+            emb_0=emb_0,
+            selector=hp.selector,
+            rounds=hp.iti_rounds,
+            erase_steps=hp.iti_erase_steps,
+            erase_lr=hp.iti_erase_lr,
+            inversion_steps=hp.ti_steps,
+            inversion_lr=hp.ti_lr,
+            negative_guidance=hp.negative_guidance,
+            ddim_steps=hp.ddim_steps,
+            start_guidance=hp.start_guidance,
+            initializer=hp.initializer_prompt,
+            learnable_property=hp.learnable_property,
+            gen=torch.Generator(device=backbone.device).manual_seed(spec.seed),
+        )
+        student.load_state_dict(teacher.state_dict())  # stage 2 starts from the original model
+        selected_keys, params = configure_trainable_params(backbone, hp.selector)
     neg_conds = [tok_map[e] for e in erase_prompts] + adv_tokens
 
     optimizer = torch.optim.AdamW(params, lr=hp.lr)
     rng = random.Random(spec.seed)
     in_ch = int(student.config.in_channels)
-    hw = int(student.config.sample_size)
     losses: list[float] = []
 
     try:
@@ -276,7 +262,7 @@ def run(backbone: Any, spec: RunSpec, hp: HParams, logger: logging.Logger) -> di
                     cur = scheduler.step(cfg_combine(nu, nc, hp.start_guidance), ts, cur, eta=0.0).prev_sample
                 latent_t = cur
 
-                t_idx = min(num_train_t - 1, max(0, int(round(step_i * num_train_t / hp.ddim_steps))))
+                t_idx = min(num_train_t - 1, max(0, num_train_t - 1 - int(step_i * num_train_t / hp.ddim_steps)))
                 ts_train = torch.tensor(t_idx, device=backbone.device, dtype=torch.long)
 
                 neutral_pred = teacher(latent_t, ts_train, encoder_hidden_states=emb_0).sample

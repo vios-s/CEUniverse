@@ -70,7 +70,7 @@ def test_uce_matches_token_loop_float64_and_float32(tiny_dir: Path) -> None:
 
     # 2. End-to-end UCE method run (cast back to float32) rel <= 1e-6
     orig_sd = {k: v.detach().clone() for k, v in bb.unet.state_dict().items()}
-    res = uce.run(bb, spec, uce.HParams(), logging.getLogger("test.uce"))
+    res = uce.run(bb, spec, uce.HParams(preserve_scale=0.1), logging.getLogger("test.uce"))
     edited_sd = bb.unet.state_dict()
     for key, oracle_w in oracle_f64.items():
         unet_k = key.removeprefix("unet.")
@@ -145,7 +145,7 @@ def test_uce_runner_and_registry_end_to_end(tiny_dir: Path, tmp_path: Path) -> N
     assert reg["uce"].accepts == uce.CAPS
 
     out = tmp_path / "uce_e2e"
-    spec = _make_uce_spec(tiny_dir, out, preset="reference_default")
+    spec = _make_uce_spec(tiny_dir, out, preset="default")
     done = run_spec(spec)
     assert done.status == "ok"
     loaded_done = Done.model_validate_json((out / "DONE.json").read_text())

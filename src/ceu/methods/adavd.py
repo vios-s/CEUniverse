@@ -184,6 +184,9 @@ class AdaVDAttnProcessor:
 
         target = self.target_data["target"].to(device=current.device, dtype=current.dtype)
         # target: [2, N, H, L, Dh] -> 0: uncond branch, 1: cond branch
+        # As upstream, the two CFG branches form one vector per token. Split, the uncond "" would
+        # always match the recorded "" and be erased on every prompt.
+        joint_target = torch.cat([target[0], target[1]], dim=1)  # [N, 2H, L, Dh]
         proj_mat = self.target_data.get("project_matrix")
         ortho_b = self.target_data.get("ortho_basis")
         if proj_mat is not None:
@@ -194,24 +197,24 @@ class AdaVDAttnProcessor:
         bh, seq_len, dh = current.shape
         batch_size = bh // heads
         reshaped = current.view(batch_size, heads, seq_len, dh)
-        out_samples: list[torch.Tensor] = []
+        if batch_size % 2:
+            raise ValueError("AdaVD needs a classifier-free guidance batch ([uncond..., cond...]).")
 
-        # Match upstream CFG layout when batch_size >= 2 and divisible by 2
-        is_cfg_batch = batch_size >= 2 and batch_size % 2 == 0
-        for b_idx in range(batch_size):
-            branch_idx = 0 if (is_cfg_batch and b_idx < batch_size // 2) else 1
-            sample_hld = reshaped[b_idx]
+        half = batch_size // 2
+        out = torch.empty_like(reshaped)
+        for b_idx in range(half):
+            sample = torch.cat([reshaped[b_idx], reshaped[b_idx + half]], dim=0)  # [2H, L, Dh]
             era = compute_orthogonal_complement(
-                target[branch_idx],
-                sample_hld,
+                joint_target,
+                sample,
                 sigmoid_setting=self.sigmoid_setting,
-                project_matrix=proj_mat[branch_idx] if proj_mat is not None else None,
-                ortho_basis=ortho_b[branch_idx] if ortho_b is not None else None,
+                project_matrix=proj_mat,
+                ortho_basis=ortho_b,
             )
-            mod = (sample_hld - era) if self.atten_type == "retain" else era
-            out_samples.append(mod)
+            mod = (sample - era) if self.atten_type == "retain" else era
+            out[b_idx], out[b_idx + half] = mod[:heads], mod[heads:]
 
-        return torch.stack(out_samples, dim=0).reshape(bh, seq_len, dh)
+        return out.reshape(bh, seq_len, dh)
 
     def __call__(
         self,
@@ -269,20 +272,10 @@ class AdaVDAttnProcessor:
                 reshaped = picked.view(2, self.n_concepts, h, l_tok, d_h)
                 entry: dict[str, torch.Tensor] = {"target": reshaped}
                 if self.n_concepts > 1:
-                    proj_branches: list[torch.Tensor] = []
-                    basis_branches: list[torch.Tensor] = []
-                    for branch in range(2):
-                        b_vals = reshaped[branch].permute(2, 0, 1, 3).reshape(l_tok, self.n_concepts, h * d_h)
-                        pm_list: list[torch.Tensor] = []
-                        ob_list: list[torch.Tensor] = []
-                        for pos in range(l_tok):
-                            pm, ob = gram_schmidt_matrix(b_vals[pos])
-                            pm_list.append(pm)
-                            ob_list.append(ob)
-                        proj_branches.append(torch.stack(pm_list, dim=0))
-                        basis_branches.append(torch.stack(ob_list, dim=0))
-                    entry["project_matrix"] = torch.stack(proj_branches, dim=0)
-                    entry["ortho_basis"] = torch.stack(basis_branches, dim=0)
+                    joint = reshaped.permute(3, 1, 0, 2, 4).reshape(l_tok, self.n_concepts, 2 * h * d_h)
+                    per_token = [gram_schmidt_matrix(joint[pos]) for pos in range(l_tok)]
+                    entry["project_matrix"] = torch.stack([pm for pm, _ in per_token], dim=0)
+                    entry["ortho_basis"] = torch.stack([ob for _, ob in per_token], dim=0)
                 self.recorded_store[self.module_name] = entry
             elif not self.record and self.record_type == "values":
                 value = self._decompose_batch(value, attn.heads)

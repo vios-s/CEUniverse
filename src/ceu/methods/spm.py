@@ -43,7 +43,7 @@ class HParams(BaseModel):
     alpha: float = Field(default=1.0, ge=0.0)
     action: Literal["erase", "erase_with_la"] = "erase_with_la"
     lr: float = Field(default=1e-4, gt=0.0)
-    weight_decay: float = Field(default=0.0, ge=0.0)
+    weight_decay: float = Field(default=0.01, ge=0.0)
     iterations: int = Field(default=3000, ge=1)
     lr_warmup_steps: int = Field(default=500, ge=0)
     lr_scheduler_num_cycles: int = Field(default=3, ge=1)
@@ -57,7 +57,7 @@ class HParams(BaseModel):
     la_strength: float = Field(default=1000.0, ge=0.0)
     sampling_batch_size: int = Field(default=4, ge=1)
     max_rejection_tries: int = Field(default=256, ge=1)
-    scheduler_kind: Literal["pndm", "ddim"] = "pndm"
+    scheduler_kind: Literal["pndm", "ddim"] = "ddim"
     init_lora_weights: bool | str = True
 
 
@@ -155,8 +155,9 @@ def sample_la_anchors(
             chosen = noise_unit  # fallback if all rejections occurred
         scale = float(torch.rand((), generator=generator, device=target_tokens.device).item()) * 0.4 + 0.8
         samples.append(scale * chosen * target_norm)
-    anchor_cond = torch.cat(samples, dim=0)
-    anchor_uncond = uncond_tokens.repeat(sampling_batch_size, 1, 1)
+    # As in the authors' code, every other row is the empty prompt, so it is anchored too.
+    rows = torch.cat([x for s in samples for x in (uncond_tokens, s)], dim=0)
+    anchor_uncond, anchor_cond = rows.chunk(2)
     return anchor_uncond, anchor_cond
 
 

@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
+import numpy as np
 import torch
 import torch.nn as nn
 from diffusers import (
@@ -35,8 +36,9 @@ def set_flux_scheduler_timesteps(
     *,
     image_seq_len: int = 1024,
 ) -> None:
-    """Configure FlowMatch timesteps, computing resolution shift ``mu`` when dynamic shifting is enabled."""
+    """Configure the FlowMatch timesteps that ``FluxPipeline`` uses: sigmas 1 .. 1/n, shifted by resolution."""
     cfg = scheduler.config
+    sigmas = np.linspace(1.0, 1.0 / int(num_steps), int(num_steps))
     if getattr(cfg, "use_dynamic_shifting", False):
         base_seq_len = int(getattr(cfg, "base_image_seq_len", 256) or 256)
         max_seq_len = int(getattr(cfg, "max_image_seq_len", 4096) or 4096)
@@ -45,9 +47,9 @@ def set_flux_scheduler_timesteps(
         slope = (max_shift - base_shift) / max(max_seq_len - base_seq_len, 1)
         intercept = base_shift - slope * base_seq_len
         mu = float(image_seq_len) * slope + intercept
-        scheduler.set_timesteps(int(num_steps), device=device, mu=mu)
+        scheduler.set_timesteps(sigmas=sigmas, device=device, mu=mu)
     else:
-        scheduler.set_timesteps(int(num_steps), device=device)
+        scheduler.set_timesteps(sigmas=sigmas, device=device)
 
 
 class _FluxAttentionCaptureProcessor:
@@ -324,7 +326,8 @@ class FluxBackbone:
         """Return ``((B, L_img, C_packed), img_ids)`` matching packed FLUX latent layout."""
         if self.vae is not None:
             vae_scale = 2 ** max(0, len(self.vae.config.block_out_channels) - 1)
-            px = int(size) if size is not None else int(getattr(self.vae.config, "sample_size", 16))
+            # 512 px is the training and evaluation size of the published FLUX erasure code
+            px = int(size) if size is not None else min(512, int(getattr(self.vae.config, "sample_size", 16)))
         else:
             vae_scale = 8
             px = int(size) if size is not None else 64
@@ -536,7 +539,10 @@ class FluxBackbone:
                 guidance_scale=guidance_scale,
                 height=size,
                 width=size,
-                max_sequence_length=self.max_sequence_length,
+                # schnell (no guidance embedding) is sampled with at most 256 T5 tokens
+                max_sequence_length=self.max_sequence_length
+                if self.transformer.config.guidance_embeds
+                else min(self.max_sequence_length, 256),
                 generator=gen_arg,
             )
             images.extend(out.images)

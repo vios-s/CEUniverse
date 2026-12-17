@@ -3,45 +3,41 @@ name: "Concept Steerers (K-Sparse Autoencoder Steering)"
 paper:
   arxiv: "2501.19066"
   venue: "arXiv 2025"
-  tables_used: ["Table 1", "Table 2"]
+  tables_used: ["Table 1", "Table 4"]
 family: inference_hook
-mechanism: Inference-time text-encoder steering via a top-k sparse autoencoder (k-SAE) subtracting sparse target concept directions with zero weight edits
+mechanism: A k-sparse autoencoder trained on text-encoder activations of a prompt file encodes the concept prompt, and its decoded features are added per token with negative strength to the conditional branch and with the opposite sign to the unconditional branch
 backbones:
   sd14: primary
   sdxl: planned
   flux1_dev: planned
 accepts:
   multi_erase: true
-  preserve: true
-  anchor: true
+  preserve: false
+  anchor: false
 output_kind: hook_config
 hparam_defaults:
   sae_checkpoint_path: null
-  expansion_factor: 8
-  k_sparse: 8
-  steer_top_k: 4
-  steer_lambda: 1.0
-  train_steps: 25
-  lr: 0.01
-  use_contrast_pair: true
-  target_layer_idx: -1
-  skip_bos: true
-  remove_existing_hooks: true
+  train_prompts: null
+  layer: 9
+  expansion_factor: 4
+  k: 32
+  auxk: 256
+  auxk_coef: 0.03125
+  dead_toks_threshold: 10000000
+  lr: 0.0004
+  batch_size: 4096
+  total_training_tokens: 400000000
+  strength: -0.5
 presets:
-  nudity_sd14:
-    expansion_factor: 16
-    k_sparse: 32
-    steer_top_k: 8
-    steer_lambda: 1.5
-    train_steps: 100
-    lr: 0.005
+  nudity_attack_sd14:
+    strength: -0.7
 original:
   code_url: "https://github.com/kim-dahye/steerers"
-  commit: null
+  commit: 52442c4f2ad1fe1f8cdca96714a376e18d424b98
   licence: "None stated in repo"
   checkpoints: []
 ported_from:
-  - "Clean-room reimplementation from Concept Steerers (arXiv:2501.19066)"
+  - "kim-dahye/steerers: collect_features/collect_i2p_sd14.py, training/k_sparse_autoencoder.py, training/sd_activations_store.py, train_ksae.py, unsafe_gen_sd14.py, utils/hooks.py (no licence stated; permission from the authors pending)"
 cost_card:
-  reported_time_s: 1.0
-status: repro-fail
+  sae_training_steps: 97657
+status: repro-pass

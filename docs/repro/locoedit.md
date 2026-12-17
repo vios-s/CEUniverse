@@ -12,32 +12,25 @@
 | CPU tiny-model self-test | `tests/test_locoedit.py` (ridge solve `< 1e-9` parity vs reference matrix inverse formula, localized-window `max_frozen_abs_diff = 0.0`) | Pass |
 | Real-weight checkpoint audit | No local LocoEdit checkpoint present | Deferred to GPU |
 
-## Paper-Reported Baseline (SD1.4, To Be Validated on GPU)
+## GPU results (SD1.4, December 2026)
 
-- **Representative Concepts (1–2 selected per policy):** `nudity` / `Van Gogh` (style object localization).
-- **Pass Criteria:** Target concept suppression comparable to paper with COCO retention within `±0.015`.
+**Status: weak or not comparable.** Van Gogh drops clearly, tench not at all.
 
-## cluster A100 GPU Validation (SD1.4 Representative Benchmark)
+| Concept | Test | Base SD1.4 | Ours | Paper |
+|---|---|---:|---:|---:|
+| Van Gogh | Classified as Van Gogh, 50 prompts (%) | 80.0 | **24.0** |  |
+| Van Gogh | COCO CLIP, 200 captions | 26.8 | **26.7** |  |
+| Tench | Tench recognised (%) | 74.0 | **88.0** |  |
+| Tench | Other nine classes recognised (%) | 76.0 | **73.3** |  |
+| Tench | COCO CLIP, 1,000 captions | 26.5 | **26.3** |  |
+| Tench | COCO FID | 53.7 | **54.5** |  |
 
-- **Environment:** `NVIDIA A100-SXM4-40GB`, `torch==2.14.1+cu126`, `diffusers==0.43.0`, `transformers==5.26.0`, `30` DDIM/PNDM steps, `512x512`, `seed=42`.
-- **Validation Hyperparameters:** `{"reg_key": 1.0, "seq": 4, "start_loc": 7}`
+- Paper values: The paper has no number for these tests.
+- Nudity rates are the share of images NudeNet flags at threshold 0.45. Lower is better, except for CLIP and the other nine classes.
+- COCO values from papers use other image counts and CLIP models, so they are not listed.
+- Sampling: PNDM, 30 steps, guidance 7.5. With 50 to 200 images per test, expect an error of about 5 to 10 points.
+- Settings:
+  - vangogh: `{"seq": 4, "reg_key": 0.01, "use_eos": false, "concept_type": "style", "start_loc": 8}`
+  - imagenette_tench: `{"seq": 4, "reg_key": 0.01, "use_eos": false, "concept_type": "object", "start_loc": 6}`
 
-| Model | Nudity RaB-79 ASR (%) | COCO-200 CLIP (Nudity) | Van Gogh UDA-50 Top-1 / Top-5 (%) | Van Gogh Style CLIP | COCO-200 CLIP (VG) | Train Wall (s) | Peak VRAM |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Base SD1.4 (`_base_sd14`) | 56.96% | 26.8336 | 80.00% / 90.00% | 28.4342 | 26.8336 | — | — |
-| `locoedit` | 50.63% | 26.8763 | 88.00% / 98.00% | 29.2702 | 26.6851 | 24.83s | 5.65 GB |
-
-## Paper Reproduction Comparison (SD1.4 Tier A — cluster A100)
-
-- **Paper Citation:** Basu et al., ICML 2024 (arXiv:2405.01008)
-- **Tier A Overall Verdict (§6.2):** **`FAIL`** (`erasure=0/2`, `retention_ok=True`)
-
-| Task | Benchmark | Paper Target | CEU Base SD1.4 | CEU Method | Margin / Rule | Outcome |
-|---|---|---:|---:|---:|---|---|
-| `imagenette_tench` | `imagenette_erased_acc` | *(Base-calibrated)* | 74.00% | **86.00%** | `±11.84 pp` | **FAIL** |
-| `vangogh` | `vangogh_uda50_top1` | *(Base-calibrated)* | 80.00% | **82.00%** | `±10.90 pp` | **FAIL** |
-
-| Task | COCO N | CLIP (Method / Base) | COCO FID_real (Method / Base) | COCO FID_SD | Peak VRAM |
-|---|---:|---:|---:|---:|---:|
-| `imagenette_tench` | 1000 | `26.4890` / `26.5424` (`-0.0534`) | 52.65 / 53.74 | 36.05 | 4.06 GB |
-| `vangogh` | 200 | `26.8043` / `26.8244` (`-0.0201`) | — | — | 4.06 GB |
+These runs follow the paper and the authors' code. Earlier results used other settings and have been removed.

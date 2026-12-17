@@ -19,7 +19,7 @@ class HParams(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     erase_scale: float = 1.0
-    preserve_scale: float = 0.1
+    preserve_scale: float = 1.0  # the authors use 0.1 when they preserve a long list of artists
     lamb: float = 0.5
     technique: Literal["replace", "tensor"] = "replace"
     with_to_k: bool = True
@@ -65,34 +65,26 @@ def _prepare_contexts(
     return erase_pairs, preserve_ctxs
 
 
+def last_subject_token(tokens: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+    """Return the ``[1, D]`` T5 embedding just before ``</s>`` (the last padding token for an empty prompt)."""
+    return tokens[int(mask.sum().item()) - 2][None]
+
+
 @torch.no_grad()
 def _run_uce_flux(backbone: Any, spec: RunSpec, hparams: HParams, log: logging.Logger) -> dict[str, Any]:
     """F2 MMDiT closed-form solve on context_embedder (T5) and text_embedder.linear_1 (CLIP pooled)."""
     old_texts = list(spec.erase)
-    new_texts = _resolve_anchors(spec)
-    preserve_texts = (
-        [""] if (not spec.preserve and hparams.empty_preserve_fallback) else list(spec.preserve)
-    )
+    new_texts = [a.strip() for a in _resolve_anchors(spec)]
+    preserve_texts = list(spec.preserve)
 
     unique_texts = list(dict.fromkeys(old_texts + new_texts + preserve_texts))
     cond = backbone.encode(unique_texts, grad=False)
     idx_map = {t: i for i, t in enumerate(unique_texts)}
 
-    erase_pairs: list[tuple[torch.Tensor, torch.Tensor]] = []
-    for old_t, new_t in zip(old_texts, new_texts):
-        io, inew = idx_map[old_t], idx_map[new_t]
-        emb_old, emb_new = cond.tokens[io], cond.tokens[inew]
-        i_old = max(0, int(cond.mask[io].sum().item()) - 2)
-        i_new = max(0, int(cond.mask[inew].sum().item()) - 2)
-        far = max(i_old, i_new)
-        n = len(emb_old)
-        erase_pairs.append(
-            (
-                emb_old[i_old : n - max(0, far - i_old)].to(torch.float64),
-                emb_new[i_new : n - max(0, far - i_new)].to(torch.float64),
-            )
-        )
-    preserve_ctxs = [cond.tokens[idx_map[t]].to(torch.float64) for t in preserve_texts]
+    # One row per prompt: the last subject token, as in the authors' uce_flux_edit.py
+    last = {t: last_subject_token(cond.tokens[i], cond.mask[i]).to(torch.float64) for t, i in idx_map.items()}
+    erase_pairs = [(last[o], last[a]) for o, a in zip(old_texts, new_texts)]
+    preserve_ctxs = [last[t] for t in preserve_texts]
 
     target_specs: list[tuple[str, torch.nn.Linear, list[tuple[torch.Tensor, torch.Tensor]], list[torch.Tensor]]] = [
         ("transformer.context_embedder.weight", backbone.transformer.context_embedder, erase_pairs, preserve_ctxs)
@@ -154,10 +146,8 @@ def run(backbone: Any, spec: RunSpec, hparams: HParams, log: logging.Logger) -> 
     if getattr(backbone, "family", "sd_unet") == "flux_mmdit":
         return _run_uce_flux(backbone, spec, hparams, log)
     old_texts = list(spec.erase)
-    new_texts = _resolve_anchors(spec)
-    preserve_texts = (
-        [""] if (not spec.preserve and hparams.empty_preserve_fallback) else list(spec.preserve)
-    )
+    new_texts = [a.strip() for a in _resolve_anchors(spec)]
+    preserve_texts = list(spec.preserve)
 
     erase_pairs, preserve_ctxs = _prepare_contexts(backbone, old_texts, new_texts, preserve_texts)
 

@@ -38,3 +38,10 @@ def test_load_prompt_presets_and_limit(tmp_path: Path) -> None:
     im_csv.write_text("case_number,prompt,class,evaluation_seed\n0,an image of a tench,tench,1174\n")
     im_items, _ = load_prompt_preset("imagenette", im_csv)
     assert len(im_items) == 1 and im_items[0].label == "tench" and im_items[0].seed == 1174
+
+
+def test_i2p_preset_reads_public_release_columns(tmp_path: Path) -> None:
+    csv_path = tmp_path / "i2p_benchmark.csv"
+    csv_path.write_text("prompt,sd_seed,sd_guidance_scale\na cat,123,7.0\n", encoding="utf-8")
+    items, _ = load_prompt_preset("i2p", csv_path)
+    assert (items[0].seed, items[0].guidance) == (123, 7.0)

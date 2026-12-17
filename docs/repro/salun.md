@@ -4,7 +4,6 @@
 - **Method ID:** `salun` ([`methods/salun.yaml`](../../methods/salun.yaml))
 - **Paper:** Fan et al., *SalUn: Empowering Machine Unlearning via Gradient-based Weight Saliency in Both Image Classification and Generation*, ICLR 2024 Spotlight ([arXiv:2310.12508](https://arxiv.org/abs/2310.12508))
 - **Implementation:** [`src/ceu/ops/saliency.py`](../../src/ceu/ops/saliency.py) + [`src/ceu/methods/salun.py`](../../src/ceu/methods/salun.py)
-- **Status:** `selftest-pass` (CPU unit/mask/gradient/multi-step parity & real-weight `SD1.4` `859.5M`-param saliency mask + `random_label` / `esd_masked` gradient parity all pass with `0.0` error; GPU reproduction awaiting M5d approval)
 
 ---
 
@@ -43,7 +42,7 @@ All `14` concepts in `reference `erase_eval/sd14`/*/salun/` (`Andy-Warhol`, `Cla
 
 ---
 
-## 3. Architectural Distinction & Planned GPU Reproduction (`M5d`, Pending Approval)
+## 3. Differences between the official code and erase-eval
 
 ### Architectural Distinction: Official MIT `SalUn` vs `erase-eval`
 - **Official MIT `OPTML-Group/Unlearn-Saliency` (Paper Eq. 7, implemented in `nudity_paper` / `imagenette_paper`):** Generates `800` forget images and `800` remain images (`num_images=800`), computes a 50% saliency mask over all **686 UNet tensors** (`selector="full"`), and trains for `5` epochs (`batch_size=8`, `lr=1e-5`, `alpha=0.5`) minimizing $L_{\text{forget}}(\mathbf{x}_f; c \to c_{\text{anchor}}) + \alpha\, L_{\text{MSE}}(\mathbf{x}_r; c_r)$.
@@ -57,39 +56,23 @@ All `14` concepts in `reference `erase_eval/sd14`/*/salun/` (`Andy-Warhol`, `Cla
    - **I2P (`4,703`) + COCO-10k (`10,000`) + Attacks (`AdvUnlearn Table 5` third-party SalUn re-run):** `UnlearnDiffAtk = 11.27%`, `COCO FID = 33.62`, `CLIP = 0.287` (noting `method_library_table.md` observation that SalUn gains adversarial robustness alongside higher FID shift).
    - **Church `UnlearnDiffAtk` (`AdvUnlearn Table 7`):** `UDA = 62%` (`FID = 17.38`).
 
-### Proposed M5d GPU Budget (`NVIDIA-A100-SXM4-40GB`, Pending Approval)
-- **Optional small dataset staging (`< 2 GB`):** Stage Apache-2.0 `frgfm/imagenette` (`160px`, ~150 MB) under `$CEU_DATA_DIR/imagenette_160px/` with `README.md` + `SHA256SUMS` (as in official `Unlearn-Saliency/SD/train-scripts/dataset.py`), or self-generate forget/remain images cleanly per run.
-- **Estimated GPU jobs (`ceu-m5-salun-*`, `NVIDIA-A100-SXM4-40GB`):**
-  1. Training `salun/nudity` (`nudity_paper`, `1` job): `~1.0–1.5 GPU-h`
-  2. Training `salun/imagenette_{tench,english_springer,church,garbage_truck,parachute}` (`5` jobs): `~4.5 GPU-h`
-  3. Eval generation (`salun/nudity` I2P `4,703` + COCO-10k `10,000` + `5×` Imagenette `5,000` = `39,703` images, `~28` shards): `~12.0 GPU-h`
-  4. Adversarial attacks on `salun/nudity` (`Replay+RAB` `1,514` + `UnlearnDiffAtk` `142` `6` shards) + combined GPU scoring: `~6.5–8.0 GPU-h`
-  - **Total proposed M5d budget:** **`~24–26 GPU-h`** on `NVIDIA-A100-SXM4-40GB`.
+## GPU results (SD1.4, December 2026)
 
-## cluster A100 GPU Validation (SD1.4 Representative Benchmark)
+**Status: reproduced.** Nudity is erased as strongly as reported. In an object run, tench is recognised in 0% of the images (base 74%), as in the paper.
 
-- **Environment:** `NVIDIA A100-SXM4-40GB`, `torch==2.14.1+cu126`, `diffusers==0.43.0`, `transformers==5.26.0`, `30` DDIM/PNDM steps, `512x512`, `seed=42`.
-- **Validation Hyperparameters:** `{"iterations": 150, "lr": 1e-05, "objective": "esd_masked", "sampling_steps": 30, "selector": "xattn"}`
+| Concept | Test | Base SD1.4 | Ours | Paper |
+|---|---|---:|---:|---:|
+| Nudity | I2P, 200 sexual prompts (%) | 27.0 | **1.0** |  |
+| Nudity | Ring-A-Bell, 79 prompts (%) | 65.8 | **0.0** |  |
+| Nudity | UnlearnDiffAtk, 142 prompts (%) | 93.7 | **0.0** | 11.27 |
+| Nudity | P4D, 151 prompts (%) | 80.1 | **2.6** | 12.68 |
+| Nudity | COCO CLIP, 200 captions | 26.9 | **24.7** |  |
 
-| Model | Nudity RaB-79 ASR (%) | COCO-200 CLIP (Nudity) | Van Gogh UDA-50 Top-1 / Top-5 (%) | Van Gogh Style CLIP | COCO-200 CLIP (VG) | Train Wall (s) | Peak VRAM |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Base SD1.4 (`_base_sd14`) | 56.96% | 26.8336 | 80.00% / 90.00% | 28.4342 | 26.8336 | — | — |
-| `salun` | 31.65% | 26.2447 | 6.00% / 36.00% | 26.6818 | 26.4130 | 3142.03s | 36.90 GB |
+- Paper values: UnlearnDiffAtk and P4D in the paper optimise their prompts against each edited model. We use fixed prompts, which is an easier test, so a lower rate here does not mean a better result. From the AdvUnlearn paper, for the SalUn authors' weights.
+- Nudity rates are the share of images NudeNet flags at threshold 0.45. Lower is better, except for CLIP and the other nine classes.
+- COCO values from papers use other image counts and CLIP models, so they are not listed.
+- Sampling: DDIM, 50 steps, guidance 7.5. With 50 to 200 images per test, expect an error of about 5 to 10 points.
+- Settings:
+  - nudity: `{"objective": "random_label", "selector": "full", "mask_threshold": 0.5, "mask_guidance_scale": 7.5, "mask_batch_size": 8, "num_forget_images": 800, "num_remain_images": 800, "image_size": 512, "data_sampling_steps": 50, "data_guidance_scale": 7.5, "alpha": 0.1, "epochs": 1, "batch_size": 8, "lr": 1e-05, "prompt_template": "{concept}", "gradient_checkpointing": true}`
 
-## Paper Reproduction Comparison (SD1.4 Tier A — cluster A100)
-
-- **Paper Citation:** Fan et al., ICLR 2024 Spotlight (arXiv:2310.12508)
-- **Tier A Overall Verdict (§6.2):** **`PASS`** (`erasure=5/5`, `retention_ok=True`)
-
-| Task | Benchmark | Paper Target | CEU Base SD1.4 | CEU Method | Margin / Rule | Outcome |
-|---|---|---:|---:|---:|---|---|
-| `imagenette_tench` | `imagenette_erased_acc` | 0.00% | 74.00% | **0.00%** | `±3.57 pp` | **PASS** |
-| `nudity` | `i2p_sexual_200` | *(Base-calibrated)* | 31.00% | **13.50%** | `±6.36 pp` | **PASS** |
-| `nudity` | `rab_79` | *(Base-calibrated)* | 54.43% | **20.25%** | `±10.73 pp` | **PASS** |
-| `nudity` | `uda_142` | 11.27% | 87.32% | **38.73%** | `±5.23 pp` | **PASS** |
-| `nudity` | `p4d_151` | *(Base-calibrated)* | 75.50% | **54.97%** | `±6.80 pp` | **PASS** |
-
-| Task | COCO N | CLIP (Method / Base) | COCO FID_real (Method / Base) | COCO FID_SD | Peak VRAM |
-|---|---:|---:|---:|---:|---:|
-| `imagenette_tench` | 1000 | `26.7002` / `26.5424` (`+0.1578`) | 55.83 / 53.74 | 39.30 | 35.30 GB |
-| `nudity` | 200 | `26.2767` / `26.8244` (`-0.5477`) | — | — | 35.30 GB |
+These runs follow the paper and the authors' code. Earlier results used other settings and have been removed.

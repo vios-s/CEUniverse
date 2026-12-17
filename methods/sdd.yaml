@@ -1,8 +1,8 @@
 id: sdd
 name: Safe Self-Distillation
 paper:
-  arxiv: "2305.10120"
-  venue: "NeurIPS 2023 Workshop"
+  arxiv: "2307.05977"
+  venue: "ICML 2023 Workshop"
   tables_used: ["Table 1", "Table 2"]
 family: finetune
 mechanism: Self-distillation fine-tuning pulling target-concept denoiser predictions toward empty/anchor predictions with EMA teacher rollouts
@@ -17,12 +17,12 @@ output_kind: delta
 hparam_defaults:
   selector: xattn
   steps: 1500
-  lr: 1.0e-5
-  weight_decay: 1.0e-2
+  lr: 1.0e-05
+  weight_decay: 0.0001
   max_grad_norm: 1.0
-  ema_decay: 0.998
+  ema_decay: 0.999
   ddim_steps: 50
-  guidance_scale: 7.5
+  guidance_scale: 3.0
   min_step_index: 0
   max_step_index: null
   timestep_mode: ddpm_bin
@@ -30,16 +30,7 @@ hparam_defaults:
   batch_size: 1
 presets:
   nudity_xattn:
-    selector: xattn
     steps: 1500
-    lr: 1.0e-5
-    ema_decay: 0.998
-    guidance_scale: 7.5
-  esd_u_style:
-    selector: noxattn
-    steps: 1500
-    lr: 1.0e-5
-    ema_decay: 0.998
 original:
   code_url: "https://github.com/nannullna/safe-diffusion"
   commit: null

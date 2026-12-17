@@ -14,7 +14,7 @@ from reference.cpe_reference import reference_attention_gate, reference_cpe_line
 
 def test_cpe_attention_gate_and_gated_lora_parity() -> None:
     torch.manual_seed(0)
-    gate = cpe.AttentionGate(d_model=16, gate_rank=4, n_head=1, n_concepts=2, use_wk_key_proj=True)
+    gate = cpe.AttentionGate(d_model=16, gate_rank=4, n_head=1, n_concepts=2)
     with torch.no_grad():
         gate.w_qs.normal_(std=0.2)
         gate.w_ks.normal_(std=0.2)
@@ -27,7 +27,7 @@ def test_cpe_attention_gate_and_gated_lora_parity() -> None:
 
     x = torch.randn(2, 6, 16)
     out_ceu = layer(x)
-    ed_ref, oh_ref = reference_attention_gate(gate.w_qs.new_tensor(x), gate.w_qs, gate.w_ks, gate.scaler)
+    ed_ref, oh_ref = reference_attention_gate(x, gate.w_qs, gate.scaler)
     out_ref = reference_cpe_linear_forward(
         lin, x, ed_ref, oh_ref, layer.lora_down, layer.lora_up, layer.scale
     )
@@ -73,3 +73,12 @@ def test_cpe_runner_writes_lora_artifacts_without_mutating_base(
     assert not (out_dir / "edited.safetensors").exists()
     assert done.metrics["max_frozen_abs_diff"] == 0.0
     assert done.metrics["n_lora_tensors"] > 0
+
+    from safetensors.torch import load_file
+
+    from ceu.eval.generate import load_eval_backbone
+
+    # Two adapters trained one after the other end up stacked, and a reload uses both.
+    state = load_file(str(out_dir / "lora_adapter" / "adapter_model.safetensors"))
+    assert all(v.shape[0] == 2 for v in state.values())
+    load_eval_backbone(tiny_dir, delta_dir=out_dir, dtype="float32", device="cpu")

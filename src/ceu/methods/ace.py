@@ -43,18 +43,18 @@ class HParams(BaseModel):
     lora_rank: int = Field(default=4, ge=1)
     lora_alpha: float = Field(default=1.0, gt=0.0)
     init_lora_weights: Literal["gaussian", "default"] = "default"
-    iterations: int = Field(default=500, ge=1)
-    lr: float = Field(default=1e-4, gt=0.0)
-    ddim_steps: int = Field(default=50, ge=2)
-    change_step_rate: float = Field(default=0.8, gt=0.0, le=1.0)
+    iterations: int = Field(default=2000, ge=1)
+    lr: float = Field(default=1e-3, gt=0.0)
+    ddim_steps: int = Field(default=30, ge=2)
+    change_step_rate: float = Field(default=1.0, gt=0.0, le=1.0)
     start_guidance: float = 3.0
-    negative_guidance: float = 1.0
+    negative_guidance: float = 3.0
     surrogate_guidance_scale: float = 1.0
-    null_weight: float = Field(default=0.5, ge=0.0, le=1.0)
-    pl_weight: float = Field(default=0.5, ge=0.0, le=1.0)
+    null_weight: float = Field(default=0.99, ge=0.0, le=1.0)
+    pl_weight: float = Field(default=0.8, ge=0.0, le=1.0)
     anchor_batch_size: int = Field(default=2, ge=1)
-    use_clip_surrogate_scale: bool = True
-    max_grad_norm: float = Field(default=1.0, ge=0.0)
+    use_clip_surrogate_scale: bool = False
+    max_grad_norm: float = Field(default=0.0, ge=0.0)
 
 
 def _discover_transformer_lora_targets(unet: nn.Module) -> list[str]:
@@ -227,7 +227,7 @@ def run(backbone: Any, spec: RunSpec, hp: HParams, logger: logging.Logger) -> di
                     cur = scheduler.step(cfg_combine(nu, nc, hp.start_guidance), ts, cur, eta=0.0).prev_sample
                 latent_t = cur
 
-                t_idx = min(num_train_t - 1, max(0, int(round(t_end * num_train_t / hp.ddim_steps))))
+                t_idx = min(num_train_t - 1, max(0, num_train_t - 1 - int(t_end * num_train_t / hp.ddim_steps)))
                 ts_train = torch.tensor(t_idx, device=backbone.device, dtype=torch.long)
 
                 e_0 = teacher(latent_t, ts_train, encoder_hidden_states=emb_0).sample

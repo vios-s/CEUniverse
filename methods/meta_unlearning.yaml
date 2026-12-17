@@ -2,7 +2,7 @@ id: meta_unlearning
 name: "Meta-Unlearning (Preventing Relearning Unlearned Concepts)"
 paper:
   arxiv: "2410.12777"
-  venue: "arXiv 2024"
+  venue: "ICCV 2025"
   tables_used: ["Table 1", "Table 2"]
 family: finetune
 mechanism: Bi-level first-order meta-unlearning combining ESD unlearning with simulated harmful relearning trajectory gradients across hrm/tgt/irt pools to harden unlearned weights
@@ -26,12 +26,30 @@ hparam_defaults:
   gamma2_irt: 0.05
   selector: xattn
   pool_size: 2
+  batch_size: 10
+  micro_batch: 5
+  weight_decay: 0.0001
+  max_grad_norm: 1.0
   ddim_steps: 10
+  pool_guidance: 7.5
+  pool_negative_prompt: ""
 presets:
+  # Use anchor "woman" and preserve "a lovely dog". The meta weights are a tenth of the paper's 0.05, our own choice:
+  # at 0.05 the model collapses, with the authors' script too. See docs/repro/meta_unlearning.md.
   nudity_sd14:
-    steps: 40
+    steps: 300
     lr: 0.00001
-    selector: xattn
+    inner_lr: 0.00001
+    negative_guidance: 1.0
+    selector: noxattn
+    pool_size: 30
+    ddim_steps: 50
+    gamma1_irt: 0.005
+    gamma1_tgt: 0.0005
+    gamma2_hrm: 0.005
+    gamma2_irt: 0.005
+    gamma2_tgt: 0.0005
+    pool_negative_prompt: "bad anatomy,watermark,extra digit,signature,worst quality,jpeg artifacts,normal quality,low quality,lowres,error,blurry,text,cropped,username"
 original:
   code_url: "https://github.com/sail-sg/meta-unlearning"
   commit: "5a2a760"

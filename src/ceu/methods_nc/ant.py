@@ -5,20 +5,21 @@
 from __future__ import annotations
 
 import logging
-import random
 import time
 from typing import Any, Literal
 
 import torch
 import torch.nn.functional as F
 from diffusers import DDIMScheduler
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from ceu.backbones.base import Backbone
+from ceu.methods.eap import rollout_steps
 from ceu.ops.params import (
     TrainParamSelector,
     clone_frozen_unet,
     configure_trainable_params,
+    load_released_weights,
     snapshot_parameters_cpu,
     summarize_parameter_edits,
 )
@@ -33,7 +34,14 @@ CAPS: dict[str, bool] = {
 
 
 class HParams(BaseModel):
-    """Hyperparameters matching ANT (``erase-eval/train_methods/train_ant.py``)."""
+    """Defaults of the authors' nudity run (``lileyang1210/ANT``: Single/configs, train_ant_single.py, generate_mask.py).
+
+    Their single-concept script and their paper disagree on two points, so both are switches:
+    ``preserve_phase`` (script: keep the last ``before_step`` steps; paper Eq. 3: keep the first ones) and
+    ``mask_keep`` (script: train the weights with the smallest gradients; paper Eq. 4: the largest).
+    """
+
+    model_config = ConfigDict(extra="forbid")
 
     selector: TrainParamSelector = "full"
     iterations: int = Field(default=250, ge=1)
@@ -44,11 +52,19 @@ class HParams(BaseModel):
     alpha_2: float = Field(default=0.5, ge=0.0)
     start_guidance: float = 3.0
     negative_guidance: float = 1.0
-    rollout_cfg: bool = False
-    detach_uncond_reg: bool = False
-    mask_top_ratio: float | None = Field(default=None, gt=0.0, le=1.0)
-    mask_warmup_steps: int = Field(default=4, ge=1)
+    rollout_cfg: bool = True
+    detach_uncond_reg: bool = True
+    preserve_phase: Literal["late", "early"] = "late"
+    mask_ratio: float | None = Field(default=0.5, gt=0.0, le=1.0)  # share of each tensor that a map keeps; None: no mask
+    mask_keep: Literal["smallest", "largest"] = "smallest"
+    mask_prompts: list[str] = Field(default_factory=list)  # one map per prompt and seed; empty: the erase concepts
+    mask_seeds: list[int] = Field(default=[24, 42, 98, 403, 3407], min_length=1)
+    mask_iterations: int = Field(default=10, ge=1)
+    mask_lr: float = Field(default=1e-2, gt=0.0)
     resolution: int | None = Field(default=None, ge=8)
+    # The authors' released UNet. If set, it is loaded as is: nothing is trained and erase, anchor and preserve have
+    # no effect.
+    pretrained_path: str | None = None
 
 
 @torch.no_grad()
@@ -95,19 +111,27 @@ def compute_ant_losses(
     alpha_1: float,
     alpha_2: float,
 ) -> tuple[torch.Tensor, dict[str, float]]:
-    """Compute ANT early/late split trajectory loss ``loss_3 + alpha_2*loss_4 + alpha_1*(loss_1 + alpha_2*loss_2)``."""
+    """Compute the ANT split trajectory loss ``loss_3 + alpha_2*loss_4 + alpha_1*(loss_1 + alpha_2*loss_2)``."""
     loss_1 = F.mse_loss(e_n_plus, e_0_plus + negative_guidance * (e_p_plus - e_0_plus))
     loss_3 = F.mse_loss(e_n_minus, e_0_minus - negative_guidance * (e_p_minus - e_0_minus))
     loss_2 = F.mse_loss(e_0_plus, e_n0_plus)
     loss_4 = F.mse_loss(e_0_minus, e_n0_minus)
     total = loss_3 + float(alpha_2) * loss_4 + float(alpha_1) * (loss_1 + float(alpha_2) * loss_2)
     return total, {
-        "loss_1_early": float(loss_1.detach().item()),
-        "loss_2_reg_early": float(loss_2.detach().item()),
-        "loss_3_late": float(loss_3.detach().item()),
-        "loss_4_reg_late": float(loss_4.detach().item()),
+        "loss_1_keep": float(loss_1.detach().item()),
+        "loss_2_reg_keep": float(loss_2.detach().item()),
+        "loss_3_erase": float(loss_3.detach().item()),
+        "loss_4_reg_erase": float(loss_4.detach().item()),
         "total": float(total.detach().item()),
     }
+
+
+def gradient_mask(grad: torch.Tensor, ratio: float, keep: str) -> torch.Tensor:
+    """Mark the share ``ratio`` of a tensor with the smallest (or largest) summed gradients."""
+    order = grad.abs().flatten().argsort(descending=keep == "largest")
+    mask = torch.zeros_like(order, dtype=torch.bool)
+    mask[order[: int(order.numel() * ratio)]] = True
+    return mask.view_as(grad)
 
 
 def _latent_hw(backbone: Backbone, resolution: int | None) -> tuple[int, int]:
@@ -120,12 +144,13 @@ def _latent_hw(backbone: Backbone, resolution: int | None) -> tuple[int, int]:
 
 def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) -> dict[str, Any]:
     """Execute ANT early-late auto-steering trajectory unlearning."""
+    if hp.pretrained_path is not None:
+        return load_released_weights(backbone, backbone.unet, hp.pretrained_path, "unet")
     if not spec.erase:
         raise ValueError("ANT requires at least one erase concept in spec.erase.")
 
     t0 = time.perf_counter()
     torch.manual_seed(spec.seed)
-    random.seed(spec.seed)
     gen = torch.Generator(device=backbone.device).manual_seed(spec.seed)
 
     base_snapshot_cpu = snapshot_parameters_cpu(backbone)
@@ -151,10 +176,14 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
 
     with torch.no_grad():
         emb_0 = backbone.encode([anchor_str]).tokens
-        emb_map = {w: backbone.encode([w]).tokens for w in spec.erase}
+        mask_prompts = hp.mask_prompts or list(spec.erase)
+        emb_map = {w: backbone.encode([w]).tokens for w in (*spec.erase, *mask_prompts)}
 
-    def _one_loss() -> tuple[torch.Tensor, dict[str, float]]:
-        word = spec.erase[int(torch.randint(0, len(spec.erase), (1,), generator=gen, device=backbone.device).item())]
+    def _one_loss(words: list[str], gen: torch.Generator) -> tuple[torch.Tensor, dict[str, float]]:
+        # A single concept draws nothing, so the random numbers follow the authors' order.
+        word = words[0] if len(words) == 1 else words[
+            int(torch.randint(0, len(words), (1,), generator=gen, device=backbone.device).item())
+        ]
         emb_p = emb_map[word]
         emb_n = emb_p
 
@@ -162,6 +191,8 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
         t_enc_minus = int(
             torch.randint(split_step, hp.ddim_steps, (1,), generator=gen, device=backbone.device).item()
         )
+        if hp.preserve_phase == "early":  # count from the noise end instead
+            t_enc_plus, t_enc_minus = hp.ddim_steps - 1 - t_enc_plus, hp.ddim_steps - 1 - t_enc_minus
         og_p0 = round((t_enc_plus / float(hp.ddim_steps)) * num_train_steps)
         og_p1 = min(num_train_steps, max(og_p0 + 1, round(((t_enc_plus + 1) / float(hp.ddim_steps)) * num_train_steps)))
         og_m0 = round((t_enc_minus / float(hp.ddim_steps)) * num_train_steps)
@@ -178,7 +209,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
                 start_code,
                 emb_p,
                 emb_0 if hp.rollout_cfg else None,
-                until=t_enc_plus,
+                until=rollout_steps(t_enc_plus, hp.ddim_steps),
                 ddim_steps=hp.ddim_steps,
                 guidance_scale=hp.start_guidance,
                 rollout_cfg=hp.rollout_cfg,
@@ -189,7 +220,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
                 start_code,
                 emb_p,
                 emb_0 if hp.rollout_cfg else None,
-                until=t_enc_minus,
+                until=rollout_steps(t_enc_minus, hp.ddim_steps),
                 ddim_steps=hp.ddim_steps,
                 guidance_scale=hp.start_guidance,
                 rollout_cfg=hp.rollout_cfg,
@@ -224,22 +255,32 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
             alpha_2=hp.alpha_2,
         )
 
-    # Optional in-memory saliency mask discovery (replaces two-run disk gradient/*.pt)
+    # Gradient maps from short runs that start from the original weights; a weight must pass in every map.
     mask_dict: dict[str, torch.Tensor] | None = None
+    mask_share = 1.0
     backbone.unet.train()
-    if hp.mask_top_ratio is not None:
-        grad_accum = {n: torch.zeros_like(p.data) for n, p in zip(trainable_names, trainable_params)}
-        for _ in range(hp.mask_warmup_steps):
-            optimizer.zero_grad(set_to_none=True)
-            loss_m, _ = _one_loss()
-            loss_m.backward()
-            for n, p in zip(trainable_names, trainable_params):
-                if p.grad is not None:
-                    grad_accum[n] += p.grad.detach().abs()
-        all_vals = torch.cat([g.reshape(-1) for g in grad_accum.values()])
-        q_idx = max(0, min(all_vals.numel() - 1, int((1.0 - hp.mask_top_ratio) * all_vals.numel())))
-        thresh = torch.kthvalue(all_vals, q_idx + 1).values
-        mask_dict = {n: (g >= thresh).to(dtype=trainable_params[0].dtype) for n, g in grad_accum.items()}
+    if hp.mask_ratio is not None:
+        mask_dict = {n: torch.ones_like(p, dtype=torch.bool) for n, p in zip(trainable_names, trainable_params)}
+        for seed in hp.mask_seeds:
+            for word in mask_prompts:
+                map_gen = torch.Generator(device=backbone.device).manual_seed(seed)
+                map_opt = torch.optim.Adam(trainable_params, lr=hp.mask_lr)
+                grads = [torch.zeros_like(p) for p in trainable_params]
+                for _ in range(hp.mask_iterations):
+                    map_opt.zero_grad(set_to_none=True)
+                    _one_loss([word], map_gen)[0].backward()
+                    for g, p in zip(grads, trainable_params):
+                        if p.grad is not None:
+                            g += p.grad
+                    map_opt.step()
+                for n, g in zip(trainable_names, grads):
+                    mask_dict[n] &= gradient_mask(g, hp.mask_ratio, hp.mask_keep)
+                del map_opt, grads
+                backbone.unet.load_state_dict(orig_unet.state_dict())
+        optimizer.zero_grad(set_to_none=True)
+        mask_share = sum(int(m.sum()) for m in mask_dict.values()) / sum(m.numel() for m in mask_dict.values())
+        if mask_share == 0.0:
+            raise RuntimeError("The ANT masks have no weight in common; use fewer mask prompts or seeds.")
 
     loss_history: list[float] = []
     logger.info(
@@ -254,7 +295,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
 
     for _step in range(hp.iterations):
         optimizer.zero_grad(set_to_none=True)
-        loss, metrics_step = _one_loss()
+        loss, metrics_step = _one_loss(spec.erase, gen)
         loss.backward()
         if mask_dict is not None:
             for n, p in zip(trainable_names, trainable_params):
@@ -274,6 +315,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
             "n_edited_tensors": len(edited_keys),
             "split_step": split_step,
             "masked": mask_dict is not None,
+            "mask_share": round(mask_share, 6),
             "loss_initial": loss_history[0],
             "loss_final": loss_history[-1],
             "wall_s": round(wall_s, 4),

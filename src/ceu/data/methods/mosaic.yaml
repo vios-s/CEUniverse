@@ -3,44 +3,43 @@ name: "Mosaic (Compositional Multi-Concept Erasure on FLUX)"
 paper:
   arxiv: "2605.25574"
   venue: "arXiv 2026"
-  tables_used: ["Table 1", "Table 2"]
-family: finetune
-mechanism: Bi-level FLUX MMDiT LoRA (add_k_proj, add_q_proj) alternating ESD + attention deactivation with preserve flow matching + Multi-Instance InfoNCE steering
+  tables_used: ["Table 2"]
+family: inference_hook
+mechanism: Blends the velocity fields of several single-concept FLUX LoRAs during sampling, with masks from how much each LoRA changes the base velocity at every image token
 backbones:
   flux1_dev: primary
 accepts:
   multi_erase: true
   preserve: true
   anchor: true
-output_kind: lora
+output_kind: hook_config
 hparam_defaults:
-  lora_rank: 4
-  lora_alpha: 4
-  steps: 12
-  lr: 0.0001
+  lora_rank: 8
+  iterations: 200
+  lr: 0.001
+  weight_decay: 0.00001
   negative_guidance: 1.0
-  guidance_scale: 3.5
   lamb_esd: 1.0
-  lamb_attn: 0.5
-  lamb_prior: 0.5
-  lamb_infonce: 0.2
-  temperature: 0.07
-  sampling_steps: 28
-  max_grad_norm: 1.0
-  target_modules: ["add_k_proj", "add_q_proj"]
-presets:
-  default_flux:
-    lora_rank: 8
-    lora_alpha: 8
-    steps: 40
-    lr: 0.0001
+  lamb_attn: 0.001
+  lamb_flow: 0.1
+  lamb_nce: 0.1
+  frozen_teacher: true
+  num_images: 8
+  keywords: []
+  synonyms: {}
+  image_root: null
+  lora_paths: []
+  blend_steps: 22
+  mask_threshold: 0.5
+  q_low: 0.1
+  q_high: 0.9
 original:
-  code_url: "https://github.com/hyeonho-jo/Mosaic"
+  code_url: "https://github.com/kojunseok0217/Mosaic"
   commit: "4050c72"
   licence: "None stated in repo"
   checkpoints: []
 ported_from:
-  - "Clean-room reimplementation of Mosaic (arXiv:2605.25574)"
+  - "kojunseok0217/Mosaic @4050c72: mosaic_runner/run_mosaic_flux.py; LoRA stage shared with eraseanything"
 cost_card:
-  reported_steps: 100
-status: repro-fail
+  reported_steps: 200
+status: implemented

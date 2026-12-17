@@ -3,48 +3,51 @@ name: "GLoCE (Localized Concept Erasure via Gated Low-Rank Adaptation)"
 paper:
   arxiv: "2503.12356"
   venue: "CVPR 2025"
-  tables_used: ["Table 1", "Table 2"]
+  tables_used: ["Table 3", "Table 4", "Table D.3", "Table E.8"]
 family: gated_adapter
-mechanism: Training-free SVD subspace projection onto surrogate activations coupled with calibrated cosine-subspace gating on UNet cross-attention outputs
+mechanism: Closed-form low-rank map of cross-attention outputs from the target to a mapping concept, behind a per-token logistic gate set from the target's and similar concepts' activations
 backbones:
   sd14: primary
-  flux1_dev: planned
 accepts:
   multi_erase: true
   preserve: true
   anchor: true
 output_kind: lora
+# shell_scripts/explicit/update_gloce.sh
 hparam_defaults:
-  scope: unet_ca_v
   gate_rank: 1
-  update_rank: 4
-  degen_rank: 4
-  alpha: 1.0
-  eta: 1.0
+  update_rank: 16
+  degen_rank: 2
+  eta: 5.0
   thresh: 1.5
-  rollout_steps: 6
-  start_timestep: 1
-  end_timestep: 4
-  apply_after_step: 0
-  use_gate: true
-  skip_bos: true
-  max_anchors: 6
-  resolution: null
+  st_timestep: 5
+  end_timestep: 20
+  n_generation_per_concept: 8
+  n_anchor_concepts: 2
+  gate_concept: "a person"
+  prompt_template: "{}"
 presets:
-  nudity_sd14:
-    scope: unet_ca_v
+  # shell_scripts/artists/update_gloce.sh, but thresh and gate_concept from paper Table E.8: the script's 2.5 and
+  # "real photograph" leave 82 % of our Van Gogh images recognisable, the paper's values 6 %.
+  artist_sd14:
     gate_rank: 1
-    update_rank: 4
-    degen_rank: 4
+    update_rank: 1
+    degen_rank: 1
+    eta: 1.0
     thresh: 1.5
-    resolution: 512
+    st_timestep: 0
+    end_timestep: 50
+    n_generation_per_concept: 3
+    n_anchor_concepts: 3
+    gate_concept: "famous artist"
+    prompt_template: "An image in the style of {}"
 original:
   code_url: "https://github.com/Hyun1A/GLoCE"
-  commit: null
-  licence: "None stated in repo"
+  commit: "c7615cc899f9ebae0635c226de40798c421fc864"
+  licence: "None stated; permission from the authors is pending"
   checkpoints: []
 ported_from:
-  - "fmp453/erase-eval/train_methods/train_gloce.py (No LICENSE file)"
+  - "Hyun1A/GLoCE: update/update_gloce.py, generate/generate_by_gloce.py, src/engine/{gloce_register_buffer,gloce_util,train_util}.py, src/models/gloce.py"
 cost_card:
   reported_time_s: 120.0
-status: repro-fail
+status: repro-pass

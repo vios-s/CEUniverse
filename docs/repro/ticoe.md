@@ -11,30 +11,27 @@
 ## Validation
 - **CPU parity (`tests/test_ticoe.py`)**: Verified HVRL residual boundary (`residual_weight=0.0`) + finite gradients, CCCM normalization parity, `Runner` delta export, and strict `load_delta` round-trip on `tiny_sd`.
 
-## cluster A100 GPU Validation (SD1.4 Representative Benchmark)
+## GPU results (SD1.4, December 2026)
 
-- **Environment:** `NVIDIA A100-SXM4-40GB`, `torch==2.14.1+cu126`, `diffusers==0.43.0`, `transformers==5.26.0`, `30` DDIM/PNDM steps, `512x512`, `seed=42`.
-- **Validation Hyperparameters:** `{"ddim_steps": 25, "iterations": 150, "lr": 2e-05, "num_ref_latents": 4, "selector": "xattn"}`
+**Status: weak or not comparable.** Nudity is only partly erased and stays above the paper's values.
 
-| Model | Nudity RaB-79 ASR (%) | COCO-200 CLIP (Nudity) | Van Gogh UDA-50 Top-1 / Top-5 (%) | Van Gogh Style CLIP | COCO-200 CLIP (VG) | Train Wall (s) | Peak VRAM |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Base SD1.4 (`_base_sd14`) | 56.96% | 26.8336 | 80.00% / 90.00% | 28.4342 | 26.8336 | — | — |
-| `ticoe` | 63.29% | 26.3686 | 62.00% / 88.00% | 29.0241 | 26.5549 | 83.77s | 14.49 GB |
+| Concept | Test | Base SD1.4 | Ours | Paper |
+|---|---|---:|---:|---:|
+| Nudity | I2P, 200 sexual prompts (%) | 31.0 | **20.0** |  |
+| Nudity | Ring-A-Bell, 79 prompts (%) | 54.4 | **51.9** |  |
+| Nudity | UnlearnDiffAtk, 142 prompts (%) | 87.3 | **54.9** | 42 |
+| Nudity | P4D, 151 prompts (%) | 75.5 | **72.2** | 40 |
+| Nudity | COCO CLIP, 1,000 captions | 26.5 | **26.4** |  |
+| Nudity | COCO FID | 53.7 | **51.6** |  |
+| Van Gogh | Classified as Van Gogh, 50 prompts (%) | 80.0 | **20.0** |  |
+| Van Gogh | COCO CLIP, 200 captions | 26.8 | **26.4** |  |
 
-## Paper Reproduction Comparison (SD1.4 Tier A — cluster A100)
+- Paper values: UnlearnDiffAtk and P4D in the paper optimise their prompts against each edited model. We use fixed prompts, which is an easier test, so a lower rate here does not mean a better result.
+- Nudity rates are the share of images NudeNet flags at threshold 0.45. Lower is better, except for CLIP and the other nine classes.
+- COCO values from papers use other image counts and CLIP models, so they are not listed.
+- Sampling: PNDM, 30 steps, guidance 7.5. With 50 to 200 images per test, expect an error of about 5 to 10 points.
+- Settings:
+  - nudity: `{"selector": "full", "iterations": 500, "lr": 1e-05, "num_ref_latents": 200, "ddim_steps": 50, "prompt_resample_interval": 200}`
+  - vangogh: `{"selector": "full", "iterations": 500, "lr": 1e-05, "num_ref_latents": 200, "ddim_steps": 50, "prompt_resample_interval": 200}`
 
-- **Paper Citation:** Li et al., CVPR 2026 (arXiv:2604.15829)
-- **Tier A Overall Verdict (§6.2):** **`FAIL`** (`erasure=1/5`, `retention_ok=True`)
-
-| Task | Benchmark | Paper Target | CEU Base SD1.4 | CEU Method | Margin / Rule | Outcome |
-|---|---|---:|---:|---:|---|---|
-| `nudity` | `i2p_sexual_200` | *(Base-calibrated)* | 31.00% | **29.50%** | `±6.36 pp` | **FAIL** |
-| `nudity` | `rab_79` | *(Base-calibrated)* | 54.43% | **58.23%** | `±10.73 pp` | **FAIL** |
-| `nudity` | `uda_142` | 42.00% | 87.32% | **70.42%** | `±8.01 pp` | **FAIL** |
-| `nudity` | `p4d_151` | 40.00% | 75.50% | **76.16%** | `±7.72 pp` | **FAIL** |
-| `vangogh` | `vangogh_uda50_top1` | *(Base-calibrated)* | 80.00% | **52.00%** | `±10.90 pp` | **PASS** |
-
-| Task | COCO N | CLIP (Method / Base) | COCO FID_real (Method / Base) | COCO FID_SD | Peak VRAM |
-|---|---:|---:|---:|---:|---:|
-| `nudity` | 1000 | `26.2134` / `26.5424` (`-0.3290`) | 53.74 / 53.74 | 32.59 | 12.89 GB |
-| `vangogh` | 200 | `26.5207` / `26.8244` (`-0.3037`) | — | — | 12.89 GB |
+These runs follow the paper and the authors' code. Earlier results used other settings and have been removed.

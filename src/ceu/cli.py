@@ -27,7 +27,7 @@ from ceu.eval.metrics.imagenet_cls import ImagenetteClassifier
 from ceu.eval.metrics.nudenet import NudityScorer
 from ceu.eval.prompts import load_prompt_csv, load_prompt_preset
 from ceu.manifest import sha256_file, versions
-from ceu.registry import default_registry_dir, load_registry, registry_sha256
+from ceu.registry import default_registry_dir, load_registry, plugin_methods, registry_sha256
 from ceu.runner import run as run_spec
 
 
@@ -82,7 +82,7 @@ def _build_parser() -> argparse.ArgumentParser:
         p_sub.add_argument(
             "--dir",
             default=None,
-            help="Registry directory (default: auto-resolved local methods/ or packaged manifests)",
+            help="Registry directory (default: repo checkout methods/ or packaged manifests)",
         )
 
     sub.add_parser("env", help="Print installed Python and ML package versions as JSON")
@@ -222,6 +222,7 @@ def main(argv: list[str] | None = None) -> int:
                 "count": len(entries),
                 "sha256": sha,
                 "methods": {k: {"name": v.name, "family": v.family, "status": v.status} for k, v in entries.items()},
+                "plugins": {name: ep.value for name, ep in sorted(plugin_methods().items())},
             }
             print(json.dumps(summary, indent=2, ensure_ascii=False))
         else:

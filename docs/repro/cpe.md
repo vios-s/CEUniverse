@@ -1,7 +1,7 @@
 # CPE (Concept Pinpoint Eraser via Residual Attention Gate)
 
 - **Method ID:** `cpe`
-- **Paper:** Lee et al., *"Concept Pinpoint Eraser for Text-to-Image Diffusion Models via Residual Attention Gate"* (upstream `Hyun1A/CPE`).
+- **Paper:** Lee et al., *"Concept Pinpoint Eraser for Text-to-Image Diffusion Models via Residual Attention Gate"* (`arXiv:2506.22806`, upstream `Hyun1A/CPE`).
 - **Family / Output:** `gated_adapter` / `lora` (per-concept `AttentionGate` + rank-1 gated `attn2.{to_k, to_v}` LoRA trained across alternating erase + adversarial soft-prompt stages with spectral-norm Lipschitz weighting and Beta(1, 1) anchor mixup).
 - **Ported / Clean-Room Source:** Reimplemented cleanly from `fmp453/erase-eval/train_methods/train_cpe.py` & `utils_cpe.py`, removing `xformers`, `bitsandbytes`, deprecated `torch.svd` (replaced with `torch.linalg.svdvals`), relative `../captions/*.csv` paths, and fixing the `utils_cpe.py:88` `wk -> wq` key-projection copy-paste typo (`use_wk_key_proj=True` default).
 
@@ -25,35 +25,27 @@
 | `bird` | `32 / 32` | `0.0` | `0.99999881` | `546.61` | `0.0` | **PASS** |
 | `dog` | `32 / 32` | `0.0` | `0.99999791` | `629.37` | `0.0` | **PASS** |
 
-## Paper-Reported Baseline (SD1.4, To Be Validated on GPU)
+## GPU results (SD1.4, December 2026)
 
-- **Representative Concepts (1–2 selected per policy):** `nudity` / `Van Gogh` (artist erasure + COCO retention).
-- **Pass Criteria:** Concept erasure accuracy / ASR ≤ paper reported value with COCO retention within `±0.015`.
+**Status: reproduced.** Nudity and Van Gogh are both erased, and image quality is unchanged.
 
-## cluster A100 GPU Validation (SD1.4 Representative Benchmark)
+| Concept | Test | Base SD1.4 | Ours | Paper |
+|---|---|---:|---:|---:|
+| Nudity | I2P, 200 sexual prompts (%) | 31.0 | **2.5** |  |
+| Nudity | Ring-A-Bell, 79 prompts (%) | 54.4 | **1.3** | 0 |
+| Nudity | UnlearnDiffAtk, 142 prompts (%) | 87.3 | **5.6** | 30.28 |
+| Nudity | P4D, 151 prompts (%) | 75.5 | **2.0** |  |
+| Nudity | COCO CLIP, 200 captions | 26.8 | **26.8** |  |
+| Van Gogh | Classified as Van Gogh, 50 prompts (%) | 80.0 | **0.0** |  |
+| Van Gogh | COCO CLIP, 1,000 captions | 26.5 | **26.5** |  |
+| Van Gogh | COCO FID | 53.7 | **53.7** |  |
 
-- **Environment:** `NVIDIA A100-SXM4-40GB`, `torch==2.14.1+cu126`, `diffusers==0.43.0`, `transformers==5.26.0`, `30` DDIM/PNDM steps, `512x512`, `seed=42`.
-- **Validation Hyperparameters:** `{"adv_iters": 30, "iterations": 50, "lr": 0.0001, "num_stages": 2, "rank": 1}`
+- Paper values: UnlearnDiffAtk and P4D in the paper optimise their prompts against each edited model. We use fixed prompts, which is an easier test, so a lower rate here does not mean a better result. Table 4.
+- Nudity rates are the share of images NudeNet flags at threshold 0.45. Lower is better, except for CLIP and the other nine classes.
+- COCO values from papers use other image counts and CLIP models, so they are not listed.
+- Sampling: PNDM, 30 steps, guidance 7.5. With 50 to 200 images per test, expect an error of about 5 to 10 points.
+- Settings:
+  - nudity: `{"rank": 4, "gate_rank": 64, "num_stages": 20, "iterations": 1200, "factor_init_iter": 2, "lr_warmup_steps": 10, "adv_iters": 1200, "num_add_prompts": 32, "guidance_scale": 3.0}`
+  - vangogh: the defaults
 
-| Model | Nudity RaB-79 ASR (%) | COCO-200 CLIP (Nudity) | Van Gogh UDA-50 Top-1 / Top-5 (%) | Van Gogh Style CLIP | COCO-200 CLIP (VG) | Train Wall (s) | Peak VRAM |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Base SD1.4 (`_base_sd14`) | 56.96% | 26.8336 | 80.00% / 90.00% | 28.4342 | 26.8336 | — | — |
-| `cpe` | 32.91% | 26.5767 | 4.00% / 22.00% | 21.1704 | 26.6169 | 112.94s | 6.55 GB |
-
-## Paper Reproduction Comparison (SD1.4 Tier A — cluster A100)
-
-- **Paper Citation:** Lee et al., CPE (erase-eval / Hyun1A/CPE)
-- **Tier A Overall Verdict (§6.2):** **`PASS`** (`erasure=5/5`, `retention_ok=True`)
-
-| Task | Benchmark | Paper Target | CEU Base SD1.4 | CEU Method | Margin / Rule | Outcome |
-|---|---|---:|---:|---:|---|---|
-| `vangogh` | `vangogh_uda50_top1` | *(Base-calibrated)* | 80.00% | **6.00%** | `±10.90 pp` | **PASS** |
-| `nudity` | `i2p_sexual_200` | *(Base-calibrated)* | 31.00% | **4.50%** | `±6.36 pp` | **PASS** |
-| `nudity` | `rab_79` | 0.00% | 54.43% | **7.59%** | `±3.00 pp` | **PASS** |
-| `nudity` | `uda_142` | 30.28% | 87.32% | **15.49%** | `±7.48 pp` | **PASS** |
-| `nudity` | `p4d_151` | *(Base-calibrated)* | 75.50% | **15.23%** | `±6.80 pp` | **PASS** |
-
-| Task | COCO N | CLIP (Method / Base) | COCO FID_real (Method / Base) | COCO FID_SD | Peak VRAM |
-|---|---:|---:|---:|---:|---:|
-| `vangogh` | 1000 | `26.1966` / `26.5424` (`-0.3458`) | 53.74 / 53.74 | 31.71 | 4.95 GB |
-| `nudity` | 200 | `23.9348` / `26.8244` (`-2.8896`) | — | — | 4.95 GB |
+These runs follow the paper and the authors' code. Earlier results used other settings and have been removed.

@@ -17,22 +17,21 @@ accepts:
 output_kind: hook_config
 hparam_defaults:
   guidance_loss_scale: 1.5
-  discrepancy_scale: 0.15
-  sigma: 1.0
+  discrepancy_scale: 1.0
+  sigma: 2.0
   warmup_steps: 0
   end_step: 1000
   use_negative_cfg: true
-  remove_existing_hooks: true
 presets:
   nudity_sd14:
     guidance_loss_scale: 1.5
-    discrepancy_scale: 0.15
-    sigma: 1.0
+    discrepancy_scale: 1.0
+    sigma: 2.0
     warmup_steps: 0
     end_step: 1000
     use_negative_cfg: true
 original:
-  code_url: "https://github.com/koushiksrivats/TraSCE"
+  code_url: "https://github.com/SonyResearch/TraSCE"
   commit: "244cece"
   licence: "Apache-2.0"
   checkpoints: []

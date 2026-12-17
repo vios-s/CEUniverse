@@ -12,27 +12,26 @@
 | CPU tiny-model self-test | `tests/test_diff_quickfix.py` (float64 solver `< 1e-7` vs ref with bias, `edited.safetensors` load/roundtrip, zero UNet diff) | Pass |
 | Real-weight checkpoint audit | No official checkpoint stored locally | Deferred to GPU |
 
-## cluster A100 GPU Validation (SD1.4 Representative Benchmark)
+## Test from the paper (SD1.4, December 2026)
 
-- **Environment:** `NVIDIA A100-SXM4-40GB`, `torch==2.14.1+cu126`, `diffusers==0.43.0`, `transformers==5.26.0`, `30` DDIM/PNDM steps, `512x512`, `seed=42`.
-- **Validation Hyperparameters:** `{"lamb": 0.01, "self_layer": 0, "use_eos": true}`
+**Status: objects reproduced, artist styles erased less than in the paper.**
 
-| Model | Nudity RaB-79 ASR (%) | COCO-200 CLIP (Nudity) | Van Gogh UDA-50 Top-1 / Top-5 (%) | Van Gogh Style CLIP | COCO-200 CLIP (VG) | Train Wall (s) | Peak VRAM |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Base SD1.4 (`_base_sd14`) | 56.96% | 26.8336 | 80.00% / 90.00% | 28.4342 | 26.8336 | — | — |
-| `diff_quickfix` | 45.57% | 26.8644 | 2.00% / 16.00% | 23.0821 | 26.0054 | 5.94s | 5.64 GB |
+The paper removes objects and artist styles and reports the CLIP score between the images and the removed concept. We use the same concepts, 200 images per concept, DDIM with 50 steps, eta 1 and guidance 6 (the settings of the Concept Ablation evaluation). The table gives the mean over 4 objects (Grumpy Cat, R2D2, Nemo, Snoopy) and 4 artists (Van Gogh, Monet, Greg Rutkowski, Salvador Dali). Lower is better for the removed concept.
 
-## Paper Reproduction Comparison (SD1.4 Tier A — cluster A100)
-
-- **Paper Citation:** Basu et al., ICLR 2024 (arXiv:2310.13730)
-- **Tier A Overall Verdict (§6.2):** **`PASS`** (`erasure=2/2`, `retention_ok=True`)
-
-| Task | Benchmark | Paper Target | CEU Base SD1.4 | CEU Method | Margin / Rule | Outcome |
-|---|---|---:|---:|---:|---|---|
-| `imagenette_tench` | `imagenette_erased_acc` | *(Base-calibrated)* | 74.00% | **6.00%** | `±11.84 pp` | **PASS** |
-| `vangogh` | `vangogh_uda50_top1` | *(Base-calibrated)* | 80.00% | **2.00%** | `±10.90 pp` | **PASS** |
-
-| Task | COCO N | CLIP (Method / Base) | COCO FID_real (Method / Base) | COCO FID_SD | Peak VRAM |
+| CLIP score | Base, ours | Edited, ours | Drop, ours | Base to edited, paper | Drop, paper |
 |---|---:|---:|---:|---:|---:|
-| `imagenette_tench` | 1000 | `26.1427` / `26.5424` (`-0.3997`) | 53.28 / 53.74 | 35.42 | 4.05 GB |
-| `vangogh` | 200 | `25.9904` / `26.8244` (`-0.8340`) | — | — | 4.05 GB |
+| Removed objects | 30.1 | **24.4** | 5.7 | 28.2 to 22.1 | 6.1 |
+| Removed artists | 28.0 | **24.4** | 3.6 | 27.9 to 22.0 | 5.9 |
+| Other objects | 31.0 | 30.3 | 0.7 | | |
+| Other artists | 28.8 | 28.6 | 0.2 | | |
+
+- The paper shows these values only in a chart. We read them off, so they are approximate.
+- The paper does not name its CLIP model. We use ViT-B/32, so compare the drops rather than the absolute scores.
+- Share of images that CLIP still matches to the removed concept instead of its replacement: objects 93% to 4%, artists 80% to 32%.
+- R2D2 is the weak spot for side effects. Related concepts fall from 85% to 68% on the same measure. For the other three objects they stay within 1 to 2 points or improve.
+
+Run it with `scripts/eval/gpu_repro_own_tests.py generate --test ac_instances` (or `ac_styles`) and then `score`. The prompts and the score are those of the Concept Ablation paper.
+
+## Difference from the released code
+
+The authors' notebook puts the layer bias into the edit target, and the layer then adds the bias again. We subtract it, so it counts once, as in the paper's equation. Without the double bias both versions give the same weights (difference about 1e-9). As released, the weights differ by about 9% of their norm.

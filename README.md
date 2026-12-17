@@ -1,169 +1,333 @@
-# CEUniverse
+<div align="center">
 
-**CEUniverse** is a unified, from-scratch PyTorch & Diffusers reimplementation, adaptation, and benchmarking framework for **concept erasure (machine unlearning)** in text-to-image diffusion models.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
+  <img src="docs/assets/logo-light.svg" alt="CEUniverse" width="460">
+</picture>
 
-Rather than wrapping dozens of mutually incompatible upstream repositories with conflicting package pins, CEUniverse re-implements **47 published concept-erasure methods** inside a single clean codebase pinned to **one shared ML stack**, backed by shared tensor operators, declarative method manifests, offline CPU parity tests on tiny random models, unified artifact reloading across all weight/LoRA/hook formats, and automated cluster A100 validation.
+**46 concept-erasure methods for text-to-image diffusion models, in one package, on one software stack.**
 
----
+[![Python 3.12](https://img.shields.io/badge/python-3.12-6D5DF6)](pyproject.toml)
+[![Methods: 46](https://img.shields.io/badge/methods-46-F0563D)](#methods-and-status)
+[![Core licence: MIT](https://img.shields.io/badge/core_licence-MIT-2EA043)](#licence)
+[![Docs](https://img.shields.io/badge/docs-in_repo-555)](#documentation)
 
-## Key Features
+[Quick start](#quick-start) · [Methods and status](#methods-and-status) · [Add your method](#add-your-own-method) · [Evaluation](#evaluation-and-attacks) · [Docs](#documentation) · [Citation](#citation)
 
-- **Single Pinned Software Stack:** Python `3.12`, `torch==2.14.1`, `torchvision==0.29.1`, `diffusers==0.43.0`, `transformers==5.26.0`, `peft==0.22.0`, `accelerate==1.16.0`, `safetensors==0.8.0`, `einops>=0.8.0`.
-- **47 Runnable Concept-Erasure Methods Across 5 Families:**
-  - `closed_form` (`10`): `concept_prune`, `cure`, `diff_quickfix`, `emcid`, `locoedit`, `mace`, `rece`, `speed`, `trce_stage1`, `uce`
-  - `finetune` (`19`): `ac`, `aegis`, `age`, `ant`, `care`, `eap`, `eraseflow`, `esd` (`esd-x` & `esd-u`), `fmn`, `meta_unlearning`, `mosaic`, `race`, `safetydpo`, `salun`, `sdd`, `sepme`, `stereo`, `ticoe`, `trce_stage2`
-  - `gated_adapter` (`6`): `ace`, `cpe`, `eraseanything`, `gloce`, `receler`, `spm`
-  - `inference_hook` (`8`): `adavd`, `concept_steerers`, `mce`, `safree`, `semantic_surgery`, `sld`, `tokenerase`, `trasce`
-  - `text_encoder` (`4`): `advunlearn`, `hirm`, `safe_clip`, `sage`
-  - *(Note: `SuPLoRA @ 6f44d84` is documented as unreleased upstream and excluded.)*
-- **Backbone Abstraction (`src/ceu/backbones/`):**
-  - `SDUNetBackbone` (`sd_unet.py`) for Stable Diffusion v1.4 / v1.5 / v2.1
-  - `FluxBackbone` (`flux_mmdit.py`) for `FLUX.1-dev` (including MMDiT & single-block attention targets)
-  - Offline tiny factories (`tiny.py`) creating synthetic diffusers pipelines in `< 1s` for CPU unit testing
-- **Unified Artifact Contract & Reloading (`src/ceu/runner.py`, `src/ceu/eval/artifacts.py`):**
-  - Every `ceu run` writes atomically to `<out>.partial` and renames to `<out>` with `DONE.json`, environment hashes, seed/device provenance, and one of:
-    1. `delta.json` + `edited.safetensors` (`delta` / `text_encoder` / merged `lora`)
-    2. `hook_config.json` + `hook_tensors.safetensors` (`inference_hook` methods)
-    3. `lora_adapter/adapter_model.safetensors` + `adapter_config.json` (unmerged gated adapters `cpe`, `gloce`, `receler`)
-  - `load_eval_backbone(base_path, delta_dir=...)` calls `attach_saved_artifact(...)` to transparently restore **any** of the 47 saved formats for generation, metrics, and adversarial attacks.
-- **Built-in Evaluation & Adversarial Attacks (`src/ceu/eval/`):**
-  - Batched seeded generation with multi-GPU sharding (`EVAL_DONE.json`)
-  - Metrics: NudeNet (`nudenet.py`), CLIP Score (`clip_score.py`), Clean-FID (`fid.py`), Imagenette (`imagenet_cls.py`), ViT Artist Style (`style_cls.py`)
-  - Adversarial probes: Prompt Replay / Ring-A-Bell (`replay.py`), UnlearnDiffAtk (`unlearndiff.py`), P4D (`p4d.py`)
+</div>
 
 ---
 
-## Package Layout
+Concept erasure (also called machine unlearning) edits a text-to-image model so that it stops producing a chosen concept, such as an artist's style, an object or nudity, while the rest of the model keeps working.
 
-```text
-CEUniverse/
-├── methods/                  # 47 validated YAML method manifests (+ _example.yaml template)
-├── src/ceu/
-│   ├── backbones/            # Backbone base interface, SDUNetBackbone, FluxBackbone, tiny factories
-│   ├── ops/                  # Shared float64 closed-form solvers, PEFT LoRA helpers, saliency, targets
-│   ├── methods/              # 45 MIT/Apache/clean-room method implementations
-│   ├── methods_nc/           # Non-commercial upstream methods isolated cleanly (ant, mace)
-│   ├── eval/                 # Unified artifact reloader, generator, metrics, adversarial attacks
-│   ├── cli.py                # `ceu` CLI entrypoint
-│   ├── manifest.py           # Atomic hashing, git/device metadata, DONE.json serialization
-│   ├── registry.py           # YAML registry loader & validator
-│   ├── runner.py             # Deterministic RunSpec executor
-│   └── spec.py               # Pydantic schemas (RunSpec, Done, MethodEntry)
-├── scripts/
-│   ├── prepare_datasets.py   # Download public evaluation prompt CSVs with SHA256SUMS
-│   └── eval/                 # GPU reproduction runners & repro-doc sync tools
-├── configs/                  # Ready-to-run RunSpec JSON examples
-├── jobs/                     # Parameterized Kubernetes job templates with CephFS PVC
-├── tests/                    # Offline CPU unit, parity, equivalence & reload tests
-├── CITATION.cff              # Machine-readable citation metadata
-├── docs/
-│   ├── plan.md               # Architecture, pinned stack, roadmap & validation protocol
-│   ├── env.md                # cluster environment compatibility & shared PVC documentation
-│   ├── adaptation_report.md  # Full 47-method adaptation audit & A100 GPU summary table
-│   └── repro/                # Per-method parity tables, setup notes & GPU validation results
-└── THIRD_PARTY.md            # Provenance & licence tracking for all ported code/assets
+CEUniverse re-implements 46 published methods behind one interface. You describe a run in a small JSON file, get the same kind of output folder whichever method you choose, and evaluate them with shared prompts, metrics and attacks.
+
+## Why CEUniverse
+
+Most concept-erasure papers ship their own repository, with their own package versions, checkpoint format and evaluation script. Comparing two methods can mean maintaining two environments, and differences in the numbers may come from the setup rather than the method. CEUniverse puts them all on the same setup.
+
+```mermaid
+flowchart LR
+    S["RunSpec JSON<br/>concept, model, seed"] --> R["ceu run"]
+    M["46 built-in methods<br/>+ your plugin"] --> R
+    R --> A["Run folder<br/>weights, adapter or hook<br/>+ DONE.json"]
+    A --> L["load_eval_backbone"]
+    L --> G["Images"]
+    L --> T["Attacks<br/>replay, UnlearnDiffAtk, P4D"]
+    G --> E["Metrics<br/>NudeNet, CLIP, FID, Imagenette"]
 ```
 
----
+## Highlights
 
-## Quickstart
+- **One environment.** Every method runs on the same pinned PyTorch, Diffusers, Transformers and PEFT versions.
+- **One command.** `ceu run` works for every method: choose one with the `method` field. Methods accept slightly different inputs, and the runner rejects unsupported ones before loading any weights.
+- **One way to reload.** Edited weights, LoRA adapters and inference-time hooks all load with `load_eval_backbone`.
+- **Traceable runs.** `DONE.json` records the spec, seed, package versions, base-weight hashes, Git commit, run time and peak memory.
+- **Open to your method.** Register a method from your own package. No fork needed.
+- **Testable on a laptop.** A tiny random model lets you try the full pipeline offline, without a GPU.
 
-### 1. Local CPU Environment (Offline Tests)
+## Install
 
-Install editable CEUniverse cleanly with `pip` or build the local CPU virtualenv under `/tmp/ceu-venv` (symlinked at `.venv` to keep NFS clean and fast):
+Python 3.12 is required.
 
 ```bash
-pip install -e ".[dev,eval]"
-# Or reproduce exact hashed lockfile pins locally:
-bash scripts/setup_local_venv.sh
+git clone https://github.com/vios-s/CEUniverse.git
+cd CEUniverse
+pip install -e ".[eval]"
 ```
 
-Stage the public prompt CSVs (`I2P`, `Imagenette`, `UnlearnDiffAtk`, `COCO-30k`) into `$CEU_DATA_DIR` (default `assets/datasets`):
+Leave out `[eval]` if you do not need the NudeNet, CLIP-score and FID packages. Exact, hashed versions are in [`requirements/`](requirements): `cpu.lock`, and `cu126.lock` for CUDA 12.6.
+
+## Quick start
+
+### Try it without a GPU or a download
+
+This creates a tiny, randomly initialised Stable Diffusion model, erases a concept from it and generates an image. The image is noise; the point is to see every step work.
 
 ```bash
-python scripts/prepare_datasets.py --out-dir assets/datasets
+ceu make-tiny demo/tiny_sd
+
+cat > demo/uce.json <<'EOF'
+{
+  "method": "uce",
+  "backbone": {"id": "tiny", "path": "demo/tiny_sd"},
+  "erase": ["Vincent van Gogh"],
+  "anchor": "painting",
+  "preserve": ["a painting by Claude Monet"],
+  "seed": 42,
+  "out_dir": "demo/uce_run"
+}
+EOF
+ceu run demo/uce.json
+
+printf 'prompt,evaluation_seed\na mountain at dawn,42\n' > demo/prompts.csv
+ceu eval generate --base demo/tiny_sd --delta demo/uce_run --prompts demo/prompts.csv \
+  --device cpu --dtype float32 --steps 4 --size 64 --out demo/images
 ```
 
-Validate all method YAML manifests and run the offline CPU test suite:
+### Erase Van Gogh's style from Stable Diffusion 1.4
 
 ```bash
-python -m ceu.cli registry validate
-python -m pytest -q
+# About 4.3 GB
+hf download CompVis/stable-diffusion-v1-4 --local-dir assets/models/sd14 \
+  --exclude "*.bin" --exclude "*fp16*" --exclude "*non_ema*" --exclude "safety_checker/*"
+
+ceu run configs/uce_sd14_vangogh.json
 ```
 
-Generate a tiny offline SD1.4 model directory for rapid prototyping:
-
-```bash
-python -m ceu.cli make-tiny /tmp/tiny_sd14 --seed 0
-```
-
-### 2. Running a Concept-Erasure Method
-
-Edit paths in any starter configuration under [configs/](configs/README.md) (for example [configs/uce_nudity_sd14.json](configs/uce_nudity_sd14.json) or [configs/esd_vangogh_sd14.json](configs/esd_vangogh_sd14.json)) and run:
-
-```bash
-python -m ceu.cli run configs/uce_nudity_sd14.json
-```
-
-To enforce strict commercial-only execution and block loading non-commercial methods (`ant`, `mace` under `src/ceu/methods_nc/`), set:
-
-```bash
-export CEU_DISABLE_NC=1
-```
-
-`RunSpec` outputs atomic artifacts plus `DONE.json` recording exact versions, base weight hashes, git commit, wall time, VRAM, and parameter diffs.
-
-### 3. Unified Evaluation & Reloading
-
-Any saved artifact directory (`delta`, `text_encoder`, `hook_config`, or gated `lora_adapter`) can be loaded directly with `load_eval_backbone`:
+Then load the result in Python:
 
 ```python
 from ceu.eval.generate import load_eval_backbone
 
-bb = load_eval_backbone(
-    "/path/to/sd14",
-    delta_dir="outputs/my_run",
+model = load_eval_backbone(
+    "assets/models/sd14",
+    delta_dir="outputs/examples/uce_sd14_vangogh",
     dtype="float16",
     device="cuda",
 )
-images = bb.sample(["a scenic mountain"], [42], steps=30, guidance_scale=7.5, size=512)
+images = model.sample(
+    ["a starry night by Vincent van Gogh"], [42], steps=30, guidance_scale=7.5, size=512
+)
+images[0].save("erased.png")
 ```
 
-Or invoke the evaluation subcommands via CLI:
+More examples, including ESD, SAFREE and a FLUX run, are in [`configs/`](configs/README.md). Output folders are never overwritten: use a new `out_dir` for each run.
+
+<!-- BEGIN_STATUS -->
+## Methods and status
+
+> [!IMPORTANT]
+> This is research software. Read the linked report before you rely on a method or use its result as a baseline.
+
+**Results.** We checked all 46 methods against their papers and the authors' code, and reran every method whose first run had used other settings.
+
+| Mark | Methods | Meaning |
+|---|---:|---|
+| reproduced | 25 | Agrees with the paper or with the authors' released weights |
+| close | 6 | The effect is there, with a moderate gap to the paper |
+| partly | 5 | One part agrees with the paper, another does not |
+| weak | 6 | Little erasure, or the authors' data or settings are not public |
+| not reproduced | 4 | The published settings do not give the published result. For `mce` and `meta_unlearning`, the authors' own training script fails in our tests too |
+
+Our tests are smaller than most papers' and use fixed attack prompts, so treat "reproduced" as agreement within about 5 to 10 points.
+
+| Model | Status |
+|---|---|
+| Stable Diffusion 1.4 | Main target: 43 methods |
+| FLUX.1-dev | Experimental: 7 methods run. `eraseanything` behaves like the authors' released weights, `mosaic` agrees with its paper on one concept pair, and `esd` erases nudity clearly. `uce`, `eraseflow`, `rece` and `speed` change little. |
+| FLUX.1-schnell | `mce` only, not reproduced |
+| Stable Diffusion 2.1-base | Experimental: 6 methods tested, see the [results](docs/adaptation_report.md#5-sd21-base-results-experimental) |
+| SDXL, SD3 | Not supported |
+
+Open a family to see its methods. Each mark links to that method's report.
+
+<details>
+<summary><b>Closed-form edits</b> (9): solve for new weights directly, no training loop</summary>
+
+| Method | `method` id | Paper | SD 1.4 | FLUX.1-dev |
+|---|---|---|:---:|:---:|
+| ConceptPrune | `concept_prune` | [preprint 2024](https://arxiv.org/abs/2405.19237) | [partly](docs/repro/concept_prune.md) | — |
+| Diff-QuickFix † | `diff_quickfix` | [ICLR 2024](https://arxiv.org/abs/2310.13730) | [partly](docs/repro/diff_quickfix.md) | — |
+| EMCID | `emcid` | [preprint 2024](https://arxiv.org/abs/2403.13807) | [reproduced](docs/repro/emcid.md) | — |
+| LocoEdit / LocoGen | `locoedit` | [ICML 2024](https://arxiv.org/abs/2405.01008) | [weak](docs/repro/locoedit.md) | — |
+| MACE (NC) | `mace` | [CVPR 2024](https://arxiv.org/abs/2403.06135) | [close](docs/repro/mace.md) | — |
+| RECE | `rece` | [ECCV 2024](https://arxiv.org/abs/2407.12383) | [reproduced](docs/repro/rece.md) | [tested](docs/adaptation_report.md#6-flux1-dev-results-experimental) |
+| SPEED | `speed` | [ICLR 2026](https://arxiv.org/abs/2503.07392) | [reproduced](docs/repro/speed.md) | [tested](docs/adaptation_report.md#6-flux1-dev-results-experimental) |
+| TRCE, stage 1 (NC) | `trce_stage1` | [ICCV 2025](https://arxiv.org/abs/2503.07389) | [reproduced](docs/repro/trce_stage1.md) | — |
+| UCE | `uce` | [WACV 2024](https://arxiv.org/abs/2308.14761) | [close](docs/repro/uce.md) | [tested](docs/adaptation_report.md#6-flux1-dev-results-experimental) |
+
+</details>
+
+<details>
+<summary><b>Fine-tuning</b> (19): train part of the denoiser against the concept</summary>
+
+| Method | `method` id | Paper | SD 1.4 | FLUX.1-dev |
+|---|---|---|:---:|:---:|
+| Ablating Concepts | `ac` | [ICCV 2023](https://arxiv.org/abs/2303.13516) | [close](docs/repro/ac.md) | — |
+| AEGIS | `aegis` | [ICLR 2026](https://arxiv.org/abs/2602.06771) | [close](docs/repro/aegis.md) | — |
+| AGE | `age` | [ICLR 2025](https://arxiv.org/abs/2501.18950) | [reproduced](docs/repro/age.md) | — |
+| ANT (NC) | `ant` | [ACM MM 2025](https://arxiv.org/abs/2504.12782) | [not reproduced](docs/repro/ant.md) | — |
+| CARE | `care` | [ICLR 2026](https://arxiv.org/abs/2606.24192) | [reproduced](docs/repro/care.md) | — |
+| EAP | `eap` | [NeurIPS 2024](https://arxiv.org/abs/2410.15618) | [reproduced](docs/repro/eap.md) | — |
+| EraseFlow | `eraseflow` | [NeurIPS 2025](https://arxiv.org/abs/2511.00804) | [close](docs/repro/eraseflow.md) | [tested](docs/adaptation_report.md#6-flux1-dev-results-experimental) |
+| ESD | `esd` | [ICCV 2023](https://arxiv.org/abs/2303.07345) | [reproduced](docs/repro/esd.md) | [tested](docs/adaptation_report.md#6-flux1-dev-results-experimental) |
+| Forget-Me-Not | `fmn` | [CVPRW 2024](https://arxiv.org/abs/2303.17591) | [partly](docs/repro/fmn.md) | — |
+| Meta-Unlearning | `meta_unlearning` | [ICCV 2025](https://arxiv.org/abs/2410.12777) | [not reproduced](docs/repro/meta_unlearning.md) | — |
+| Mosaic | `mosaic` | [preprint 2026](https://arxiv.org/abs/2605.25574) | — | [reproduced](docs/repro/mosaic.md) |
+| RACE | `race` | [ECCV 2024](https://arxiv.org/abs/2405.16341) | [reproduced](docs/repro/race.md) | — |
+| SafetyDPO | `safetydpo` | [ICCV 2025](https://arxiv.org/abs/2412.10493) | [weak](docs/repro/safetydpo.md) | — |
+| SalUn | `salun` | [ICLR 2024 Spotlight](https://arxiv.org/abs/2310.12508) | [reproduced](docs/repro/salun.md) | — |
+| SDD | `sdd` | [ICML 2023 Workshop](https://arxiv.org/abs/2307.05977) | [reproduced](docs/repro/sdd.md) | — |
+| SepME | `sepme` | [preprint 2024](https://arxiv.org/abs/2402.05947) | [weak](docs/repro/sepme.md) | — |
+| STEREO | `stereo` | [CVPR 2025](https://arxiv.org/abs/2408.16807) | [reproduced](docs/repro/stereo.md) | — |
+| TICoE | `ticoe` | [CVPR 2026](https://arxiv.org/abs/2604.15829) | [weak](docs/repro/ticoe.md) | — |
+| TRCE, stage 2 (NC) | `trce_stage2` | [ICCV 2025](https://arxiv.org/abs/2503.07389) | [reproduced](docs/repro/trce_stage2.md) | — |
+
+</details>
+
+<details>
+<summary><b>Adapters</b> (6): train a small LoRA or residual module</summary>
+
+| Method | `method` id | Paper | SD 1.4 | FLUX.1-dev |
+|---|---|---|:---:|:---:|
+| ACE | `ace` | [CVPR 2025](https://arxiv.org/abs/2501.01633) | [reproduced](docs/repro/ace.md) | — |
+| CPE | `cpe` | [ICLR 2025](https://arxiv.org/abs/2506.22806) | [reproduced](docs/repro/cpe.md) | — |
+| EraseAnything | `eraseanything` | [ICML 2025](https://arxiv.org/abs/2412.20413) | — | [reproduced](docs/repro/eraseanything.md) |
+| GLoCE | `gloce` | [CVPR 2025](https://arxiv.org/abs/2503.12356) | [reproduced](docs/repro/gloce.md) | — |
+| Receler | `receler` | [ECCV 2024](https://arxiv.org/abs/2311.17717) | [reproduced](docs/repro/receler.md) | — |
+| SPM | `spm` | [CVPR 2024](https://arxiv.org/abs/2312.16145) | [reproduced](docs/repro/spm.md) | — |
+
+</details>
+
+<details>
+<summary><b>Inference-time hooks</b> (8): leave the weights alone and steer sampling</summary>
+
+| Method | `method` id | Paper | SD 1.4 | FLUX.1-dev |
+|---|---|---|:---:|:---:|
+| AdaVD | `adavd` | [CVPR 2025](https://arxiv.org/abs/2412.06143) | [weak](docs/repro/adavd.md) | — |
+| Concept Steerers | `concept_steerers` | [preprint 2025](https://arxiv.org/abs/2501.19066) | [reproduced](docs/repro/concept_steerers.md) | — |
+| MCE | `mce` | [ICML 2025](https://arxiv.org/abs/2507.13386) | — | [not reproduced](docs/repro/mce.md) (schnell) |
+| SAFREE | `safree` | [ICLR 2025](https://arxiv.org/abs/2410.12761) | [reproduced](docs/repro/safree.md) | — |
+| Semantic Surgery | `semantic_surgery` | [NeurIPS 2025](https://arxiv.org/abs/2510.22851) | [partly](docs/repro/semantic_surgery.md) | — |
+| Safe Latent Diffusion | `sld` | [CVPR 2023](https://arxiv.org/abs/2211.05105) | [reproduced](docs/repro/sld.md) | — |
+| TokenErase | `tokenerase` | CVPR 2026 Findings ([code](https://github.com/xszz666/TokenErase)) | [not reproduced](docs/repro/tokenerase.md) | — |
+| TraSCE | `trasce` | [preprint 2024](https://arxiv.org/abs/2412.07658) | [reproduced](docs/repro/trasce.md) | — |
+
+</details>
+
+<details>
+<summary><b>Text-encoder edits</b> (4): change the prompt encoder, not the denoiser</summary>
+
+| Method | `method` id | Paper | SD 1.4 | FLUX.1-dev |
+|---|---|---|:---:|:---:|
+| AdvUnlearn | `advunlearn` | [NeurIPS 2024](https://arxiv.org/abs/2405.15234) | [reproduced](docs/repro/advunlearn.md) | — |
+| HiRM | `hirm` | [ICLR 2026](https://arxiv.org/abs/2602.19631) | [close](docs/repro/hirm.md) | — |
+| Safe-CLIP | `safe_clip` | [ECCV 2024](https://arxiv.org/abs/2311.16254) | [weak](docs/repro/safe_clip.md) | — |
+| SAGE | `sage` | [preprint 2025](https://arxiv.org/abs/2506.09363) | [partly](docs/repro/sage.md) | — |
+
+</details>
+
+**NC**: non-commercial use only. **†**: the original code has a non-commercial licence. See [Licence](#licence).
+<!-- END_STATUS -->
+
+## Add your own method
+
+A method is a Python module with `CAPS`, `HParams` and `run`. This one scales the cross-attention key and value weights:
+
+```python
+# my_pkg/my_eraser.py
+from pydantic import BaseModel
+
+CAPS = {"multi_erase": True, "preserve": False, "anchor": False}  # inputs you accept
+FAMILIES = {"sd_unet"}                                            # models you support
+
+
+class HParams(BaseModel):
+    scale: float = 0.5
+
+
+def run(backbone, spec, hparams, log):
+    params = backbone.parameters("text_kv")
+    for p in params.values():
+        p.data.mul_(hparams.scale)
+    return {"edited": list(params)}
+```
+
+Register it in your package's `pyproject.toml`, then install the package:
+
+```toml
+[project.entry-points."ceu.methods"]
+my_eraser = "my_pkg.my_eraser"
+```
+
+`ceu run` now accepts `"method": "my_eraser"`, and the metrics and attacks work on its output. The [guide](docs/adding_a_method.md) covers adapters, inference-time hooks and contributing a built-in method.
+
+### Contribute a method
+
+Is your method, or one you use, missing? Please open a pull request. We only include methods whose authors have released their code, because we check every implementation against it. A method without public code can still be used as a plugin.
+
+## Evaluation and attacks
+
+| Goal | Command | What it does |
+|---|---|---|
+| Generate | `ceu eval generate` | Seeded images from a prompt CSV; `--shard i/n` splits the work |
+| Nudity | `ceu eval nudenet` | NudeNet detection, with thresholds used in earlier papers |
+| Prompt alignment | `ceu eval clip` | CLIP score |
+| Image quality | `ceu eval fid` | Clean-FID |
+| Object erasure | `ceu eval imagenette` | ResNet-50 accuracy on Imagenette classes |
+| Fixed attack prompts | `ceu eval attack-replay` | Replays adversarial prompts, including Ring-A-Bell |
+| White-box attacks | `ceu eval unlearndiff`, `ceu eval p4d` | Optimise a prompt to recover the erased concept |
+
+For example, to score the erased SD 1.4 model on the UnlearnDiffAtk Van Gogh prompts:
 
 ```bash
-PYTHONPATH=src .venv/bin/python -m ceu.cli eval generate --base <sd14_path> --delta <run_dir> --prompts <csv> --out <gen_dir>
-PYTHONPATH=src .venv/bin/python -m ceu.cli eval nudenet --gen-dir <gen_dir> --preset uda_0.45 --out <nudenet.json>
-PYTHONPATH=src .venv/bin/python -m ceu.cli eval clip --gen-dir <gen_dir> --out <clip.json>
+python scripts/prepare_datasets.py --out-dir assets/datasets
+
+ceu eval generate --base assets/models/sd14 --delta outputs/examples/uce_sd14_vangogh \
+  --prompts assets/datasets/attack_prompts/uda_vangogh_50.csv --out outputs/uce_vangogh_images
+ceu eval clip --gen-dir outputs/uce_vangogh_images --out outputs/uce_vangogh_clip.json
 ```
 
----
+Run any command with `--help` for its options. The attack commands currently work with Stable Diffusion only, not FLUX.
 
-## Kubernetes / cluster GPU Workflow
+> [!WARNING]
+> **Erasure is not a safety guarantee.** Erased concepts can return through adversarial prompts or further fine-tuning, and erasing one concept can damage others. Test your own use case, and do not rely on these methods as the only safeguard in a deployed system.
 
-Parameterized Kubernetes templates under [jobs/](jobs/README.md) support `NVIDIA-A100-SXM4-40GB` (`SD1.4`) and 80GB `A100`/`H100` (`FLUX.1-dev`) validation via `envsubst`:
-- Shared storage (`$CEU_DATA_DIR`) for project code, public datasets, and persisted outputs (`outputs/gpu_val/`, `outputs/repro_tier_a/`, `outputs/repro_flux/`)
-- Optional RWX CephFS PVC (`ceuniverse-shared` at `/pvc`) hosting a shared Python 3.12 CUDA environment (`/pvc/envs/ceu-cu126`, `torch==2.14.1+cu126`) and Hugging Face caches (`/pvc/hf`)
+## Documentation
 
-See [jobs/k8s-gpu-val.yaml](jobs/k8s-gpu-val.yaml), [jobs/k8s-gpu-repro-tier-a.yaml](jobs/k8s-gpu-repro-tier-a.yaml), [jobs/k8s-gpu-repro-flux.yaml](jobs/k8s-gpu-repro-flux.yaml), and [docs/env.md](docs/env.md) for job submission details, and [scripts/eval/sync_tier_a_repro.py](scripts/eval/sync_tier_a_repro.py) + [scripts/eval/sync_flux_repro.py](scripts/eval/sync_flux_repro.py) (alongside [scripts/eval/sync_repro_docs.py](scripts/eval/sync_repro_docs.py)) to evaluate §6.2 pass rules and sync metrics back into `methods/*.yaml`, `src/ceu/data/methods/*.yaml`, [docs/adaptation_report.md](docs/adaptation_report.md), and [docs/repro/](docs/repro/).
+- [Adding a method](docs/adding_a_method.md): plugins and built-in methods
+- [Example configs](configs/README.md): ready-made run files
+- [Reproduction reports](docs/repro): one report per method
+- [Adaptation report](docs/adaptation_report.md): changes from the original code, and full result tables
+- [Design and validation plan](docs/plan.md): architecture and test protocol
+- [Third-party sources](THIRD_PARTY.md): where each method comes from, and its licence
+- [GPU cluster jobs](jobs/README.md): Kubernetes templates, as used on the cluster GPU Service
 
-### Validation Coverage (47 Methods)
-- **SD1.4 Paper Reproduction (`45 / 45` evaluated on A100 GPUs):** `31 / 45` **`repro-pass`** (`5` Wave 1–2 + `26` Tier A) and `14 / 45` **`repro-fail`** under §6.2 rules (`NudeNet` I2P-sexual-200 / RaB-79 / UDA-142 / P4D-151, `Van Gogh` UDA-50, `Imagenette-500`, and `COCO-1k` CLIP / `clean-fid`), with full metrics documented per method in [docs/repro/](docs/repro/) and [docs/adaptation_report.md](docs/adaptation_report.md) §5.
-- **Real-Weight Reference Equivalence (`11 / 11` audited):** `uce`, `rece`, `speed`, `trce_stage1`, `esd`, `salun`, `advunlearn`, `spm`, `eap`, `mace`, `cpe` verified against upstream or archived reference checkpoints.
-- **`FLUX.1-dev` Generalisation (`7 / 7` evaluated on 80GB GPUs):** `uce`, `rece`, `speed`, `esd`, `eraseflow`, `eraseanything`, and `mosaic` all completed real-weight `FLUX.1-dev` runs (`6 / 7` pass Van Gogh style erasure + COCO-200 CLIP retention; `7 / 7` retain COCO-200 CLIP within `-0.43`; compact nudity runs remain `repro-fail` under strict dual-benchmark drop criteria, see [docs/adaptation_report.md](docs/adaptation_report.md) §6).
+To report a problem, [open an issue](https://github.com/vios-s/CEUniverse/issues) with your run's `spec.json` and `run.log`. Check both for private paths first.
 
----
+## Licence
 
-## Documentation Index
+The core is released under the [MIT License](LICENSE), with these exceptions and notes:
 
-- [docs/plan.md](docs/plan.md) — Architecture, pinned stack rationale, interface specs, validation rules
-- [docs/adaptation_report.md](docs/adaptation_report.md) — Complete 47-method audit, upstream bug fixes, and A100 summary table
-- [docs/repro/](docs/repro/) — Per-method reproduction & GPU validation records (`47` method reports)
-- [docs/env.md](docs/env.md) — cluster cluster & CephFS PVC environment setup
-- [THIRD_PARTY.md](THIRD_PARTY.md) — Source & license inventory (highlighting non-commercial `ant`/`mace` and `erase-eval` provenance)
+- **Non-commercial methods:** `ant`, `mace`, `trce_stage1` and `trce_stage2` are not covered by the MIT License. They are kept apart in [`src/ceu/methods_nc/`](src/ceu/methods_nc/LICENSE-NONCOMMERCIAL.md). Set `CEU_DISABLE_NC=1` to block them.
+- **Diff-QuickFix:** `diff_quickfix` is our own implementation, but the original code is under Adobe's non-commercial research licence. Check that licence before commercial use.
+- **Models and datasets** keep their own licences. See [THIRD_PARTY.md](THIRD_PARTY.md) for details.
 
----
+## Citation
 
-## License
+If CEUniverse helps your research, please cite it together with the original paper of each method you use.
 
-CEUniverse core code is released under the **MIT License** ([LICENSE](LICENSE)). Methods adapted from non-commercial upstream licences (`ant`, `mace`) live separately in `src/ceu/methods_nc/` and are documented in [THIRD_PARTY.md](THIRD_PARTY.md).
+```bibtex
+@software{ceuniverse2026,
+  author  = {Xue, Yuyang},
+  title   = {{CEUniverse}: Unified Concept-Erasure Reimplementation and Benchmarking Framework},
+  year    = {2026},
+  version = {0.1.0},
+  url     = {https://github.com/vios-s/CEUniverse}
+}
+```
+
+## Acknowledgements
+
+This project depends on the work of the authors of all the methods listed above, and of the evaluation tools and attacks it includes. It is built on [PyTorch](https://pytorch.org), [Diffusers](https://github.com/huggingface/diffusers), [Transformers](https://github.com/huggingface/transformers) and [PEFT](https://github.com/huggingface/peft).

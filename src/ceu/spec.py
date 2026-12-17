@@ -59,7 +59,7 @@ class RunSpec(_StrictModel):
 
 
 class PaperMeta(_StrictModel):
-    arxiv: str
+    arxiv: str | None = Field(default=None, pattern=r"^\d{4}\.\d{5}$")
     venue: str
     tables_used: list[str] = Field(default_factory=list)
 
@@ -91,6 +91,7 @@ class MethodEntry(_StrictModel):
         "selftest-pass",
         "equivalence-pass",
         "repro-pass",
+        "repro-partial",
         "repro-fail",
     ]
 

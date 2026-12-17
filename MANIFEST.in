@@ -1,0 +1,2 @@
+# tests/reference holds some transcribed third-party oracles; keep them out of the sdist.
+prune tests

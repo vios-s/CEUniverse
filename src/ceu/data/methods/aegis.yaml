@@ -1,5 +1,5 @@
 id: aegis
-name: "AEGIS (Adversarial Unlearning with Dynamic Gradient Regularization)"
+name: "AEGIS (Adversarial Target-Guided Retention-Data-Free Robust Concept Erasure)"
 paper:
   arxiv: "2602.06771"
   venue: "ICLR 2026"
@@ -17,28 +17,23 @@ output_kind: delta
 hparam_defaults:
   selector: noxattn
   iterations: 1000
-  lr: 1.0e-5
+  lr: 1.0e-05
   mu: 0.2
   w_init: 0.0
-  attack_method: pgd
-  adv_prompt_num: 3
-  attack_steps: 10
-  attack_lr: 1.0e-2
-  adv_prompt_update_step: 20
-  warmup_iter: 200
+  attack_method: fast_at
+  adv_prompt_num: 1
+  attack_steps: 1
+  attack_lr: 0.001
+  adv_prompt_update_step: 1
+  warmup_iter: 0
   ddim_steps: 50
   start_guidance: 3.0
   negative_guidance: 1.0
-  rollout_cfg: false
+  rollout_cfg: true
   resolution: null
 presets:
   nudity_sd14:
-    selector: noxattn
     iterations: 1000
-    lr: 1.0e-5
-    mu: 0.2
-    adv_prompt_num: 3
-    resolution: 512
 original:
   code_url: "https://github.com/Feng-peng-Li/AEGIS"
   commit: "00fd2cb202e0c19ebc7d2f4369099c6ee6d06b95"
@@ -48,4 +43,4 @@ ported_from:
   - "Feng-peng-Li/AEGIS/train-scripts/AEGIS.py (CC-BY-4.0)"
 cost_card:
   reported_iterations: 1000
-status: repro-pass
+status: repro-partial

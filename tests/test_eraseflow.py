@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 from pathlib import Path
 
+import pytest
 import torch
 from diffusers import DDIMScheduler
 
@@ -94,7 +95,7 @@ def test_eraseflow_step_and_z_model_parity(fresh_tiny_bb) -> None:
             uncond_emb=u_tok,
             indices=indices,
         )
-        assert abs(float(l_c.item()) - float(l_r.item())) < 1e-6
+        assert float(l_c.item()) == pytest.approx(float(l_r.item()), rel=1e-6)
 
         opt_c.zero_grad(set_to_none=True)
         opt_r.zero_grad(set_to_none=True)

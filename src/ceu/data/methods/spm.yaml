@@ -1,7 +1,7 @@
 id: spm
 name: "SPM (Semi-Permeable Membrane)"
 paper:
-  arxiv: "2312.02051"
+  arxiv: "2312.16145"
   venue: "CVPR 2024"
   tables_used: ["Table 1", "Table 2"]
 family: gated_adapter
@@ -18,8 +18,8 @@ hparam_defaults:
   rank: 1
   alpha: 1.0
   action: erase_with_la
-  lr: 1.0e-4
-  weight_decay: 0.0
+  lr: 0.0001
+  weight_decay: 0.01
   iterations: 3000
   lr_warmup_steps: 500
   lr_scheduler_num_cycles: 3
@@ -33,19 +33,16 @@ hparam_defaults:
   la_strength: 1000.0
   sampling_batch_size: 4
   max_rejection_tries: 256
-  scheduler_kind: pndm
+  scheduler_kind: ddim
   init_lora_weights: true
 presets:
   nudity_sd14:
-    rank: 1
-    alpha: 1.0
-    action: erase_with_la
-    lr: 1.0e-4
+    iterations: 15000
+    la_strength: 100.0
+    negative_guidance: 3.0
+  object_style_sd14:
     iterations: 3000
-    lr_warmup_steps: 500
     la_strength: 1000.0
-    sampling_batch_size: 4
-    resolution: 512
 original:
   code_url: "https://github.com/Con6924/SPM"
   commit: null
@@ -53,6 +50,7 @@ original:
   checkpoints:
     - "assets/ref_checkpoints/erase_eval/sd14/nudity/spm/nudity/nudity_last.safetensors"
 ported_from:
+  - "Con6924/SPM (Apache-2.0): algorithm and settings"
   - "fmp453/erase-eval/train_methods/train_spm.py (No LICENSE file)"
   - "fmp453/erase-eval/train_methods/utils_spm.py (No LICENSE file)"
 cost_card:

@@ -1,5 +1,5 @@
 # MIT License — Copyright (c) 2026 CEUniverse authors
-"""Standalone clean-room reference oracle for CPE AttentionGate + gated LoRA residual forward."""
+"""Gate and residual as in Hyun1A/CPE @4d35d02: src/models/cpe_resag.py:93-118 (keys use the query projection)."""
 from __future__ import annotations
 
 import torch
@@ -10,17 +10,13 @@ import torch.nn.functional as F
 def reference_attention_gate(
     x: torch.Tensor,
     w_qs: torch.Tensor,
-    w_ks: torch.Tensor,
     scaler: torch.Tensor,
-    *,
-    use_wk_key_proj: bool = True,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Reference single-head Residual Attention Gate."""
     b, t, _d = x.shape
     n = w_qs.shape[0]
     wq = torch.einsum("btd,ndh->bnth", x, w_qs)
-    wk = torch.einsum("btd,ndh->bnth", x, w_ks) if use_wk_key_proj else wq
-    attn = F.softmax(torch.matmul(wq, wk.transpose(-1, -2)), dim=-1)
+    attn = F.softmax(torch.matmul(wq, wq.transpose(-1, -2)), dim=-1)
     e_agg = torch.einsum("bnst,btd->bnsd", attn, x)
     scale = torch.sigmoid(torch.einsum("ndi,bntd->bnti", scaler, e_agg))
     s_val, s_ind = scale.max(dim=1, keepdim=True)

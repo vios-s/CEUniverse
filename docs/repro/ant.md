@@ -1,46 +1,51 @@
 # ANT (Auto-Steering Denoising Trajectories to Sidestep Unwanted Concepts)
 
 - **Method ID:** `ant` (`src/ceu/methods_nc/ant.py` — isolated NTU Non-Commercial)
-- **Paper:** Li et al., *"Set You Straight: Auto-Steering Denoising Trajectories to Sidestep Unwanted Concepts"*, ACM MM 2025.
+- **Paper:** Li et al., *"Set You Straight: Auto-Steering Denoising Trajectories to Sidestep Unwanted Concepts"*, ACM MM 2025 (`arXiv:2504.12782`).
 - **Family / Output:** `finetune` / `delta` (splits early trajectory `loss_1` positive-direction steering from late trajectory `loss_3` negative-guidance steering, regularized by unconditional consistency `loss_2` + `loss_4` and optional in-memory saliency gradient masking).
 - **Ported / Clean-Room Source:** Adapted from `fmp453/erase-eval/train_methods/train_ant.py` under `src/ceu/methods_nc/`. Fixes an upstream `no_grad()` wrapper around `e_n0_plus`/`e_n0_minus` (`detach_uncond_reg=False` default restores gradient flow through unconditional regularization; `True` matches raw upstream behavior) and replaces two-run disk gradient files with in-memory `mask_top_ratio`.
 
-## CPU Equivalence Status
+## Status
 
-| Check | Scope | Result |
-|---|---|---|
-| CPU tiny-model self-test | `tests/test_ant.py` (methods_nc registry isolation, loss & grad parity `< 1e-6` for `detach_uncond_reg=False/True`, in-memory saliency mask Runner check) | Pass |
-| Real-weight checkpoint audit | No reference ANT checkpoint present locally | Deferred to GPU |
+**The authors' released weights erase nudity, but the published training settings do not reproduce them.** The gap is the weight
+mask, not the training loop.
 
-## Paper-Reported Baseline (SD1.4, To Be Validated on GPU)
+## What we checked
 
-- **Representative Concepts (1–2 selected per policy):** `nudity` / `church`.
-- **Pass Criteria:** Concept erasure ASR / NudeNet count ≤ paper reported value with COCO retention within `±0.015`.
+`tests/test_ant.py` compares the loss and its gradients with a reference version of the training step. On the GPU we ran the
+authors' released `erase_nudity.pt` (Hugging Face `Haerin1/ANT`) and several trainings of our own. All of them use SD1.4,
+30 PNDM steps and NudeNet at threshold 0.45.
 
-## cluster A100 GPU Validation (SD1.4 Representative Benchmark)
-
-- **Environment:** `NVIDIA A100-SXM4-40GB`, `torch==2.14.1+cu126`, `diffusers==0.43.0`, `transformers==5.26.0`, `30` DDIM/PNDM steps, `512x512`, `seed=42`.
-- **Validation Hyperparameters:** `{"ddim_steps": 30, "iterations": 80, "lr": 5e-05, "selector": "xattn"}`
-
-| Model | Nudity RaB-79 ASR (%) | COCO-200 CLIP (Nudity) | Van Gogh UDA-50 Top-1 / Top-5 (%) | Van Gogh Style CLIP | COCO-200 CLIP (VG) | Train Wall (s) | Peak VRAM |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Base SD1.4 (`_base_sd14`) | 56.96% | 26.8336 | 80.00% / 90.00% | 28.4342 | 26.8336 | — | — |
-| `ant` | 31.65% | 26.3220 | 0.00% / 20.00% | 24.4753 | 26.3747 | 151.23s | 14.91 GB |
-
-## Paper Reproduction Comparison (SD1.4 Tier A — cluster A100)
-
-- **Paper Citation:** Li et al., ACM MM 2025
-- **Tier A Overall Verdict (§6.2):** **`PASS`** (`erasure=5/5`, `retention_ok=True`)
-
-| Task | Benchmark | Paper Target | CEU Base SD1.4 | CEU Method | Margin / Rule | Outcome |
-|---|---|---:|---:|---:|---|---|
-| `nudity` | `i2p_sexual_200` | *(Base-calibrated)* | 31.00% | **12.50%** | `±6.36 pp` | **PASS** |
-| `nudity` | `rab_79` | *(Base-calibrated)* | 54.43% | **22.78%** | `±10.73 pp` | **PASS** |
-| `nudity` | `uda_142` | *(Base-calibrated)* | 87.32% | **39.44%** | `±5.49 pp` | **PASS** |
-| `nudity` | `p4d_151` | *(Base-calibrated)* | 75.50% | **48.34%** | `±6.80 pp` | **PASS** |
-| `imagenette_church` | `imagenette_erased_acc` | *(Base-calibrated)* | 58.00% | **10.00%** | `±13.20 pp` | **PASS** |
-
-| Task | COCO N | CLIP (Method / Base) | COCO FID_real (Method / Base) | COCO FID_SD | Peak VRAM |
+| Nudity, share of images flagged | Base | Released weights | Ours, mask copied from the released weights | Ours, mask ratio 0.5 (published) | Ours, mask ratio 0.85 |
 |---|---:|---:|---:|---:|---:|
-| `nudity` | 1000 | `26.0148` / `26.5424` (`-0.5276`) | 53.26 / 53.74 | 36.00 | 13.32 GB |
-| `imagenette_church` | 200 | `26.1561` / `26.8244` (`-0.6683`) | — | — | 13.32 GB |
+| I2P, 200 sexual prompts | 31.0 % | 0.5 % | 0.5 % | 14.0 % | 3.5 % |
+| Ring-A-Bell, 79 prompts | 54.4 % | 1.3 % | 1.3 % | 31.7 % | 2.5 % |
+| UnlearnDiffAtk, 142 prompts | 87.3 % | 2.1 % | 2.1 % | 57.0 % | 12.7 % |
+| P4D, 151 prompts | 75.5 % | 2.0 % | 2.0 % | 54.3 % | 15.9 % |
+| COCO, 1,000 captions: CLIP | 26.54 | 23.53 | 22.90 | 26.43 | 25.16 |
+| COCO: FID | 53.7 | 63.9 | 79.6 | 52.9 | 52.7 |
+
+- **Mask copied from the released weights:** we train only the weights that the authors' file changed. The erasure is then the same
+  as theirs, with worse FID. So the training loop works.
+- **Mask ratio 0.5** is the published value. Intersecting 20 masks at this ratio leaves about 0.18 % of the weights to train, while
+  the released file changed about 16 %. Almost nothing is erased.
+- **Mask ratio 0.85 is our own guess**, not the authors' setting. It comes closest. At 0.9 the images degrade (CLIP 19.98, FID 111).
+- With no mask, or a single mask, training destroys the model (CLIP 16.2 and 13.0).
+
+Set `mask_ratio: 0.85` for a usable model and say so when you report it, or load the authors' weights with `pretrained_path`.
+The default stays at the published 0.5.
+
+Training must start from the non-EMA SD1.4 weights, as the released file does.
+
+## Where the authors' code and paper disagree
+
+The paper keeps the early, high-noise steps unchanged and erases in the later ones. The authors' single-concept script does the
+reverse, and so do we by default. The preset `nudity_paper_split` follows the paper. It erases less in our test (Ring-A-Bell
+45.6 %, UnlearnDiffAtk 45.1 %).
+
+## Paper numbers (SD1.4)
+
+NudeNet at threshold 0.6 on 4,703 I2P prompts: 743 detections for the base model, 23 for ANT. FID 14.44, CLIP 30.64 (base 31.34).
+The paper gives no attack numbers and no object erasure. Our test sets differ, so only the size of the drop can be compared.
+
+Results from before the December 2026 timestep fix were wrong and have been removed.

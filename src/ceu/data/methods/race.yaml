@@ -16,8 +16,9 @@ accepts:
 output_kind: delta
 hparam_defaults:
   selector: xattn
-  iterations: 1000
-  lr: 1.0e-5
+  esd_iterations: 1000
+  iterations: 3000
+  lr: 1.0e-05
   adv_train: true
   pgd_steps: 10
   epsilon: 0.1
@@ -28,17 +29,17 @@ hparam_defaults:
   ddim_steps: 50
   start_guidance: 3.0
   negative_guidance: 1.0
-  rollout_cfg: false
+  rollout_cfg: true
+  loss_abort_threshold: 500.0
   resolution: null
 presets:
   nudity_sd14:
+    selector: noxattn
+  style_sd14:
     selector: xattn
-    iterations: 1000
-    lr: 1.0e-5
-    adv_train: true
-    pgd_steps: 10
-    epsilon: 0.1
-    resolution: 512
+  object_sd14:
+    selector: noxattn
+    iterations: 2000
 original:
   code_url: "https://github.com/chkimmmmm/R.A.C.E."
   commit: null

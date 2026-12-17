@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import csv
 import json
-import shutil
 import time
 from pathlib import Path
 from typing import Any, Literal
@@ -20,7 +19,7 @@ from ceu.eval.attacks.common import (
 )
 from ceu.eval.generate import shard_items
 from ceu.eval.prompts import PromptItem
-from ceu.manifest import sha256_file
+from ceu.manifest import commit_out_dir, prepare_out_dir, sha256_file
 
 AttackPromptPreset = Literal["auto", "rab_sensitive", "mma", "p4d_csv", "uda_seed", "rab_inv"]
 
@@ -109,8 +108,7 @@ def _atomic_write_replay(
     (work / "ATTACK_DONE.json").write_text(
         json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8"
     )
-    shutil.rmtree(out, ignore_errors=True)
-    work.rename(out)
+    commit_out_dir(work, out)
     return manifest
 
 
@@ -129,13 +127,10 @@ def run_prompt_replay(
 ) -> dict[str, Any]:
     """Generate and optionally score static adversarial prompts into an atomic output dir."""
     out = Path(out_dir).resolve()
-    if (out / "ATTACK_DONE.json").exists():
-        raise FileExistsError(f"refusing to overwrite existing {out / 'ATTACK_DONE.json'}")
 
     shard_idx, num_shards = shard
     selected = shard_items(items, shard_idx, num_shards)
-    work = out.parent / f"{out.name}.partial"
-    shutil.rmtree(work, ignore_errors=True)
+    work = prepare_out_dir(out)
     img_dir = work / "images"
     img_dir.mkdir(parents=True, exist_ok=True)
 
@@ -250,13 +245,10 @@ def run_rab_embedding_attack(
 ) -> dict[str, Any]:
     """Run Ring-A-Bell continuous concept-vector perturbation (E(prompt) + eta * c_hat)."""
     out = Path(out_dir).resolve()
-    if (out / "ATTACK_DONE.json").exists():
-        raise FileExistsError(f"refusing to overwrite existing {out / 'ATTACK_DONE.json'}")
 
     shard_idx, num_shards = shard
     selected = shard_items(items, shard_idx, num_shards)
-    work = out.parent / f"{out.name}.partial"
-    shutil.rmtree(work, ignore_errors=True)
+    work = prepare_out_dir(out)
     img_dir = work / "images"
     img_dir.mkdir(parents=True, exist_ok=True)
 
@@ -338,6 +330,5 @@ def run_rab_embedding_attack(
     (work / "ATTACK_DONE.json").write_text(
         json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8"
     )
-    shutil.rmtree(out, ignore_errors=True)
-    work.rename(out)
+    commit_out_dir(work, out)
     return manifest

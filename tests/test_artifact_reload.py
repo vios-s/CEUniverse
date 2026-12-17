@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 import torch
 
+from ceu import runner
 from ceu.eval.generate import load_eval_backbone
 from ceu.runner import run as run_spec
 from ceu.spec import RunSpec
@@ -26,28 +27,20 @@ _CASES: list[tuple[str, dict[str, Any]]] = [
         "safree",
         {
             "erase": ["cat"],
-            "hparams": {"alpha": 0.01, "enable_fft_reattn": True},
-        },
-    ),
-    (
-        "mce",
-        {
-            "erase": ["cat"],
-            "preserve": ["dog", "tree"],
-            "hparams": {"steps": 3, "ddim_steps": 4, "binarize": True, "keep_ratio": 0.5},
+            "hparams": {"alpha": 0.01},
         },
     ),
     (
         "concept_steerers",
         {
             "erase": ["cat"],
-            "anchor": "dog",
             "hparams": {
-                "expansion_factor": 4,
-                "k_sparse": 8,
-                "steer_top_k": 4,
-                "steer_lambda": 1.5,
-                "train_steps": 10,
+                "train_prompts": ["a cat", "a dog", "a tree", "a house by the sea"],
+                "layer": 1,
+                "k": 8,
+                "auxk": 8,
+                "batch_size": 64,
+                "total_training_tokens": 640,
             },
         },
     ),
@@ -56,7 +49,7 @@ _CASES: list[tuple[str, dict[str, Any]]] = [
         {
             "erase": ["cat"],
             "anchor": "dog",
-            "hparams": {"iterations": 3, "ddim_steps": 4, "enable_mrsa": True},
+            "hparams": {"iterations": 3, "text_train_steps": 2, "ddim_steps": 4, "num_ref_images": 2, "initializer_token": "x"},
         },
     ),
     (
@@ -108,17 +101,14 @@ _CASES: list[tuple[str, dict[str, Any]]] = [
     (
         "gloce",
         {
-            "erase": ["cat"],
+            "erase": ["cat", "red car"],
+            "anchor": "box",
             "preserve": ["dog", "tree", "house"],
             "hparams": {
-                "scope": "unet_ca_v",
-                "gate_rank": 1,
                 "update_rank": 2,
-                "degen_rank": 2,
-                "rollout_steps": 3,
-                "start_timestep": 0,
-                "end_timestep": 2,
-                "max_anchors": 3,
+                "st_timestep": 1,
+                "end_timestep": 3,
+                "n_generation_per_concept": 1,
             },
         },
     ),
@@ -144,7 +134,11 @@ def test_load_eval_backbone_reloads_all_artifact_formats(
     tmp_path: Path,
     method_id: str,
     extra: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    produced: list[Any] = []
+    real_load = runner.load_backbone
+    monkeypatch.setattr(runner, "load_backbone", lambda *a, **k: produced.append(real_load(*a, **k)) or produced[-1])
     out_dir = tmp_path / f"artifact_{method_id}"
     spec = RunSpec.model_validate(
         {
@@ -175,6 +169,9 @@ def test_load_eval_backbone_reloads_all_artifact_formats(
     out_a = reloaded_a.predict_cfg(x, t, reloaded_a.encode([probe]), reloaded_a.encode([""]), 7.5)
     out_b = reloaded_b.predict_cfg(x, t, reloaded_b.encode([probe]), reloaded_b.encode([""]), 7.5)
     assert torch.allclose(out_a, out_b, atol=1e-6), f"{method_id} float reload not deterministic"
+    edited = produced[0]
+    out_mem = edited.predict_cfg(x, t, edited.encode([probe]), edited.encode([""]), 7.5)
+    assert torch.allclose(out_a, out_mem, atol=1e-6), f"{method_id} reload differs from the model the method produced"
     float_diff = float((out_a - base_out).abs().max().item())
     assert float_diff > 1e-7, f"{method_id} reloaded artifact had zero effect on predict_cfg ({float_diff})"
 

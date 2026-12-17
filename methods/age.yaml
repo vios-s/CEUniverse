@@ -1,8 +1,8 @@
 id: age
 name: "AGE (Adaptive Guided Erasure)"
 paper:
-  arxiv: "2401.10300"
-  venue: "ICML 2024"
+  arxiv: "2501.18950"
+  venue: "ICLR 2025"
   tables_used: ["Table 1", "Table 2"]
 family: finetune
 mechanism: Adaptive bilevel UNet x0-space erasure with top-k sparse Gumbel-Softmax surrogate concept anchoring
@@ -18,8 +18,8 @@ hparam_defaults:
   selector: xattn
   iterations: 1000
   pgd_num_steps: 2
-  lr: 1.0e-5
-  gumbel_lr: 1.0e-3
+  lr: 1.0e-05
+  gumbel_lr: 0.001
   gumbel_temp: 2.0
   gumbel_hard: 0
   gumbel_topk: 5
@@ -30,24 +30,23 @@ hparam_defaults:
   max_vocab_scan: 5000
   ddim_steps: 50
   start_guidance: 3.0
-  rollout_cfg: false
+  rollout_cfg: true
   negative_guidance: 1.0
   age_lambda: 1.0
   resolution: null
-  alpha_bar_source: ddpm
+  alpha_bar_source: ddim_idx
 presets:
   nudity_sd14:
-    selector: xattn
-    iterations: 1000
-    pgd_num_steps: 2
-    lr: 1.0e-5
-    gumbel_topk: 5
-    age_lambda: 1.0
-    resolution: 512
+    selector: noxattn
+    gumbel_lr: 0.01
+    gumbel_hard: 1
+    gumbel_topk: 2
+    gumbel_k_closest: 100
+    ignore_special_tokens: false
 original:
   code_url: "https://github.com/tuananhbui89/Adaptive-Guided-Erasure"
   commit: null
-  licence: "MIT"
+  licence: "None stated in repo"
   checkpoints: []
 ported_from:
   - "fmp453/erase-eval/train_methods/train_age.py (No LICENSE file)"

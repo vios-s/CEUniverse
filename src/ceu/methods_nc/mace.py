@@ -1,5 +1,5 @@
 # Adapted from MACE (Lu et al., CVPR 2024, arXiv:2403.06135; upstream https://github.com/Shilin-LU/MACE).
-# NOTICE: MACE is governed by the S-Lab License 1.0 (NTU Non-Commercial Research Only).
+# NOTICE: MACE is governed by the NTUITIVE Dual License Agreement (NTU, Non-Commercial Use Only).
 # Strictly isolated in src/ceu/methods_nc/ away from MIT-licensed CEUniverse core modules.
 """MACE: Mass Concept Erasure (Stage 1 CFR, Stage 2 per-concept K/V LoRA, Stage 3 CFR fusion)."""
 from __future__ import annotations

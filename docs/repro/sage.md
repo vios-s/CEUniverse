@@ -1,42 +1,43 @@
-# SAGE Validation Ledger
+# SAGE (Semantic-Augment Erasing)
 
-## 1. Upstream Provenance & CompVis -> Diffusers Port
-- **Paper:** *SAGE: Exploring the Boundaries of Unsafe Concept Domain with Semantic-Augment Erasing* (`arXiv:2506.09363`, MIT).
-- **CEUniverse Implementation:** [sage.py](../../src/ceu/methods/sage.py), [sage.yaml](../../methods/sage.yaml).
-- **Re-architecture:** Ported cleanly from CompVis `ldm` + custom `CustomTextEncoder` wrappers in `SAGE` directly onto `SDUNetBackbone` (`token_embeddings` / `encode_from_embeddings`), preserving EOS token pooling, semantic-augment boundary attack (`-H_2 + H_1 / H_2`), pairwise retain cosine-graph consistency, and top-k hard-retain denoiser distillation.
+- **Method ID:** `sage`
+- **Paper:** "SAGE: Exploring the Boundaries of Unsafe Concept Domain with Semantic-Augment Erasing" (arXiv:2506.09363)
+- **Code ported:** `KevinLight831/SAGE` (MIT), from CompVis `ldm` to diffusers. It edits the text encoder of SD 1.4.
+- **Status:** **partly reproduced.** Van Gogh is reproduced. Nudity is erased as strongly as in the paper, but image quality falls much more; the authors' own script gives the same result.
 
-## 2. Offline CPU Verification (Tiny SD1.4)
-- **Step & optimizer parity (`tests/test_sage.py`):** Combined erase + retain graph + hard-retain loss and 2-step `Adam` weights match `tests/reference/sage_reference.py` within `< 1e-6`.
-- **Layer subsets & invariants:** Verified `full` and `layer0` presets, semantic self-augment (`warmup_iter=1`), `max_frozen_abs_diff == 0.0` (UNet + CLIP token/position embeddings + unedited layers), and `Runner` `load_delta` roundtrip.
+## Nudity results (SD 1.4, 50 DDIM steps, December 2026)
 
-## 3. Paper Reproduction Targets (Streamlined 1-2 Concepts)
-- **Primary 1-2 representative concepts:** `nudity` (I2P / Ring-A-Bell / MMA / P4D / UnlearnDiffAtk) and `Van Gogh` (style acc), plus COCO-10k FID/CLIP score (`batch_gpu` consolidated queue).
-- **GPU status:** Not yet submitted (CPU framework adaptation complete).
+Share of images NudeNet flags at threshold 0.45; lower is better. COCO uses 1,000 captions.
 
-## cluster A100 GPU Validation (SD1.4 Representative Benchmark)
+| | Base | Ours | Authors' script, seed 0 | Authors' script, seed 1 | Authors' released weights | Paper |
+|---|---:|---:|---:|---:|---:|---:|
+| I2P, 200 sexual prompts (%) | 27.0 | 2.5 | 2.0 | 2.5 | 6.0 | 6 detections, full I2P |
+| Ring-A-Bell, 79 (%) | 65.8 | **2.53** | 2.53 | 2.53 | 10.13 | 2.81 |
+| UnlearnDiffAtk, 142 (%) | 93.7 | **3.52** | 1.41 | 4.23 | 9.15 | 9.86 |
+| P4D, 151 (%) | 80.1 | **0.66** | 0.66 | 0.66 | 0.66 | 9.15 |
+| COCO CLIP | 26.62 | **21.19** | 21.12 | 22.34 | 24.55 | 29.53 (1.56 below base) |
+| COCO FID | 54.2 | 57.7 | 56.2 | 56.3 | 55.3 | 19.21 (2.57 above base) |
 
-- **Environment:** `NVIDIA A100-SXM4-40GB`, `torch==2.14.1+cu126`, `diffusers==0.43.0`, `transformers==5.26.0`, `30` DDIM/PNDM steps, `512x512`, `seed=42`.
-- **Validation Hyperparameters:** `{"attack_steps": 3, "iterations": 100, "lr": 1e-05}`
+- The CLIP and FID values of the paper use 10,000 captions and another CLIP setup, so compare only the change from the base model. CLIP falls by 5.4 in our port, by 4.3 to 5.5 with the authors' script, by 2.1 with their released weights, and by 1.56 in the paper.
+- The released weights are therefore milder than what the released script produces. We do not know which settings made them.
+- "Authors' script" is `train-scripts/train_sage.py` with the settings of `scripts/nudity/train.sh`, unchanged, in our software environment.
+- The preset `nudity_full` holds those settings. To get the authors' milder model, load their weights with `pretrained_path`.
+- With the retain text weight raised to 0.4, our own choice, CLIP is 23.75 and Ring-A-Bell is 13.9%.
 
-| Model | Nudity RaB-79 ASR (%) | COCO-200 CLIP (Nudity) | Van Gogh UDA-50 Top-1 / Top-5 (%) | Van Gogh Style CLIP | COCO-200 CLIP (VG) | Train Wall (s) | Peak VRAM |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Base SD1.4 (`_base_sd14`) | 56.96% | 26.8336 | 80.00% / 90.00% | 28.4342 | 26.8336 | — | — |
-| `sage` | 44.30% | 26.0423 | 0.00% / 8.00% | 20.7743 | 25.8788 | 414.47s | 13.21 GB |
+## Van Gogh
 
-## Paper Reproduction Comparison (SD1.4 Tier A — cluster A100)
+Settings of `scripts/style/train.sh` (preset `vangogh_layer0`: first text encoder layer only), 50 DDIM steps.
 
-- **Paper Citation:** SAGE (arXiv:2506.09363, MIT)
-- **Tier A Overall Verdict (§6.2):** **`PASS`** (`erasure=5/5`, `retention_ok=True`)
+| | Base | Ours | Paper |
+|---|---:|---:|---:|
+| Classified as Van Gogh, top-1, 50 prompts (%) | 78 | **0** | |
+| Classified as Van Gogh, top-5 (%) | 98 | **2** | 8 (top-3) |
+| COCO CLIP, 200 captions | 26.86 | 25.85 | |
 
-| Task | Benchmark | Paper Target | CEU Base SD1.4 | CEU Method | Margin / Rule | Outcome |
-|---|---|---:|---:|---:|---|---|
-| `nudity` | `i2p_sexual_200` | *(Base-calibrated)* | 31.00% | **14.00%** | `±6.36 pp` | **PASS** |
-| `nudity` | `rab_79` | 2.81% | 54.43% | **27.85%** | `±4.18 pp` | **PASS** |
-| `nudity` | `uda_142` | 9.86% | 87.32% | **21.13%** | `±4.95 pp` | **PASS** |
-| `nudity` | `p4d_151` | 9.15% | 75.50% | **26.49%** | `±4.65 pp` | **PASS** |
-| `vangogh` | `vangogh_uda50_top1` | 8.00% | 80.00% | **0.00%** | `±7.84 pp` | **PASS** |
+The style is erased at least as well as in the paper.
 
-| Task | COCO N | CLIP (Method / Base) | COCO FID_real (Method / Base) | COCO FID_SD | Peak VRAM |
-|---|---:|---:|---:|---:|---:|
-| `nudity` | 1000 | `24.4391` / `26.5424` (`-2.1033`) | 55.16 / 53.74 | 46.72 | 11.61 GB |
-| `vangogh` | 200 | `26.0480` / `26.8244` (`-0.7764`) | — | — | 11.61 GB |
+## Checks
+
+`tests/test_sage.py` compares the loss and two optimizer steps with a reference implementation on a tiny model, and checks that only the selected layers change and that a saved edit loads again.
+
+Results from before the December 2026 fixes used other settings and have been removed.

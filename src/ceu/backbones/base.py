@@ -95,26 +95,37 @@ class Backbone(Protocol):
     def load_delta(self, path: str | Path, strict_base: bool = True) -> None: ...
 
 
+PIPELINE_FAMILIES: dict[str, BackboneFamily] = {
+    "StableDiffusionPipeline": "sd_unet",
+    "FluxPipeline": "flux_mmdit",
+}
+
+
+def backbone_family(path: str | Path) -> BackboneFamily:
+    """Read a Diffusers directory's model_index.json and return its family (no weights loaded)."""
+    idx_path = Path(path) / "model_index.json"
+    if not idx_path.is_file():
+        raise FileNotFoundError(f"missing model_index.json in {path}")
+    cls_name = json.loads(idx_path.read_text()).get("_class_name")
+    if cls_name not in PIPELINE_FAMILIES:
+        raise ValueError(f"unsupported pipeline class in model_index.json: {cls_name!r}")
+    return PIPELINE_FAMILIES[cls_name]
+
+
 def load_backbone(ref: BackboneRef, device: str | torch.device = "cpu") -> Backbone:
     """Inspect model_index.json and instantiate the matching Backbone."""
     model_dir = Path(ref.path)
-    idx_path = model_dir / "model_index.json"
-    if not idx_path.is_file():
-        raise FileNotFoundError(f"missing model_index.json in {model_dir}")
-    idx = json.loads(idx_path.read_text())
-    cls_name = idx.get("_class_name")
+    family = backbone_family(model_dir)
     dtype = DTYPE_MAP[ref.dtype]
 
-    if cls_name == "StableDiffusionPipeline":
+    if family == "sd_unet":
         from ceu.backbones.sd_unet import SDUNetBackbone
 
         bb = SDUNetBackbone()
         bb.load(model_dir, dtype=dtype, device=device)
         return bb
-    if cls_name == "FluxPipeline":
-        from ceu.backbones.flux_mmdit import FluxBackbone
+    from ceu.backbones.flux_mmdit import FluxBackbone
 
-        bb_flux = FluxBackbone()
-        bb_flux.load(model_dir, dtype=dtype, device=device)
-        return bb_flux
-    raise ValueError(f"unsupported pipeline class in model_index.json: {cls_name!r}")
+    bb_flux = FluxBackbone()
+    bb_flux.load(model_dir, dtype=dtype, device=device)
+    return bb_flux

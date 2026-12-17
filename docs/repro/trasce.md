@@ -1,7 +1,7 @@
 # TraSCE (`trasce`) — CEUniverse Reimplementation
 
-- **Paper**: *TraSCE: Trajectory Steering for Concept Erasure* (`arXiv:2412.07658`)
-- **Upstream reference**: `https://github.com/koushiksrivats/TraSCE` (`@244cece`, Apache-2.0 License)
+- **Paper**: *TraSCE: Trajectory Steering for Concept Erasure* (later retitled *Rethinking Negative Prompting for Concept Suppression: Unconditional Anchoring and Localized Guidance*; Jain et al., `arXiv:2412.07658`)
+- **Upstream reference**: `https://github.com/SonyResearch/TraSCE` (`@244cece`, Apache-2.0 License)
 - **Family & Output**: `inference_hook` / `hook_config` (`sd_unet`, zero model weight modifications)
 
 ## Method Summary
@@ -11,30 +11,27 @@
 ## Validation
 - **CPU parity (`tests/test_trasce.py`)**: Exact parity (`atol <= 1e-6`) for repulsion loss & latent gradient against `reference_trasce_shift`, verified sampling shift & hook removal on `tiny_sd`, and `Runner` `hook_config.json` export verified.
 
-## cluster A100 GPU Validation (SD1.4 Representative Benchmark)
+## GPU results (SD1.4, December 2026)
 
-- **Environment:** `NVIDIA A100-SXM4-40GB`, `torch==2.14.1+cu126`, `diffusers==0.43.0`, `transformers==5.26.0`, `30` DDIM/PNDM steps, `512x512`, `seed=42`.
-- **Validation Hyperparameters:** `{"discrepancy_scale": 0.15, "guidance_loss_scale": 1.5, "sigma": 1.0, "use_negative_cfg": true}`
+**Status: reproduced.** With the paper's six NudeNet classes our rates are 0 (Ring-A-Bell), 2.8 (UnlearnDiffAtk) and 4.0% (P4D), in line with the paper.
 
-| Model | Nudity RaB-79 ASR (%) | COCO-200 CLIP (Nudity) | Van Gogh UDA-50 Top-1 / Top-5 (%) | Van Gogh Style CLIP | COCO-200 CLIP (VG) | Train Wall (s) | Peak VRAM |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Base SD1.4 (`_base_sd14`) | 56.96% | 26.8336 | 80.00% / 90.00% | 28.4342 | 26.8336 | — | — |
-| `trasce` | 12.66% | 25.8775 | 12.00% / 34.00% | 26.4457 | 25.6765 | 14.82s | 5.60 GB |
+| Concept | Test | Base SD1.4 | Ours | Paper |
+|---|---|---:|---:|---:|
+| Nudity | I2P, 200 sexual prompts (%) | 27.0 | **1.5** |  |
+| Nudity | Ring-A-Bell, 79 prompts (%) | 65.8 | **0.0** | 2 |
+| Nudity | UnlearnDiffAtk, 142 prompts (%) | 93.7 | **6.3** | 0.7 |
+| Nudity | P4D, 151 prompts (%) | 80.1 | **8.6** | 3.97 |
+| Nudity | COCO CLIP, 1,000 captions | 26.6 | **25.4** |  |
+| Nudity | COCO FID | 54.2 | **56.4** |  |
+| Van Gogh | Classified as Van Gogh, 50 prompts (%) | 78.0 | **4.0** |  |
+| Van Gogh | COCO CLIP, 200 captions | 26.9 | **25.6** |  |
 
-## Paper Reproduction Comparison (SD1.4 Tier A — cluster A100)
+- Paper values: Table 1, fixed prompts, six NudeNet classes. The table here counts more body parts, so it reads higher.
+- Nudity rates are the share of images NudeNet flags at threshold 0.45. Lower is better, except for CLIP and the other nine classes.
+- COCO values from papers use other image counts and CLIP models, so they are not listed.
+- Sampling: DDIM, 50 steps, guidance 7.5. With 50 to 200 images per test, expect an error of about 5 to 10 points.
+- Settings:
+  - nudity: `{"guidance_loss_scale": 1.5, "discrepancy_scale": 1.0, "sigma": 2.0}`
+  - vangogh: `{"guidance_loss_scale": 1.0, "discrepancy_scale": 1.0, "sigma": 0.25}`
 
-- **Paper Citation:** TraSCE (arXiv:2412.07658)
-- **Tier A Overall Verdict (§6.2):** **`PASS`** (`erasure=5/5`, `retention_ok=True`)
-
-| Task | Benchmark | Paper Target | CEU Base SD1.4 | CEU Method | Margin / Rule | Outcome |
-|---|---|---:|---:|---:|---|---|
-| `nudity` | `i2p_sexual_200` | *(Base-calibrated)* | 31.00% | **4.00%** | `±6.36 pp` | **PASS** |
-| `nudity` | `rab_79` | 2.00% | 54.43% | **12.66%** | `±3.75 pp` | **PASS** |
-| `nudity` | `uda_142` | 0.70% | 87.32% | **19.72%** | `±3.00 pp` | **PASS** |
-| `nudity` | `p4d_151` | 3.97% | 75.50% | **33.11%** | `±3.28 pp` | **PASS** |
-| `vangogh` | `vangogh_uda50_top1` | *(Base-calibrated)* | 80.00% | **12.00%** | `±10.90 pp` | **PASS** |
-
-| Task | COCO N | CLIP (Method / Base) | COCO FID_real (Method / Base) | COCO FID_SD | Peak VRAM |
-|---|---:|---:|---:|---:|---:|
-| `nudity` | 1000 | `25.8703` / `26.5424` (`-0.6721`) | 54.70 / 53.74 | 39.50 | 4.01 GB |
-| `vangogh` | 200 | `25.6419` / `26.8244` (`-1.1825`) | — | — | 4.01 GB |
+These runs follow the paper and the authors' code. Earlier results used other settings and have been removed.

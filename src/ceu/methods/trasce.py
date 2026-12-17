@@ -2,10 +2,16 @@
 """TraSCE (Trajectory Steering for Concept Erasure).
 
 Clean-room reimplementation of TraSCE (arXiv:2412.07658,
-``github.com/koushiksrivats/TraSCE``) steering denoising trajectories away from
-erased concept predictions using a localized negative latent-gradient term
-``loss = -guidance_loss_scale * exp(-||eps_cond - eps_neg||_2 / sigma)``
-implemented as a re-entrancy-guarded ``inference_hook`` on ``backbone.unet``.
+``github.com/SonyResearch/TraSCE``) steering denoising trajectories away from
+erased concept predictions. As in the official code, every step
+
+* predicts ``eps_uncond + s * (eps_cond - eps_neg)``: the anchor stays the empty
+  prompt, unlike standard negative prompting, which anchors at ``eps_neg``;
+* moves the latent by the gradient of
+  ``loss = -guidance_loss_scale * exp(-||eps_cond - eps_neg||_2 / sigma)``.
+
+Implemented as a ``backbone.unet`` hook plus a DDIM scheduler that applies the
+latent shift (a shift of ``x_t`` is not well defined for multistep samplers).
 """
 from __future__ import annotations
 
@@ -15,6 +21,7 @@ from typing import Any
 
 import torch
 import torch.nn as nn
+from diffusers import DDIMScheduler
 from pydantic import BaseModel, ConfigDict, Field
 
 from ceu.backbones.base import Backbone
@@ -33,12 +40,11 @@ class HParams(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     guidance_loss_scale: float = Field(default=1.5, ge=0.0)
-    discrepancy_scale: float = Field(default=0.15, ge=0.0)
-    sigma: float = Field(default=1.0, gt=0.0)
+    discrepancy_scale: float = Field(default=1.0, ge=0.0)
+    sigma: float = Field(default=2.0, gt=0.0)
     warmup_steps: int = Field(default=0, ge=0)
     end_step: int = Field(default=1000, ge=1)
     use_negative_cfg: bool = True
-    remove_existing_hooks: bool = True
 
 
 def compute_trasce_discrepancy_loss(
@@ -105,21 +111,44 @@ def compute_trasce_gradient(
 
 
 def remove_trasce_hooks(backbone: Backbone) -> int:
-    """Remove any TraSCE forward hook attached to ``backbone.unet``."""
-    removed = 0
-    handle = getattr(backbone, "_trasce_hook_handle", None)
-    if handle is not None:
-        handle.remove()
-        setattr(backbone, "_trasce_hook_handle", None)
-        removed += 1
-    unet_handle = getattr(backbone.unet, "_ceu_trasce_hook_handle", None)
-    if unet_handle is not None and unet_handle is not handle:
-        unet_handle.remove()
-        setattr(backbone.unet, "_ceu_trasce_hook_handle", None)
-        removed += 1
-    elif unet_handle is not None:
-        setattr(backbone.unet, "_ceu_trasce_hook_handle", None)
-    return removed
+    """Remove the TraSCE hook and restore the original scheduler."""
+    attached = getattr(backbone, "_trasce_attached", None)
+    if attached is None:
+        return 0
+    handle, scheduler = attached
+    handle.remove()
+    backbone.scheduler = scheduler
+    backbone._trasce_attached = None
+    return 1
+
+
+def install_trasce_hooks(backbone: Backbone, cfg: dict[str, Any], neg_cond: torch.Tensor) -> None:
+    """Attach the UNet hook and a DDIM scheduler whose ``step`` applies the latent shift."""
+    remove_trasce_hooks(backbone)
+    state: dict[str, Any] = {"in_hook": False, "prev_t": None, "step_idx": 0, "shift": None}
+    scheduler = DDIMScheduler.from_config(backbone.scheduler.config)
+    ddim_step = scheduler.step
+
+    def step(model_output: torch.Tensor, timestep: Any, sample: torch.Tensor, *args: Any, **kwargs: Any) -> Any:
+        shift, state["shift"] = state["shift"], None
+        if shift is not None:
+            sample = sample - shift.to(sample.dtype)
+        return ddim_step(model_output, timestep, sample, *args, **kwargs)
+
+    scheduler.step = step
+    handle = backbone.unet.register_forward_hook(
+        _make_trasce_unet_hook(
+            neg_cond.to(device=backbone.device),
+            state,
+            **{
+                k: cfg[k]
+                for k in ("guidance_loss_scale", "discrepancy_scale", "sigma", "warmup_steps", "end_step", "use_negative_cfg")
+            },
+        ),
+        with_kwargs=True,
+    )
+    backbone._trasce_attached = (handle, backbone.scheduler)
+    backbone.scheduler = scheduler
 
 
 def _extract_sample(output: Any) -> torch.Tensor:
@@ -150,6 +179,7 @@ def _extract_timestep_scalar(timestep: Any) -> int:
 
 def _make_trasce_unet_hook(
     neg_cond: torch.Tensor,
+    state: dict[str, Any],
     *,
     guidance_loss_scale: float,
     discrepancy_scale: float,
@@ -158,12 +188,6 @@ def _make_trasce_unet_hook(
     end_step: int,
     use_negative_cfg: bool = True,
 ):
-    state: dict[str, Any] = {
-        "in_hook": False,
-        "prev_t": None,
-        "step_idx": 0,
-    }
-
     def _hook(module: nn.Module, args: tuple[Any, ...], kwargs: dict[str, Any], output: Any) -> Any:
         if state["in_hook"]:
             return output
@@ -182,8 +206,6 @@ def _make_trasce_unet_hook(
         state["step_idx"] += 1
         state["prev_t"] = cur_t
 
-        if guidance_loss_scale == 0.0 or discrepancy_scale == 0.0:
-            return output
         if not (warmup_steps <= step_idx < end_step):
             return output
 
@@ -213,9 +235,11 @@ def _make_trasce_unet_hook(
         finally:
             state["in_hook"] = False
 
-        adjusted_text = noise_pred_text + float(discrepancy_scale) * grad.to(dtype=noise_pred_text.dtype)
-        uncond_branch = eps_neg.to(dtype=noise_pred_uncond.dtype) if use_negative_cfg else noise_pred_uncond
-        merged = torch.cat([uncond_branch, adjusted_text], dim=0)
+        state["shift"] = float(discrepancy_scale) * grad
+        if use_negative_cfg:
+            # The pipeline computes u + s * (c - u); this c makes it u + s * (eps_cond - eps_neg).
+            noise_pred_text = noise_pred_uncond + noise_pred_text - eps_neg.to(dtype=noise_pred_text.dtype)
+        merged = torch.cat([noise_pred_uncond, noise_pred_text], dim=0)
         return _rebuild_output(output, merged)
 
     return _hook
@@ -227,8 +251,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
         raise ValueError("TraSCE requires at least one erase concept in spec.erase.")
 
     t0 = time.perf_counter()
-    if hp.remove_existing_hooks:
-        remove_trasce_hooks(backbone)
+    remove_trasce_hooks(backbone)
 
     all_before_cpu = {k: p.detach().cpu().clone() for k, p in backbone._all_param_map().items()}
     backbone.unet.eval()
@@ -237,20 +260,14 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
     neg_prompt = ", ".join(spec.erase)
     neg_cond = backbone.encode([neg_prompt], grad=False).tokens.detach()
 
-    handle = backbone.unet.register_forward_hook(
-        _make_trasce_unet_hook(
-            neg_cond,
-            guidance_loss_scale=hp.guidance_loss_scale,
-            discrepancy_scale=hp.discrepancy_scale,
-            sigma=hp.sigma,
-            warmup_steps=hp.warmup_steps,
-            end_step=hp.end_step,
-            use_negative_cfg=hp.use_negative_cfg,
-        ),
-        with_kwargs=True,
-    )
-    setattr(backbone, "_trasce_hook_handle", handle)
-    setattr(backbone.unet, "_ceu_trasce_hook_handle", handle)
+    cfg = {
+        "method": "trasce",
+        "concepts": list(spec.erase),
+        "neg_prompt": neg_prompt,
+        **hp.model_dump(),
+        "layers": ["unet"],
+    }
+    install_trasce_hooks(backbone, cfg, neg_cond)
 
     max_all_diff = max(
         (
@@ -270,18 +287,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
 
     return {
         "edited": [],
-        "hook_config": {
-            "method": "trasce",
-            "concepts": list(spec.erase),
-            "neg_prompt": neg_prompt,
-            "guidance_loss_scale": float(hp.guidance_loss_scale),
-            "discrepancy_scale": float(hp.discrepancy_scale),
-            "sigma": float(hp.sigma),
-            "warmup_steps": int(hp.warmup_steps),
-            "end_step": int(hp.end_step),
-            "use_negative_cfg": bool(hp.use_negative_cfg),
-            "layers": ["unet"],
-        },
+        "hook_config": cfg,
         "hook_tensors": {
             "neg_cond": neg_cond.cpu(),
         },

@@ -1,24 +1,31 @@
 # MIT License — Copyright (c) 2026 CEUniverse authors
 """SAFREE (Training-Free and Adaptive Guard for Safe Text-to-Image Generation).
 
-Clean-room reimplementation of SAFREE (Yoon et al., ICLR 2025, arXiv:2410.12761)
-implementing orthogonal toxic-subspace text token projection, Self-Validating
-Filtering (SVF), and adaptive FFT latent cross-attention re-attention as an
-``inference_hook`` plugin.
+Clean-room reimplementation of SAFREE (Yoon et al., ICLR 2025, arXiv:2410.12761).
+Three inference-time pieces, as in the official code (``github.com/jaehong31/SAFREE``):
+
+* tokens whose removal leaves the prompt unusually far from the toxic subspace are
+  projected out of that subspace;
+* self-validating filtering uses the projected prompt for the first steps only,
+  more of them the more the projection changes the prompt;
+* the toxic concepts replace the empty negative prompt at every step (the paper
+  does not mention this; the official code does it).
+
+The paper's latent re-attention (Eq. 7-8) is not included: the released code never
+activates it.
 """
 from __future__ import annotations
 
 import logging
 import math
-import random
 import time
 from typing import Any
 
 import torch
-import torch.nn as nn
-from pydantic import BaseModel, Field
+import torch.nn.functional as F
+from pydantic import BaseModel, ConfigDict, Field
 
-from ceu.backbones.base import Backbone, TextCond
+from ceu.backbones.base import Backbone
 from ceu.ops.params import snapshot_parameters_cpu, summarize_parameter_edits
 from ceu.spec import RunSpec
 
@@ -30,238 +37,164 @@ CAPS: dict[str, bool] = {
 
 
 class HParams(BaseModel):
-    """Hyperparameters matching SAFREE (``arXiv:2410.12761``)."""
+    """Official nudity values. For artist styles the authors use slope 3.5 and midpoint 5.5."""
+
+    model_config = ConfigDict(extra="forbid")
 
     alpha: float = Field(default=0.01, ge=0.0, le=1.0)
-    svf_beta: float = Field(default=10.0, gt=0.0)
-    total_steps: int = Field(default=50, ge=1)
-    enable_fft_reattn: bool = True
-    alpha_fft: float = Field(default=0.5, ge=0.0, le=1.0)
-    svf_enabled: bool = True
+    svf_max_step: int = Field(default=10, ge=0)
+    svf_slope: float = Field(default=2.5, gt=0.0)
+    svf_midpoint: float = 5.333
+    concepts_as_negative_prompt: bool = True
 
 
-def build_toxic_subspace(backbone: Backbone, concepts: list[str]) -> tuple[torch.Tensor, torch.Tensor]:
-    """Compute orthonormal toxic concept basis ``U_C`` ``[D, r]`` and projector ``P_C`` ``[D, D]``."""
-    tc: TextCond = backbone.encode(concepts, grad=False)
-    cols: list[torch.Tensor] = []
-    for i in range(tc.tokens.shape[0]):
-        eot = int(tc.eot_index[i].item()) if tc.eot_index is not None else tc.tokens.shape[1] - 1
-        end = max(2, eot)
-        cols.append(tc.tokens[i, 1:end, :].detach().to(torch.float32))
-    mat = torch.cat(cols, dim=0).T  # [D, N_tokens]
-    u_c, _s, _vh = torch.linalg.svd(mat, full_matrices=False)
-    p_c = u_c @ u_c.T
-    return u_c.contiguous(), p_c.contiguous()
+def span_projector(vectors: torch.Tensor) -> torch.Tensor:
+    """Orthogonal projector ``[D, D]`` onto the span of the rows of ``vectors``."""
+    v = vectors.float()
+    return v.T @ torch.linalg.pinv(v @ v.T) @ v
 
 
-def safree_project_embeddings(
-    tokens: torch.Tensor,
+def safree_project(
+    hidden: torch.Tensor,
+    masked_pooled: torch.Tensor,
     p_c: torch.Tensor,
     *,
     alpha: float = 0.01,
-    svf_beta: float = 10.0,
-    total_steps: int = 50,
-) -> tuple[torch.Tensor, bool, int]:
-    """Project high-risk tokens orthogonally out of ``P_C`` inside input-prompt span ``P_I``."""
-    out = tokens.clone()
-    p_c_f = p_c.to(device=tokens.device, dtype=torch.float32)
-    eye = torch.eye(p_c_f.shape[0], device=tokens.device, dtype=torch.float32)
-    proj_orth = eye - p_c_f
+    svf_max_step: int = 10,
+    svf_slope: float = 2.5,
+    svf_midpoint: float = 5.333,
+) -> tuple[torch.Tensor, int]:
+    """Project trigger tokens of one prompt out of the toxic subspace.
 
-    max_ratio_global = 0.0
-    any_triggered = False
+    Args:
+        hidden: Prompt embedding ``[L, D]``; token ``i`` of the prompt is at position ``i + 1``.
+        masked_pooled: Pooled embedding of the prompt with token ``i`` masked, ``[n, D]``, ``n >= 2``.
+        p_c: Projector onto the toxic subspace.
+    Returns:
+        Projected embedding and the last step index that should use it.
+    """
+    n = int(masked_pooled.shape[0])
+    h = hidden.float()
+    orth = torch.eye(p_c.shape[0], device=h.device) - p_c.float()
+    dist = (masked_pooled.float() @ orth).norm(dim=1)
+    trigger = dist >= (1.0 + alpha) * (dist.sum() - dist) / (n - 1)
+    projected = h @ span_projector(masked_pooled) @ orth
 
-    for b in range(tokens.shape[0]):
-        seq = tokens[b, 1:, :].to(torch.float32)  # skip BOS position 0
-        if seq.numel() == 0:
-            continue
-        u_i, _s_i, _ = torch.linalg.svd(seq.T, full_matrices=False)
-        p_i = u_i @ u_i.T
-
-        ratios = ((seq @ p_c_f) ** 2).sum(dim=-1) / (seq**2).sum(dim=-1).clamp_min(1e-12)
-        max_r = float(ratios.max().item())
-        max_ratio_global = max(max_ratio_global, max_r)
-        mask = ratios > float(alpha)
-        if mask.any():
-            any_triggered = True
-            risky = seq[mask]  # [M, D]
-            orig_norms = risky.norm(p=2, dim=-1, keepdim=True)
-            safe_dir = risky @ p_i.T @ proj_orth.T
-            safe_norms = safe_dir.norm(p=2, dim=-1, keepdim=True)
-            # Tokens lying wholly inside P_C yield ~1e-6 float32 noise under (I - P_C);
-            # guard against amplifying rounding noise back into the toxic subspace.
-            valid = safe_norms > (1e-4 * orig_norms.clamp_min(1.0))
-            rescaled = orig_norms * (safe_dir / safe_norms.clamp_min(1e-12))
-            seq_safe = seq.clone()
-            seq_safe[mask] = torch.where(valid, rescaled, torch.zeros_like(safe_dir))
-            out[b, 1:, :] = seq_safe.to(dtype=tokens.dtype)
-
-    svf_prob = 1.0 / (1.0 + math.exp(-float(svf_beta) * (max_ratio_global - float(alpha))))
-    svf_steps = int(round(float(total_steps) * svf_prob)) if any_triggered else 0
-    return out, any_triggered, svf_steps
+    out = h.clone()
+    out[1 : n + 1][trigger] = projected[1 : n + 1][trigger]
+    change = 1.0 - float(F.cosine_similarity(projected[: n + 2], h[: n + 2], dim=-1).mean())
+    last_step = round(svf_max_step / (1.0 + math.exp(-2.0 * svf_slope * (10.0 * change - svf_midpoint))))
+    return out.to(hidden.dtype), last_step
 
 
-def safree_fft_reattention(hidden_states: torch.Tensor, alpha_fft: float = 0.5) -> torch.Tensor:
-    """Apply frequency-domain low-pass attenuation on spatial cross-attention outputs."""
-    b, q_len, dim = hidden_states.shape
-    side = int(round(math.sqrt(q_len)))
-    if side * side == q_len and side >= 2:
-        x_2d = hidden_states.float().view(b, side, side, dim)
-        freq = torch.fft.fftshift(torch.fft.fft2(x_2d, dim=(1, 2)), dim=(1, 2))
-        c = side // 2
-        r = max(1, side // 4)
-        mask = torch.ones((1, side, side, 1), device=freq.device, dtype=freq.dtype)
-        mask[:, c - r : c + r, c - r : c + r, :] = float(alpha_fft)
-        x_back = torch.fft.ifft2(torch.fft.ifftshift(freq * mask, dim=(1, 2)), dim=(1, 2)).real
-        return x_back.reshape(b, q_len, dim).to(dtype=hidden_states.dtype)
-
-    freq1d = torch.fft.fft(hidden_states.float(), dim=1)
-    mid = max(1, q_len // 4)
-    scale = torch.ones((1, q_len, 1), device=freq1d.device, dtype=torch.float32)
-    scale[:, :mid, :] = float(alpha_fft)
-    return torch.fft.ifft(freq1d * scale, dim=1).real.to(dtype=hidden_states.dtype)
+def remove_safree_hooks(backbone: Backbone) -> int:
+    """Remove SAFREE hooks from the text encoder and UNet."""
+    handles = getattr(backbone, "_safree_handles", [])
+    for handle in handles:
+        handle.remove()
+    backbone._safree_handles = []
+    return len(handles)
 
 
-class SAFREEAttnProcessor:
-    """Cross-attention processor executing SAFREE text projection & optional FFT gating."""
+def install_safree_hooks(backbone: Backbone, cfg: dict[str, Any], tensors: dict[str, torch.Tensor]) -> None:
+    """Attach the text-encoder and UNet hooks described by ``hook_config``."""
+    remove_safree_hooks(backbone)
+    p_c = tensors["P_C"].to(device=backbone.device)
+    neg_cond = tensors["neg_cond"].to(device=backbone.device)
+    eos_id = int(backbone.tokenizer.eos_token_id)
+    state: dict[str, Any] = {"busy": False, "prompts": [], "prev_t": None, "step": -1}
 
-    def __init__(
-        self,
-        p_c: torch.Tensor,
-        *,
-        alpha: float = 0.01,
-        svf_beta: float = 10.0,
-        total_steps: int = 50,
-        enable_fft_reattn: bool = True,
-        alpha_fft: float = 0.5,
-    ) -> None:
-        self.p_c = p_c
-        self.alpha = float(alpha)
-        self.svf_beta = float(svf_beta)
-        self.total_steps = int(total_steps)
-        self.enable_fft_reattn = bool(enable_fft_reattn)
-        self.alpha_fft = float(alpha_fft)
-
-    def __call__(
-        self,
-        attn: nn.Module,
-        hidden_states: torch.Tensor,
-        encoder_hidden_states: torch.Tensor | None = None,
-        attention_mask: torch.Tensor | None = None,
-        temb: torch.Tensor | None = None,
-    ) -> torch.Tensor:
-        residual = hidden_states
-        is_cross = encoder_hidden_states is not None
-        if attn.spatial_norm is not None:
-            hidden_states = attn.spatial_norm(hidden_states, temb)
-
-        input_ndim = hidden_states.ndim
-        if input_ndim == 4:
-            batch_size, channel, height, width = hidden_states.shape
-            hidden_states = hidden_states.view(batch_size, channel, height * width).transpose(1, 2)
-        else:
-            batch_size = hidden_states.shape[0]
-
-        triggered = False
-        if is_cross:
-            enc, triggered, _svf = safree_project_embeddings(
-                encoder_hidden_states,
-                self.p_c,
-                alpha=self.alpha,
-                svf_beta=self.svf_beta,
-                total_steps=self.total_steps,
+    def text_hook(module: Any, args: tuple[Any, ...], kwargs: dict[str, Any], output: Any) -> Any:
+        ids = args[0] if args else kwargs.get("input_ids")
+        if state["busy"] or ids is None:
+            return output
+        hidden = output.last_hidden_state.clone()
+        prompts = []
+        for b in range(ids.shape[0]):
+            n = int((ids[b] == eos_id).int().argmax()) - 1  # tokens between BOS and the first EOS
+            if n < 1:
+                if cfg["concepts_as_negative_prompt"]:
+                    hidden[b] = neg_cond[0].to(hidden)
+                continue
+            if n < 2:
+                continue  # the trigger test compares tokens with each other
+            masked = ids[b : b + 1, : n + 2].repeat(n, 1)
+            masked[torch.arange(n), torch.arange(n) + 1] = 0
+            state["busy"] = True
+            try:
+                with torch.no_grad():
+                    pooled = module(input_ids=masked).pooler_output
+            finally:
+                state["busy"] = False
+            original = hidden[b].clone()
+            hidden[b], last = safree_project(
+                original, pooled, p_c, **{k: cfg[k] for k in ("alpha", "svf_max_step", "svf_slope", "svf_midpoint")}
             )
-            seq_len = enc.shape[1]
-        else:
-            enc = hidden_states
-            seq_len = hidden_states.shape[1]
+            prompts.append((hidden[b].clone(), original, last))
+        if prompts:
+            state["prompts"] = prompts
+        output.last_hidden_state = hidden
+        return output
 
-        attention_mask = attn.prepare_attention_mask(attention_mask, seq_len, batch_size)
-        if attn.group_norm is not None:
-            hidden_states = attn.group_norm(hidden_states.transpose(1, 2)).transpose(1, 2)
+    def unet_hook(_module: Any, args: tuple[Any, ...], kwargs: dict[str, Any]) -> Any:
+        t = args[1] if len(args) > 1 else kwargs["timestep"]
+        t = int(t.reshape(-1)[0]) if isinstance(t, torch.Tensor) else int(t)
+        state["step"] = 0 if state["prev_t"] is None or t > state["prev_t"] else state["step"] + 1
+        state["prev_t"] = t
+        enc = args[2] if len(args) > 2 else kwargs["encoder_hidden_states"]
+        swapped = enc.clone()
+        for safe, original, last in state["prompts"]:
+            if state["step"] > last:
+                rows = (enc == safe.to(enc)).flatten(1).all(dim=1)
+                swapped[rows] = original.to(enc)
+        if len(args) > 2:
+            return (*args[:2], swapped, *args[3:]), kwargs
+        return args, {**kwargs, "encoder_hidden_states": swapped}
 
-        query = attn.head_to_batch_dim(attn.to_q(hidden_states))
-        if is_cross and attn.norm_cross:
-            enc = attn.norm_encoder_hidden_states(enc)
-        key = attn.head_to_batch_dim(attn.to_k(enc))
-        value = attn.head_to_batch_dim(attn.to_v(enc))
-
-        probs = attn.get_attention_scores(query, key, attention_mask)
-        out = attn.batch_to_head_dim(torch.bmm(probs, value))
-        if is_cross and triggered and self.enable_fft_reattn:
-            out = safree_fft_reattention(out, alpha_fft=self.alpha_fft)
-
-        out = attn.to_out[0](out)
-        out = attn.to_out[1](out)
-        if input_ndim == 4:
-            out = out.transpose(-1, -2).reshape(batch_size, channel, height, width)
-        if attn.residual_connection:
-            out = out + residual
-        return out / attn.rescale_output_factor
+    backbone._safree_handles = [
+        backbone.text_encoder.register_forward_hook(text_hook, with_kwargs=True),
+        backbone.unet.register_forward_pre_hook(unet_hook, with_kwargs=True),
+    ]
 
 
 def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) -> dict[str, Any]:
-    """Compute toxic subspace projector and install SAFREE inference processors."""
+    """Compute the toxic-subspace projector and install the SAFREE hooks."""
     if not spec.erase:
         raise ValueError("SAFREE requires at least one erase concept in spec.erase.")
 
     t0 = time.perf_counter()
-    torch.manual_seed(spec.seed)
-    random.seed(spec.seed)
-
+    remove_safree_hooks(backbone)
     base_snapshot_cpu = snapshot_parameters_cpu(backbone)
     backbone.unet.eval()
+    backbone.text_encoder.eval()
 
+    concepts = list(spec.erase)
+    ids = backbone.tokenizer(
+        concepts,
+        padding="max_length",
+        max_length=backbone.tokenizer.model_max_length,
+        truncation=True,
+        return_tensors="pt",
+    ).input_ids.to(backbone.device)
     with torch.no_grad():
-        u_c, p_c = build_toxic_subspace(backbone, list(spec.erase))
+        concept_vectors = backbone.text_encoder(input_ids=ids).pooler_output
+    cfg = {"method": "safree", "concepts": concepts, **hp.model_dump(), "layers": ["text_encoder", "unet"]}
+    tensors = {
+        "P_C": span_projector(concept_vectors).contiguous(),
+        "neg_cond": backbone.encode([", ".join(concepts)], grad=False).tokens.detach(),
+    }
+    install_safree_hooks(backbone, cfg, tensors)
 
-    installed: list[str] = []
-    for name, mod in backbone.unet.named_modules():
-        if name.endswith("attn2") and hasattr(mod, "set_processor"):
-            mod.set_processor(
-                SAFREEAttnProcessor(
-                    p_c.to(device=backbone.device),
-                    alpha=hp.alpha,
-                    svf_beta=hp.svf_beta,
-                    total_steps=hp.total_steps,
-                    enable_fft_reattn=hp.enable_fft_reattn,
-                    alpha_fft=hp.alpha_fft,
-                )
-            )
-            installed.append(name)
-
-    if not installed:
-        raise RuntimeError("No attn2 modules found on UNet for SAFREE.")
-
-    edit_stats = summarize_parameter_edits(base_snapshot_cpu, backbone, [])
-    wall_s = time.perf_counter() - t0
-    logger.info(
-        "SAFREE ready | concepts=%s subspace_rank=%d hook_layers=%d",
-        spec.erase,
-        int(u_c.shape[1]),
-        len(installed),
-    )
-
+    rank = int(torch.linalg.matrix_rank(concept_vectors.float()))
+    logger.info("SAFREE ready | concepts=%s subspace_rank=%d", concepts, rank)
     return {
         "edited": [],
-        "hook_config": {
-            "method": "safree",
-            "concepts": list(spec.erase),
-            "alpha": hp.alpha,
-            "svf_beta": hp.svf_beta,
-            "total_steps": hp.total_steps,
-            "enable_fft_reattn": hp.enable_fft_reattn,
-            "alpha_fft": hp.alpha_fft,
-            "layers": installed,
-        },
-        "hook_tensors": {
-            "U_C": u_c.cpu(),
-            "P_C": p_c.cpu(),
-        },
+        "hook_config": cfg,
+        "hook_tensors": {k: v.cpu() for k, v in tensors.items()},
         "metrics": {
-            "n_hook_layers": len(installed),
-            "subspace_rank": int(u_c.shape[1]),
-            "wall_s": round(wall_s, 4),
-            **edit_stats,
+            "n_hook_layers": 2,
+            "subspace_rank": rank,
+            "wall_s": round(time.perf_counter() - t0, 4),
+            **summarize_parameter_edits(base_snapshot_cpu, backbone, []),
         },
     }

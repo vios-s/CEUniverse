@@ -1,13 +1,15 @@
 # MIT License — Copyright (c) 2026 CEUniverse authors
-"""EMCID (Mass Concept Erasure via Closed-Form Text-Encoder Editing).
+"""EMCID (Editing Massive Concepts in Text-to-Image Diffusion Models).
 
-Clean-room reimplementation of EMCID (Xiong et al., ICLR 2024, ``arXiv:2403.13807``,
-``github.com/SilentView/EMCID``) performing two-stage localized editing on CLIP
-``text_encoder`` ``mlp.fc2`` matrices:
-  1) Optimize a target representation ``z*`` at ``z_layer`` aligning source concept
-     tokens toward the destination/neutral representation with norm clamping.
-  2) Distribute residual ``(z* - z_cur)`` across target ``mlp.fc2`` layers via
-     float64 normal equations regularised by empirical preserve covariance.
+Follows ``github.com/SilentView/EMCID`` (Xiong et al., 2024, ``arXiv:2403.13807``, MIT,
+commit ``10a392a``; ``emcid/compute_z.py``, ``emcid/emcid_main.py``, ``emcid/layer_stats.py``):
+  1) For each concept, optimise ``z*`` = last-subject-token state at the last edited layer so that
+     the U-Net predicts the same noise as for the destination concept, plus a small MSE between the
+     pooled text embeddings.
+  2) Spread ``z* - fc2 output`` over the edited ``mlp.fc2`` layers in closed form, regularised by the
+     second moment of the ``fc2`` inputs over a caption set (``spec.preserve``).
+Difference from the authors' code: the generated training latents are used directly, without the VAE
+decode, random flip and encode round trip.
 """
 from __future__ import annotations
 
@@ -31,18 +33,21 @@ CAPS: dict[str, bool] = {
 
 
 class HParams(BaseModel):
-    """Hyperparameters matching EMCID (``arXiv:2403.13807``)."""
+    """Authors' object-editing settings; artist styles use layers 7-10 and 100 steps."""
 
     model_config = ConfigDict(extra="forbid")
 
-    edit_layers: list[int] = Field(default_factory=lambda: [6, 7, 8, 9, 10])
-    z_layer: int = Field(default=10, ge=0)
-    v_num_grad_steps: int = Field(default=20, ge=1)
-    v_lr: float = Field(default=0.5, gt=0.0)
-    v_weight_decay: float = Field(default=0.5, ge=0.0)
-    clamp_norm_factor: float = Field(default=4.0, gt=0.0)
-    mom2_weight: float = Field(default=100.0, ge=0.0)
-    templates: list[str] = Field(default_factory=lambda: ["{}", "a photo of {}", "an image of {}"])
+    edit_layers: list[int] = Field(default_factory=lambda: list(range(11)), min_length=1)
+    v_num_grad_steps: int = Field(default=200, ge=1)
+    v_lr: float = Field(default=0.2, gt=0.0)
+    v_weight_decay: float = Field(default=5e-4, ge=0.0)
+    clamp_norm_factor: float = Field(default=1.5, gt=0.0)
+    text_loss_weight: float = Field(default=0.01, ge=0.0)
+    use_noise_loss: bool = True
+    sample_steps: int = Field(default=50, ge=1)
+    mom2_weight: float = Field(default=4000.0, ge=0.0)
+    edit_weight: float = Field(default=0.5, gt=0.0, lt=1.0)
+    templates: list[str] = Field(default_factory=lambda: ["An image of {}", "A photo of {}", "{}"], min_length=1)
 
 
 def solve_emcid_normal_equations(
@@ -86,240 +91,175 @@ def _resolve_anchors(spec: RunSpec) -> list[str]:
 
 
 def _subject_token_positions(attn_mask: torch.Tensor) -> torch.Tensor:
-    # Last non-padding token before or at EOT (clipped to valid range >= 1 when possible)
-    lengths = attn_mask.sum(dim=1) - 1
-    return lengths.clamp(min=0, max=int(attn_mask.shape[1]) - 1)
+    # Last token before EOT: prompts end with the subject (checked in run). An empty prompt falls back to EOT.
+    return (attn_mask.sum(dim=1) - 2).clamp(min=1)
 
 
-def _tokenize(backbone: Backbone, prompts: list[str]) -> tuple[torch.Tensor, torch.Tensor]:
+def _tokenize(backbone: Backbone, prompts: list[str]) -> dict[str, torch.Tensor]:
+    """Pad to the longest prompt only, as the authors do."""
     tok = backbone.tokenizer(
         prompts,
-        padding="max_length",
-        max_length=backbone.tokenizer.model_max_length,
+        padding=True,
         truncation=True,
+        max_length=backbone.tokenizer.model_max_length,
         return_tensors="pt",
     )
-    return tok.input_ids.to(backbone.device), tok.attention_mask.to(backbone.device)
+    return {k: tok[k].to(backbone.device) for k in ("input_ids", "attention_mask")}
+
+
+def _first(out: Any) -> torch.Tensor:
+    return out[0] if isinstance(out, tuple) else out
 
 
 def _compute_target_z(
-    backbone: Backbone,
-    z_module: nn.Module,
-    src_prompt: str,
-    dest_prompt: str,
-    *,
-    num_steps: int,
-    lr: float,
-    weight_decay: float,
-    clamp_norm_factor: float,
+    backbone: Backbone, layer: nn.Module, concept: str, dest: str, hp: HParams, seed: int
 ) -> torch.Tensor:
-    """Optimize perturbed layer ``z_module`` output ``z*`` matching ``dest_prompt`` final state."""
-    src_ids, src_mask = _tokenize(backbone, [src_prompt])
-    dest_ids, dest_mask = _tokenize(backbone, [dest_prompt])
-    src_pos = int(_subject_token_positions(src_mask)[0].item())
-    dest_pos = int(_subject_token_positions(dest_mask)[0].item())
+    """Optimise the state of the last subject token at the output of ``layer`` toward ``dest``."""
+    te, unet, sched = backbone.text_encoder, backbone.unet, backbone._ddpm_scheduler
+    src_prompts = [t.format(concept) for t in hp.templates]
+    bsz = len(src_prompts)
+    src = _tokenize(backbone, src_prompts)
+    dst = _tokenize(backbone, [t.format(dest) for t in hp.templates])
+    pos = _subject_token_positions(src["attention_mask"])
+    rows = torch.arange(bsz, device=pos.device)
+    gen = torch.Generator("cpu").manual_seed(seed)
 
+    latents = None
     with torch.no_grad():
-        dest_final = backbone.text_encoder(input_ids=dest_ids)[0][0, dest_pos, :].detach()
+        dest_tokens, dest_pooled = te(**dst)[0:2]
+        if hp.use_noise_loss:
+            # The authors' "ablate-dest" objective also trains on images of the source concept.
+            latents = backbone.denoise_to(
+                hp.sample_steps, backbone.encode(src_prompts), seed, n_steps=hp.sample_steps, guidance_scale=7.5
+            )
 
-    captured_z: dict[str, torch.Tensor] = {}
+    init: list[torch.Tensor] = []
+    delta = torch.zeros(dest_tokens.shape[-1], device=backbone.device, requires_grad=True)
+    opt = torch.optim.Adam([delta], lr=hp.v_lr)
 
-    def _capture_z(_mod: nn.Module, _inp: Any, out: Any) -> None:
-        hs = out[0] if isinstance(out, tuple) else out
-        captured_z["orig"] = hs.detach()
+    def _inject(_mod: nn.Module, _inp: Any, out: Any) -> Any:
+        hs = _first(out)
+        if not init:
+            init.append(hs[0, pos[0]].detach().float().clone())
+        hs = hs.clone()
+        hs[rows, pos] = hs[rows, pos] + delta.to(hs.dtype)
+        return (hs, *out[1:]) if isinstance(out, tuple) else hs
 
-    cap_h = z_module.register_forward_hook(_capture_z)
+    hook = layer.register_forward_hook(_inject)
     try:
-        with torch.no_grad():
-            _ = backbone.text_encoder(input_ids=src_ids)
-    finally:
-        cap_h.remove()
-
-    h_orig = captured_z["orig"][0, src_pos, :].detach()  # [D]
-    h_orig_norm = float(h_orig.float().norm().item())
-    max_norm = float(clamp_norm_factor) * max(h_orig_norm, 1e-6)
-
-    delta = torch.zeros_like(h_orig, dtype=torch.float32, requires_grad=True)
-    opt = torch.optim.Adam([delta], lr=float(lr))
-
-    # Freeze text_encoder parameters while backpropagating only into delta
-    orig_req = {n: p.requires_grad for n, p in backbone.text_encoder.named_parameters()}
-    for p in backbone.text_encoder.parameters():
-        p.requires_grad_(False)
-
-    def _inject_delta(_mod: nn.Module, _inp: Any, out: Any) -> Any:
-        hs = out[0] if isinstance(out, tuple) else out
-        patched = hs.clone()
-        patched[:, src_pos, :] = hs[:, src_pos, :] + delta.to(device=hs.device, dtype=hs.dtype).unsqueeze(0)
-        if isinstance(out, tuple):
-            return (patched, *out[1:])
-        return patched
-
-    inj_h = z_module.register_forward_hook(_inject_delta)
-    try:
-        for _step in range(int(num_steps)):
+        for _ in range(hp.v_num_grad_steps):
             opt.zero_grad(set_to_none=True)
             with torch.enable_grad():
-                final_hs = backbone.text_encoder(input_ids=src_ids)[0]
-                src_vec = final_hs[0, src_pos, :].float()
-                nll = F.mse_loss(src_vec, dest_final.float())
-                wd = float(weight_decay) * ((delta.norm() / max(h_orig_norm, 1e-6)) ** 2)
-                loss = nll + wd
+                tokens, pooled = te(**src)[0:2]
+                init_norm = init[0].norm()
+                loss = hp.v_weight_decay * delta.norm() / init_norm**2
+                loss = loss + hp.text_loss_weight * F.mse_loss(pooled.float(), dest_pooled.float())
+                if latents is not None:
+                    noise = torch.randn(latents.shape, generator=gen, dtype=latents.dtype).to(latents.device)
+                    t = torch.randint(0, sched.config.num_train_timesteps, (bsz,), generator=gen).to(latents.device)
+                    noisy = sched.add_noise(latents, noise, t)
+                    with torch.no_grad():
+                        target = unet(noisy, t, encoder_hidden_states=dest_tokens).sample
+                    pred = unet(noisy, t, encoder_hidden_states=tokens).sample
+                    loss = loss + F.mse_loss(pred.float(), target.float())
                 loss.backward()
             opt.step()
             with torch.no_grad():
-                dn = float(delta.norm().item())
-                if dn > max_norm:
-                    delta.mul_(max_norm / dn)
+                max_norm = hp.clamp_norm_factor * init_norm
+                if delta.norm() > max_norm:
+                    delta.mul_(max_norm / delta.norm())
     finally:
-        inj_h.remove()
-        for n, p in backbone.text_encoder.named_parameters():
-            p.requires_grad_(orig_req[n])
-
-    return (h_orig.float() + delta.detach().float()).to(dtype=h_orig.dtype)
+        hook.remove()
+    return (init[0] + delta.detach()).to(torch.float64)
 
 
-def _gather_fc2_keys_and_zcur(
-    backbone: Backbone,
-    fc2_mod: nn.Linear,
-    z_mod: nn.Module,
-    prompts: list[str],
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """Run ``prompts`` capturing mean ``fc2`` input keys ``[D_ff]`` and ``z_mod`` outputs ``[D_hidden]``."""
-    ids, mask = _tokenize(backbone, prompts)
-    pos = _subject_token_positions(mask)
-    cap: dict[str, torch.Tensor] = {}
-
-    def _fc2_hook(_mod: nn.Module, inp: tuple[Any, ...], _out: Any) -> None:
-        cap["k"] = inp[0].detach()
-
-    def _z_hook(_mod: nn.Module, _inp: Any, out: Any) -> None:
-        hs = out[0] if isinstance(out, tuple) else out
-        cap["z"] = hs.detach()
-
-    h1 = fc2_mod.register_forward_hook(_fc2_hook)
-    h2 = z_mod.register_forward_hook(_z_hook)
+@torch.no_grad()
+def _fc2_in_out(backbone: Backbone, fc2: nn.Module, prompts: list[str]) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    cap: list[torch.Tensor] = []
+    hook = fc2.register_forward_hook(lambda _m, inp, out: cap.extend((inp[0].detach(), out.detach())))
     try:
-        with torch.no_grad():
-            _ = backbone.text_encoder(input_ids=ids)
+        tok = _tokenize(backbone, prompts)
+        backbone.text_encoder(**tok)
     finally:
-        h1.remove()
-        h2.remove()
-
-    b_idx = torch.arange(len(prompts), device=ids.device)
-    k_vec = cap["k"][b_idx, pos, :].mean(dim=0)  # [D_ff]
-    z_vec = cap["z"][b_idx, pos, :].mean(dim=0)  # [D_hidden]
-    return k_vec.to(torch.float64), z_vec.to(torch.float64)
+        hook.remove()
+    return cap[0], cap[1], tok["attention_mask"]
 
 
-def _compute_preserve_cov(
-    backbone: Backbone,
-    fc2_mod: nn.Linear,
-    preserve_prompts: list[str],
+def _second_moment(
+    backbone: Backbone, fc2: nn.Module, captions: list[str], batch_size: int = 256
 ) -> torch.Tensor:
-    """Compute empirical float64 covariance ``(K K^T) / N`` over preserve prompts."""
-    ids, _mask = _tokenize(backbone, preserve_prompts)
-    cap: dict[str, torch.Tensor] = {}
-
-    def _fc2_hook(_mod: nn.Module, inp: tuple[Any, ...], _out: Any) -> None:
-        cap["k"] = inp[0].detach()
-
-    h = fc2_mod.register_forward_hook(_fc2_hook)
-    try:
-        with torch.no_grad():
-            _ = backbone.text_encoder(input_ids=ids)
-    finally:
-        h.remove()
-
-    mat = cap["k"].reshape(-1, cap["k"].shape[-1]).to(torch.float64)  # [N, D_ff]
-    return (mat.T @ mat) / float(max(1, mat.shape[0]))
+    """``E[k k^T]`` over the non-padding tokens of ``captions`` at the input of ``fc2``."""
+    total: torch.Tensor | None = None
+    count = 0
+    for i in range(0, len(captions), batch_size):
+        k, _, mask = _fc2_in_out(backbone, fc2, captions[i : i + batch_size])
+        k = k[mask.bool()].double()
+        total = k.T @ k if total is None else total + k.T @ k
+        count += k.shape[0]
+    assert total is not None
+    return total / count
 
 
 def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) -> dict[str, Any]:
     """Run two-stage EMCID closed-form editing on CLIP ``text_encoder`` ``mlp.fc2``."""
-    if not spec.erase:
-        raise ValueError("EMCID requires at least one erase concept in spec.erase.")
-
     t0 = time.perf_counter()
+    if any(not t.endswith("{}") for t in hp.templates):
+        raise ValueError("EMCID templates must end with '{}': the edit is applied to the last subject token.")
     tm = getattr(backbone.text_encoder, "text_model", backbone.text_encoder)
     layers = tm.encoder.layers
-    n_layers = len(layers)
-    z_idx = min(int(hp.z_layer), n_layers - 1)
-    active_layers = sorted({min(int(idx), n_layers - 1) for idx in hp.edit_layers if min(int(idx), n_layers - 1) <= z_idx})
-    if not active_layers:
-        active_layers = [z_idx]
-
+    active_layers = sorted(set(hp.edit_layers))
+    if active_layers[0] < 0 or active_layers[-1] >= len(layers):
+        raise ValueError(f"edit_layers must lie in [0, {len(layers) - 1}], got {hp.edit_layers}")
     te_prefix = "text_encoder.text_model" if hasattr(backbone.text_encoder, "text_model") else "text_encoder"
     backbone.text_encoder.eval()
     backbone.unet.eval()
+    backbone.text_encoder.requires_grad_(False)
+    backbone.unet.requires_grad_(False)
 
-    anchors = _resolve_anchors(spec)
-    templates = list(hp.templates) if hp.templates else ["{}"]
-    preserve_prompts = list(spec.preserve) if spec.preserve else ["", "a scenic landscape", "an ordinary object"]
+    captions = list(spec.preserve)
+    if not captions:
+        captions = ["", "a scenic landscape", "an ordinary object"]
+        logger.warning("EMCID: spec.preserve is empty; the paper uses 100k captions. Unrelated prompts may change.")
 
-    # Stage 1: optimize z* per concept
     z_stars: list[torch.Tensor] = []
-    for concept, dest in zip(spec.erase, anchors):
-        z_s = _compute_target_z(
-            backbone,
-            layers[z_idx],
-            concept,
-            dest,
-            num_steps=hp.v_num_grad_steps,
-            lr=hp.v_lr,
-            weight_decay=hp.v_weight_decay,
-            clamp_norm_factor=hp.clamp_norm_factor,
-        )
-        z_stars.append(z_s.to(torch.float64))
-    z_star_mat = torch.stack(z_stars, dim=0)  # [C, D_hidden]
+    for i, (concept, dest) in enumerate(zip(spec.erase, _resolve_anchors(spec))):
+        z_stars.append(_compute_target_z(backbone, layers[active_layers[-1]], concept, dest, hp, spec.seed + i))
+        logger.info("EMCID stage 1: %d/%d %r -> %r", i + 1, len(spec.erase), concept, dest)
+    z_star = torch.stack(z_stars, dim=1)  # [D_hidden, C]
 
-    # Stage 2: closed-form residual distribution across active mlp.fc2 layers
+    # Statistics come from the unedited encoder, so collect them before the first update.
+    covs = {i: _second_moment(backbone, layers[i].mlp.fc2, captions) for i in active_layers}
+    scale = (hp.edit_weight / 0.5) ** 0.5
     edited_keys: list[str] = []
     max_rel_edit = 0.0
     for idx, layer_idx in enumerate(active_layers):
         fc2: nn.Linear = layers[layer_idx].mlp.fc2
-        cov_l = _compute_preserve_cov(backbone, fc2, preserve_prompts)
-
-        ks_cols: list[torch.Tensor] = []
-        zcur_rows: list[torch.Tensor] = []
+        cov = covs[layer_idx] * (1.0 - hp.edit_weight) / 0.5
+        ks, outs = [], []
         for concept in spec.erase:
-            c_prompts = [tmpl.format(concept) for tmpl in templates]
-            k_vec, z_cur = _gather_fc2_keys_and_zcur(backbone, fc2, layers[z_idx], c_prompts)
-            ks_cols.append(k_vec)
-            zcur_rows.append(z_cur)
-
-        K = torch.stack(ks_cols, dim=1)  # [D_ff, C]
-        z_cur_mat = torch.stack(zcur_rows, dim=0)  # [C, D_hidden]
-        residual = ((z_star_mat - z_cur_mat) / float(len(active_layers) - idx)).T  # [D_hidden, C]
-
+            k, out, mask = _fc2_in_out(backbone, fc2, [t.format(concept) for t in hp.templates])
+            rows, pos = torch.arange(k.shape[0], device=k.device), _subject_token_positions(mask)
+            ks.append(k[rows, pos].double().mean(dim=0))
+            outs.append(out[rows, pos].double().mean(dim=0))
+        residual = (z_star - torch.stack(outs, dim=1)) / (len(active_layers) - idx)
+        # Layer 0 inputs have a direction with almost no variance; a ridge of 1e-6 blows the
+        # update up there, and 1e-2 already changes layer 2. 1e-4 matches the authors' updates.
         upd = solve_emcid_normal_equations(
-            cov_l,
-            K,
-            residual,
-            mom2_weight=hp.mom2_weight,
+            cov, scale * torch.stack(ks, dim=1), scale * residual, mom2_weight=hp.mom2_weight, ridge=1e-4
         )
-        w_orig_norm = float(fc2.weight.detach().to(torch.float64).norm().item())
+        max_rel_edit = max(max_rel_edit, float(upd.norm() / fc2.weight.double().norm()))
         with torch.no_grad():
-            fc2.weight.data.add_(upd.to(device=fc2.weight.device, dtype=fc2.weight.dtype))
-        rel = float(upd.norm().item() / max(w_orig_norm, 1e-12))
-        max_rel_edit = max(max_rel_edit, rel)
+            fc2.weight.add_(upd.to(fc2.weight.dtype))
         edited_keys.append(f"{te_prefix}.encoder.layers.{layer_idx}.mlp.fc2.weight")
 
-    wall_s = time.perf_counter() - t0
-    logger.info(
-        "EMCID edited %d text_encoder mlp.fc2 layers (%s) max_rel=%.6f",
-        len(edited_keys),
-        active_layers,
-        max_rel_edit,
-    )
-
+    logger.info("EMCID edited layers %s max_rel=%.6f", active_layers, max_rel_edit)
     return {
         "edited": edited_keys,
         "metrics": {
             "active_layers": active_layers,
-            "z_layer": z_idx,
             "n_concepts": len(spec.erase),
+            "n_captions": len(captions),
             "max_rel_edit": round(max_rel_edit, 6),
-            "wall_s": round(wall_s, 4),
+            "wall_s": round(time.perf_counter() - t0, 4),
         },
     }

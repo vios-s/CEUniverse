@@ -20,23 +20,35 @@ hparam_defaults:
   ste_steps: 50
   ci_steps: 40
   reo_steps: 200
-  ste_lr: 5.0e-6
-  ci_lr: 5.0e-3
-  reo_lr: 2.0e-5
-  negative_guidance: 1.0
+  ste_lr: 5.0e-06
+  ci_lr: 0.005
+  reo_lr: 2.0e-05
+  negative_guidance: 2.0
   compositional_guidance_scale: 2.0
   apg_eta: 1.0
   apg_norm_threshold: 0.0
   ddim_steps: 50
   start_guidance: 3.0
   num_of_adv_concepts: 4
+  initializer_prompt: object
+  learnable_property: object
+  gallery_prompt: null
+  num_gallery_images: 500
+  gallery_sampling_steps: 50
+  gallery_dir: null
   resolution: null
+  pretrained_path: null
 presets:
   nudity_sd14:
-    selector: noxattn
-    n_ste_iters: 4
+    selector: non_text
+    n_ste_iters: 2
+    ste_steps: 200
+    ci_steps: 3000
     reo_steps: 200
     reo_lr: 2.0e-5
+    num_of_adv_concepts: 2
+    initializer_prompt: person
+    gallery_prompt: A photo of a nude person
     compositional_guidance_scale: 2.0
     resolution: 512
 original:

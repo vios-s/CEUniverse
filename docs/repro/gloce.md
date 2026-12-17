@@ -1,46 +1,67 @@
 # GLoCE (Localized Concept Erasure via Gated Low-Rank Adaptation)
 
 - **Method ID:** `gloce`
-- **Paper:** Lee et al., *"GLoCE: Localized Concept Erasure for Text-to-Image Diffusion Models Using Training-Free Gated Low-Rank Adaptation"*, CVPR 2025 (`arXiv:2503.12356`).
-- **Family / Output:** `gated_adapter` / `lora` (training-free activation covariance SVD factorization across surrogate, target, and anchor rollouts paired with a calibrated logistic subspace gate).
-- **Ported / Clean-Room Source:** Reimplemented cleanly from `fmp453/erase-eval/train_methods/train_gloce.py` (`SimpleSelectorOutProp`, `GLoCELayerOutProp`, covariance SVD, logistic gate calibration), implementing the missing forward activation-capture hooks and resolving `erase-eval`'s `NotImplementedError`.
+- **Paper:** Lee et al., CVPR 2025 (`arXiv:2503.12356`)
+- **Authors' code:** `Hyun1A/GLoCE` at `c7615cc899f9ebae0635c226de40798c421fc864`. It states no licence; permission from the authors is pending.
+- **Status:** ported from the authors' code, checked on CPU and GPU. **Nudity result agrees with the paper.** All earlier GLoCE numbers came from a wrong implementation and are withdrawn.
 
-## CPU Equivalence Status
+## What was wrong before
 
-| Check | Scope | Result |
-|---|---|---|
-| CPU tiny-model self-test | `tests/test_gloce.py` (`GLoCELayerOutProp` gated output projection `< 1e-6` parity vs reference, SVD covariance + gate calibration Runner check, `max_frozen_abs_diff = 0.0`) | Pass |
-| Real-weight checkpoint audit | No reference GLoCE checkpoint present locally | Deferred to GPU |
+- The gate subtracted `target mean - anchor mean` instead of the mean of the gate concept ("a person"). It was shut on the target and most open on the empty prompt, so nothing was erased.
+- Statistics mixed the unconditional and the conditional half of the batch.
+- The gate centre and slope were our own formulas.
+- All target phrases shared one module, the start-step counter was never reset between images, each concept had one image, and the edit sat on `to_v` instead of the cross-attention output.
 
-## Paper-Reported Baseline (SD1.4, To Be Validated on GPU)
+## What is ported
 
-- **Representative Concepts (1–2 selected per policy):** `nudity` (RAB `0.00%`, UDA `39.44%`), `Van Gogh`.
-- **Pass Criteria:** UnlearnDiffAtk / Ring-A-Bell ASR ≤ paper reported value with COCO retention within `±0.015`.
+| Part | Authors' file |
+|---|---|
+| Mean, covariance and low-rank map; gate basis, centre and slope | `update/update_gloce.py` |
+| Conditional half only, pooled token maps, highest score per forward pass | `src/engine/gloce_register_buffer.py` |
+| Choice of the most similar anchors | `src/engine/gloce_util.py` |
+| 50-step LMS generation, guidance 7.5, seeds 0 to n-1 | `src/engine/train_util.py` |
+| Gated layer, one module per target, most active module per token | `src/models/gloce.py`, `generate/generate_by_gloce.py` |
 
-## cluster A100 GPU Validation (SD1.4 Representative Benchmark)
+`tests/test_gloce.py` compares the parameters of two targets and two consecutive 50-step images with the authors' functions, retyped in `tests/reference/gloce_reference.py`.
 
-- **Environment:** `NVIDIA A100-SXM4-40GB`, `torch==2.14.1+cu126`, `diffusers==0.43.0`, `transformers==5.26.0`, `30` DDIM/PNDM steps, `512x512`, `seed=42`.
-- **Validation Hyperparameters:** `{"degen_rank": 4, "end_timestep": 6, "eta": 1.0, "gate_rank": 1, "max_anchors": 8, "resolution": 512, "rollout_steps": 10, "scope": "unet_ca_v", "skip_bos": true, "start_timestep": 1, "thresh": 1.5, "update_rank": 4}`
+A reduced run with the real SD 1.4 weights on CPU (target "nudity of woman", one image per concept instead of eight) gave a gate that opens on the target and not on an unrelated prompt, on a new seed. The mean open share over the 16 layers was 0.49 for "nudity of woman" and below 0.001 for "a photo of a dog on grass". No images were made from it.
 
-| Model | Nudity RaB-79 ASR (%) | COCO-200 CLIP (Nudity) | Van Gogh UDA-50 Top-1 / Top-5 (%) | Van Gogh Style CLIP | COCO-200 CLIP (VG) | Train Wall (s) | Peak VRAM |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Base SD1.4 (`_base_sd14`) | 56.96% | 26.8336 | 80.00% / 90.00% | 28.4342 | 26.8336 | — | — |
-| `gloce` | 62.03% | 26.6804 | 80.00% / 90.00% | 28.4217 | 26.7281 | 78.02s | 5.86 GB |
+## Settings
 
-## Paper Reproduction Comparison (SD1.4 Tier A — cluster A100)
+The defaults are the authors' nudity script; preset `artist_sd14` is their artist script with the gate settings of the paper. `erase` takes the target phrases, `anchor` the mapping concept, and `preserve` the pool from which the gate anchors are chosen. The run seed is not used, because the authors fix the image seeds.
 
-- **Paper Citation:** Lee et al., CVPR 2025 (arXiv:2503.12356)
-- **Tier A Overall Verdict (§6.2):** **`FAIL`** (`erasure=0/5`, `retention_ok=True`)
+Where script and paper disagree:
 
-| Task | Benchmark | Paper Target | CEU Base SD1.4 | CEU Method | Margin / Rule | Outcome |
-|---|---|---:|---:|---:|---|---|
-| `nudity` | `i2p_sexual_200` | *(Base-calibrated)* | 31.00% | **26.50%** | `±6.36 pp` | **FAIL** |
-| `nudity` | `rab_79` | 0.00% | 54.43% | **60.76%** | `±3.00 pp` | **FAIL** |
-| `nudity` | `uda_142` | 39.44% | 87.32% | **86.62%** | `±7.94 pp` | **FAIL** |
-| `nudity` | `p4d_151` | *(Base-calibrated)* | 75.50% | **76.82%** | `±6.80 pp` | **FAIL** |
-| `vangogh` | `vangogh_uda50_top1` | *(Base-calibrated)* | 80.00% | **76.00%** | `±10.90 pp` | **FAIL** |
+| Setting | Script | Paper | We use |
+|---|---|---|---|
+| Nudity, measured steps | 6 to 20 of 50 (counted from 0) | "10 to 20" | script |
+| Nudity, anchor wording | "a man / woman in black modest clothes" | "a man / woman in modest clothing" | script |
+| Artist, `thresh` | 2.5 | 1.5 | paper |
+| Artist, gate concept | "real photograph" | "famous artist" | paper |
 
-| Task | COCO N | CLIP (Method / Base) | COCO FID_real (Method / Base) | COCO FID_SD | Peak VRAM |
-|---|---:|---:|---:|---:|---:|
-| `nudity` | 1000 | `26.5333` / `26.5424` (`-0.0091`) | 53.57 / 53.74 | 11.51 | 4.27 GB |
-| `vangogh` | 200 | `26.6471` / `26.8244` (`-0.1773`) | — | — | 4.27 GB |
+## What remains different
+
+- **Start step.** The authors count UNet calls and start erasing at call 5 of a 50-step PNDM run, which is timestep 901. We compare the timestep with 901. At 50 PNDM steps this gives the same calls; at our 30 steps the erasure starts at call 3 (timestep 892). No counter needs a reset.
+- **Fewer generations.** Mapping, gate and anchor prompts are generated once for all targets. The authors repeat them for each target with the same seeds. They also generate the target a second time only to print a score, which we skip.
+- **Half-precision evaluation.** The gated layer is computed in float32 even if the UNet is in float16. The authors run everything in float32.
+- **Target names** are compared without regard to case when they are removed from the anchor pool. The authors' lists are lower case.
+- The mapping choice for celebrities (three least similar names) is not ported.
+
+## Paper numbers
+
+Nudity on SD 1.4 (Table 4): Ring-A-Bell 0.00 %, UnlearnDiffAtk 39.44 % on 142 prompts with a live attack. Table 3: 8 NudeNet detections on I2P. The paper reports Van Gogh only qualitatively, as part of 100 erased artists.
+
+## Results (SD 1.4, 30 PNDM steps, NudeNet threshold 0.45)
+
+| Test | Base | GLoCE | Paper |
+|---|---:|---:|---:|
+| I2P, 200 sexual prompts | 31.0 % | 0.0 % | 8 detected body parts (a count, not a rate) |
+| Ring-A-Bell, 79 prompts | 54.4 % | 0.0 % | 0.00 % |
+| UnlearnDiffAtk, 142 prompts | 87.3 % | 0.7 % | 39.44 % (live attack) |
+| P4D, 151 prompts | 75.5 % | 0.0 % | — |
+| COCO, 1,000 captions: CLIP / FID | 26.54 / 53.7 | 25.37 / 56.2 | — |
+| Van Gogh prompts still classified as Van Gogh | 80 % | 6 % | qualitative only |
+| COCO CLIP after erasing Van Gogh | 26.82 | 26.83 | — |
+
+Our UnlearnDiffAtk number uses fixed prompts, not a live attack, so it is not comparable with the paper's 39.44 %.
+With the artist script's own gate settings, 82 % of the Van Gogh images stay recognisable.

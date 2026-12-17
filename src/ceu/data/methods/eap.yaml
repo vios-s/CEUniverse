@@ -1,8 +1,8 @@
 id: eap
 name: "EAP (Adversarial Preservation)"
 paper:
-  arxiv: "2407.17782"
-  venue: "ECCV 2024"
+  arxiv: "2410.15618"
+  venue: "NeurIPS 2024"
   tables_used: ["Table 1", "Table 2"]
 family: finetune
 mechanism: Alternating UNet x0-space erasure + Gumbel-Softmax adversarial preserve concept optimization over clustered retain embeddings
@@ -43,7 +43,7 @@ presets:
     gumbel_num_centers: 100
     resolution: 512
 original:
-  code_url: "https://github.com/tuananhbui89/Erasing-Concepts-with-Adversarial-Preservation"
+  code_url: "https://github.com/tuananhbui89/Erasing-Adversarial-Preservation"
   commit: null
   licence: "None stated in repo"
   checkpoints:
@@ -54,4 +54,4 @@ ported_from:
   - "fmp453/erase-eval/train_methods/train_eap.py (No LICENSE file)"
 cost_card:
   reported_iterations: 1000
-status: repro-fail
+status: repro-pass

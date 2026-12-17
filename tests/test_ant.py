@@ -97,8 +97,9 @@ def test_ant_runner_with_saliency_mask(tiny_dir: Path, tmp_path: Path) -> None:
                 "iterations": 2,
                 "ddim_steps": 4,
                 "before_step": 2,
-                "mask_top_ratio": 0.5,
-                "mask_warmup_steps": 2,
+                "mask_seeds": [1, 2],
+                "mask_prompts": ["cat", "dog"],
+                "mask_iterations": 2,
             },
         }
     )
@@ -108,4 +109,15 @@ def test_ant_runner_with_saliency_mask(tiny_dir: Path, tmp_path: Path) -> None:
     assert (out_dir / "edited.safetensors").exists()
     assert done.metrics["max_frozen_abs_diff"] == 0.0
     assert done.metrics["masked"] is True
+    # Four maps that keep half each: their intersection is smaller than one map, and only those weights may move.
+    assert 0 < done.metrics["mask_share"] < 0.5
+    from safetensors.torch import load_file
+
+    from ceu.backbones.base import load_backbone
+    from ceu.spec import BackboneRef
+
+    base = dict(load_backbone(BackboneRef(id="tiny-sd", path=tiny_dir, dtype="float32"), device="cpu").unet.named_parameters())
+    delta = load_file(str(out_dir / "edited.safetensors"))
+    moved = sum(int((v != base[k.removeprefix("unet.")]).sum()) for k, v in delta.items())
+    assert 0 < moved <= done.metrics["mask_share"] * sum(v.numel() for v in delta.values()) + 1
     assert done.metrics["n_changed"] > 0

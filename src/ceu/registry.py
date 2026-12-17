@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import importlib
+import importlib.metadata
 import importlib.resources
+import importlib.util
 import logging
 import os
 from pathlib import Path
@@ -16,19 +18,16 @@ from ceu.spec import MethodEntry
 
 _LOG = logging.getLogger("ceu")
 
+PLUGIN_GROUP = "ceu.methods"
+_MANIFEST_FAMILIES = {"sd14": "sd_unet", "flux1_dev": "flux_mmdit"}
+
 
 def default_registry_dir() -> Path:
-    """Resolve method manifests directory in cwd, editable repo checkout, or packaged data."""
-    cwd_methods = Path("methods")
-    if cwd_methods.is_dir() and any(cwd_methods.glob("*.yaml")):
-        return cwd_methods
+    """Resolve method manifests from the editable repo checkout, else packaged data."""
     repo_methods = Path(__file__).resolve().parents[2] / "methods"
     if repo_methods.is_dir() and any(repo_methods.glob("*.yaml")):
         return repo_methods
-    pkg_methods = Path(str(importlib.resources.files("ceu") / "data" / "methods"))
-    if pkg_methods.is_dir():
-        return pkg_methods
-    return cwd_methods
+    return Path(str(importlib.resources.files("ceu") / "data" / "methods"))
 
 
 def load_registry(directory: str | Path) -> dict[str, MethodEntry]:
@@ -58,25 +57,67 @@ def registry_sha256(directory: str | Path) -> str:
     return sha256_json(payload)
 
 
+def _module_exists(name: str) -> bool:
+    try:
+        return importlib.util.find_spec(name) is not None
+    except ModuleNotFoundError:  # parent package absent, e.g. methods_nc/ deleted
+        return False
+
+
+def plugin_methods() -> dict[str, importlib.metadata.EntryPoint]:
+    """Third-party methods advertised under the ``ceu.methods`` entry-point group."""
+    return {ep.name: ep for ep in importlib.metadata.entry_points(group=PLUGIN_GROUP)}
+
+
 def get_method_module(method_id: str) -> ModuleType:
-    """Import ceu.methods.<id>, falling back to ceu.methods_nc.<id>."""
-    for pkg in ("ceu.methods", "ceu.methods_nc"):
-        mod_name = f"{pkg}.{method_id}"
-        try:
-            if pkg == "ceu.methods_nc":
-                mod = importlib.import_module(mod_name)
-                if os.environ.get("CEU_DISABLE_NC") == "1":
-                    raise PermissionError(
-                        f"Non-commercial method {method_id!r} (ceu.methods_nc) is blocked because CEU_DISABLE_NC=1."
-                    )
-                _LOG.warning(
-                    "Loading non-commercial method %r from ceu.methods_nc (NTU Non-Commercial Research Only; see ceu/methods_nc/LICENSE-NONCOMMERCIAL.md).",
-                    method_id,
-                )
-                return mod
-            return importlib.import_module(mod_name)
-        except ModuleNotFoundError as exc:
-            if exc.name == mod_name:
-                continue
-            raise
-    raise ModuleNotFoundError(f"no method module found for {method_id!r} in ceu.methods or ceu.methods_nc")
+    """Resolve a method: built-in, then non-commercial built-in, then installed plugin."""
+    core = f"ceu.methods.{method_id}"
+    if _module_exists(core):
+        return importlib.import_module(core)
+
+    nc = f"ceu.methods_nc.{method_id}"
+    if _module_exists(nc):
+        if os.environ.get("CEU_DISABLE_NC") == "1":
+            raise PermissionError(
+                f"Non-commercial method {method_id!r} (ceu.methods_nc) is blocked because CEU_DISABLE_NC=1."
+            )
+        _LOG.warning(
+            "Loading non-commercial method %r from ceu.methods_nc (NTU Non-Commercial Research Only; see ceu/methods_nc/LICENSE-NONCOMMERCIAL.md).",
+            method_id,
+        )
+        return importlib.import_module(nc)
+
+    plugin = plugin_methods().get(method_id)
+    if plugin is not None:
+        module = plugin.load()
+        missing = [a for a in ("CAPS", "HParams", "run") if not hasattr(module, a)]
+        if missing:
+            raise TypeError(f"plugin method {method_id!r} ({plugin.value}) does not define {missing}")
+        return module
+    raise ModuleNotFoundError(
+        f"no method module found for {method_id!r} in ceu.methods, ceu.methods_nc, "
+        f"or installed {PLUGIN_GROUP!r} entry points"
+    )
+
+
+def get_method_entry(method_id: str) -> MethodEntry | None:
+    """Load one built-in manifest, or None when the method has none (plugins)."""
+    path = default_registry_dir() / f"{method_id}.yaml"
+    if not path.is_file():
+        return None
+    return MethodEntry.model_validate(yaml.safe_load(path.read_text()))
+
+
+def supported_families(method_id: str, module: ModuleType) -> set[str] | None:
+    """Backbone families a method supports: module ``FAMILIES``, else its manifest, else None (unknown)."""
+    declared = getattr(module, "FAMILIES", None)
+    if declared is not None:
+        return set(declared)
+    entry = get_method_entry(method_id)
+    if entry is None:
+        return None
+    return {
+        _MANIFEST_FAMILIES[name]
+        for name, status in entry.backbones.items()
+        if status in ("primary", "supported") and name in _MANIFEST_FAMILIES
+    }

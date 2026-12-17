@@ -54,11 +54,11 @@ presets:
 original:
   code_url: "https://github.com/Shilin-LU/MACE"
   commit: null
-  licence: "S-Lab-1.0-Non-Commercial"
+  licence: "NTUITIVE Non-Commercial"
   checkpoints:
     - "assets/ref_checkpoints/mace/sd14"
 ported_from:
-  - "Shilin-LU/MACE (S-Lab-1.0-Non-Commercial) isolated in src/ceu/methods_nc/"
+  - "Shilin-LU/MACE (NTUITIVE Non-Commercial) isolated in src/ceu/methods_nc/"
 cost_card:
   sd14_cfr_and_lora_concepts: "1-100"
-status: repro-fail
+status: repro-partial

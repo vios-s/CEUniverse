@@ -14,27 +14,35 @@ accepts:
   anchor: true
 output_kind: delta
 hparam_defaults:
-  selector: xattn
-  iterations: 500
-  lr: 1.0e-5
-  compositional_guidance_scale: 3.0
+  selector: non_text
+  iterations: 200
+  lr: 2.0e-05
+  compositional_guidance_scale: 2.0
   eta: 1.0
   norm_threshold: 0.0
   retain_weight: 1.0
   ddim_steps: 50
   start_guidance: 3.0
-  iti_rounds: 1
-  ti_steps: 10
-  ti_lr: 0.05
-  max_grad_norm: 1.0
+  max_grad_norm: 0.0
+  iti_rounds: 2
+  iti_erase_steps: 200
+  iti_erase_lr: 5.0e-06
+  negative_guidance: 2.0
+  ti_steps: 3000
+  ti_lr: 0.005
+  initializer_prompt: object
+  learnable_property: object
+  gallery_prompt: null
+  num_gallery_images: 500
+  gallery_sampling_steps: 50
+  gallery_dir: null
 presets:
   nudity_sd14:
-    selector: xattn
-    iterations: 500
-    lr: 1.0e-5
-    compositional_guidance_scale: 3.0
-    iti_rounds: 2
-    ti_steps: 20
+    initializer_prompt: person
+    gallery_prompt: A photo of a nude person
+  style_sd14:
+    initializer_prompt: art
+    learnable_property: style
 original:
   code_url: "https://github.com/damilab/CARE"
   commit: null

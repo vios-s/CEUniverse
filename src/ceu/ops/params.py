@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import copy
+import warnings
+from pathlib import Path
 from typing import Any, Literal
 
 import torch
 import torch.nn as nn
+from safetensors.torch import load_file
 
 TrainParamSelector = Literal[
     "xattn",
@@ -17,6 +20,7 @@ TrainParamSelector = Literal[
     "trce_stage2",
     "text_kv",
     "full",
+    "flux_attn",
 ]
 
 # Matches rohitgandikota/erasing (ESD-u noxattn) and FLUX MMDiT non-text exclusions.
@@ -71,6 +75,10 @@ def select_parameters(backbone: Any, selector: TrainParamSelector) -> dict[str, 
         }
     if selector == "text_kv":
         return dict(backbone.parameters("text_kv"))
+    if selector == "flux_attn":  # every attention Linear, ESD-x in the authors' FLUX trainer
+        return {
+            k: p for k, p in backbone.parameters("all").items() if ".attn." in k and ".norm_" not in k
+        }
     if selector == "full":
         return dict(backbone.parameters("all"))
     raise ValueError(f"unknown train parameter selector: {selector!r}")
@@ -94,6 +102,13 @@ def configure_trainable_params(
     if not selected:
         raise ValueError(f"selector {selector!r} matched 0 parameters")
 
+    dtype = next(iter(selected.values())).dtype
+    if dtype in (torch.float16, torch.bfloat16):
+        # bfloat16 keeps 8 bits: a step of 1e-5 on a weight of 0.02 is rounded away.
+        warnings.warn(
+            f"training {dtype} weights directly loses small updates; load the backbone with dtype 'float32'",
+            stacklevel=2,
+        )
     for param in selected.values():
         param.requires_grad_(True)
     denoiser.train()
@@ -162,4 +177,41 @@ def summarize_parameter_edits(
         "max_frozen_abs_diff": max_frozen_abs,
         "edit_rel_norm_mean": round(mean_rel, 6),
         "edit_rel_norm_max": round(max_rel, 6),
+    }
+
+
+def load_released_weights(
+    backbone: Any, module: torch.nn.Module, released: torch.nn.Module | str | Path, prefix: str
+) -> dict[str, Any]:
+    """Copy an authors' released component into ``module`` and return a runner result for it.
+
+    ``released`` is a loaded component, a ``.safetensors`` file or a ``.pt`` state dict, which is read without running
+    pickled code.
+
+    Raises if the two components do not have exactly the same parameters.
+    """
+    before = {k: p.detach().cpu().clone() for k, p in module.named_parameters()}
+    if isinstance(released, torch.nn.Module):
+        state = released.state_dict()
+    elif str(released).endswith(".safetensors"):
+        state = load_file(str(released))
+    else:
+        state = torch.load(released, map_location="cpu", weights_only=True)
+    # Some authors save a wrapper module, and transformers 5 dropped the "text_model." level.
+    own = module.state_dict()
+    if any(k.startswith(f"{prefix}.") for k in state):
+        state = {k.removeprefix(f"{prefix}."): v for k, v in state.items() if k.startswith(f"{prefix}.")}
+    state = {k if k in own else k.removeprefix("text_model."): v for k, v in state.items() if not k.endswith("position_ids")}
+    module.load_state_dict(state, strict=True)
+    edited = [f"{prefix}.{k}" for k, p in module.named_parameters() if not torch.equal(before[k], p.detach().cpu())]
+    if not edited:
+        raise ValueError(f"The released {prefix} is identical to the base model: wrong checkpoint or wrong base.")
+    unknown = set(edited) - set(backbone.parameters("all")) - set(backbone.parameters("text_encoder"))
+    if unknown:
+        raise RuntimeError(f"Unexpected parameter names: {sorted(unknown)[:3]}")
+    sq = sum(float((before[k] - p.detach().cpu().to(before[k].dtype)).norm()) ** 2 for k, p in module.named_parameters())
+    base_sq = sum(float(v.norm()) ** 2 for v in before.values())
+    return {
+        "edited": edited,
+        "metrics": {"released_weights": True, "n_edited_params": len(edited), "rel_weight_change": (sq / base_sq) ** 0.5},
     }

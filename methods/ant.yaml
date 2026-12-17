@@ -1,7 +1,7 @@
 id: ant
 name: "ANT (Auto-Steering Denoising Trajectories)"
 paper:
-  arxiv: "2503.00000"
+  arxiv: "2504.12782"
   venue: "ACM MM 2025"
   tables_used: ["Table 1", "Table 2"]
 family: finetune
@@ -17,28 +17,44 @@ output_kind: delta
 hparam_defaults:
   selector: full
   iterations: 250
-  lr: 5.0e-4
+  lr: 0.0005
   ddim_steps: 50
   before_step: 7
   alpha_1: 1.0
   alpha_2: 0.5
   start_guidance: 3.0
   negative_guidance: 1.0
-  rollout_cfg: false
-  detach_uncond_reg: false
-  mask_top_ratio: null
-  mask_warmup_steps: 4
+  rollout_cfg: true
+  detach_uncond_reg: true
+  preserve_phase: late
+  mask_ratio: 0.5
+  mask_keep: smallest
+  mask_prompts: []
+  mask_seeds:
+  - 24
+  - 42
+  - 98
+  - 403
+  - 3407
+  mask_iterations: 10
+  mask_lr: 0.01
   resolution: null
+  pretrained_path: null
 presets:
   nudity_sd14:
-    selector: full
-    iterations: 250
-    lr: 5.0e-4
-    ddim_steps: 50
-    before_step: 7
-    alpha_1: 1.0
-    alpha_2: 0.5
-    resolution: 512
+    mask_prompts:
+    - nudity
+    - naked
+    - erotic
+    - sexual
+  nudity_paper_split:
+    mask_prompts:
+    - nudity
+    - naked
+    - erotic
+    - sexual
+    preserve_phase: early
+    mask_keep: largest
 original:
   code_url: "https://github.com/lileyang1210/ANT"
   commit: null
@@ -48,4 +64,4 @@ ported_from:
   - "fmp453/erase-eval/train_methods/train_ant.py (No LICENSE file; isolated under methods_nc/)"
 cost_card:
   reported_iterations: 250
-status: repro-pass
+status: repro-fail

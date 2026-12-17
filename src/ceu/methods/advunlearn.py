@@ -15,6 +15,7 @@ import torch.nn.functional as F
 from diffusers import DDIMScheduler
 from pydantic import BaseModel, ConfigDict, Field
 
+from ceu.ops.params import load_released_weights
 from ceu.ops.targets import (
     make_esd_ddim_scheduler,
     negative_guidance_target,
@@ -41,23 +42,26 @@ class HParams(BaseModel):
     include_final_layer_norm: bool = True
     iterations: int = Field(default=1000, ge=1)
     warmup_iter: int = Field(default=200, ge=0)
-    prompt_update_step: int = Field(default=20, ge=1)
+    prompt_update_step: int = Field(default=1, ge=1)
     attack_steps: int = Field(default=30, ge=1)
     attack_lr: float = Field(default=1e-3, gt=0.0)
     attack_type: Literal["prefix_k", "suffix_k", "add", "replace_k"] = "prefix_k"
-    adv_prompt_num: int = Field(default=3, ge=1)
+    adv_prompt_num: int = Field(default=1, ge=1)
     attack_method: Literal["pgd", "fast_at"] = "pgd"
-    attack_init: Literal["latest", "random"] = "latest"
+    attack_init: Literal["latest", "random"] = "random"
     lr: float = Field(default=1e-5, gt=0.0)
     negative_guidance: float = 1.0
     start_guidance: float = 3.0
     ddim_steps: int = Field(default=50, ge=2)
     timestep_mode: Literal["ddim_exact", "ddpm_bin"] = "ddpm_bin"
     retain_mode: Literal["reg", "iter", "none"] = "reg"
-    retain_batch: int = Field(default=2, ge=1)
+    retain_batch: int = Field(default=5, ge=1)
     retain_steps: int = Field(default=1, ge=1)
-    retain_loss_w: float = Field(default=1.0, ge=0.0)
+    retain_loss_w: float = Field(default=0.3, ge=0.0)  # 0.5 for styles and objects
     max_grad_norm: float | None = None
+    # The authors' released text encoder. If set, it is loaded as is: nothing is trained and erase, anchor and preserve have
+    # no effect.
+    pretrained_path: str | None = None
 
 
 def select_advunlearn_parameters(
@@ -380,6 +384,8 @@ def run(
     logger: logging.Logger,
 ) -> dict[str, Any]:
     """Run AdvUnlearn bilevel adversarial unlearning on SDUNetBackbone."""
+    if hp.pretrained_path is not None:
+        return load_released_weights(backbone, backbone.text_encoder, hp.pretrained_path, "text_encoder")
     selected_keys, trainable_params = select_advunlearn_parameters(
         backbone,
         target_scope=hp.target_scope,

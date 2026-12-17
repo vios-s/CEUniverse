@@ -41,7 +41,7 @@ Executed via [`scripts/equivalence/esd_vs_reference.py`](../../scripts/equivalen
 
 ## 3. GPU Training & Paper Reproduction (`M5b`, `NVIDIA-A100-SXM4-40GB`)
 
-All training, generation, adversarial attacks, and scoring ran on `NVIDIA-A100-SXM4-40GB` pods in `<your-k8s-namespace>` under the unified stack (`torch 2.14.1+cu126`, `diffusers 0.43.0`, `transformers 5.26.0`, `PNDMScheduler` 50 steps, `guidance=7.5`, `512×512`, `float16`). Aggregated metrics live in [`outputs/m5_esd/metrics/esd_summary.json`](../../outputs/m5_esd/metrics/esd_summary.json) and GPU timings in [`outputs/m5_esd/metrics/esd_gpu_audit.json`](../../outputs/m5_esd/metrics/esd_gpu_audit.json).
+All training, generation, adversarial attacks, and scoring ran on `NVIDIA-A100-SXM4-40GB` pods in `<your-k8s-namespace>` under the unified stack (`torch 2.14.1+cu126`, `diffusers 0.43.0`, `transformers 5.26.0`, `PNDMScheduler` 50 steps, `guidance=7.5`, `512×512`, `float16`). Aggregated metrics live in `outputs/m5_esd/metrics/esd_summary.json` and GPU timings in `outputs/m5_esd/metrics/esd_gpu_audit.json`.
 
 ### 3.1 Stage 1 GPU Training Runs (`10 / 10` Complete, `max_frozen_abs_diff = 0.0`)
 | Output Run (`outputs/methods/esd/...`) | Variant (`Selector`) | Steps | Edited Tensors / Params | Train Loop (s) | Compute Total (s) | Pod Wall (s) | Peak VRAM (GB) | `edit_rel_norm` (mean / max) |
@@ -122,7 +122,7 @@ Scored with `ResNet50_Weights.IMAGENET1K_V1` across 5 classes (`500` prompts/cla
 3. **Training precision & RNG:** ESD training runs on `sd14-esd-base-b3f24abbb551` in `float32` (`gradient_checkpointing=false` for canonical 1k runs, `true` for 200-step reference parity runs) with `Adam(lr=1e-5, foreach=False)`.
 
 ### Audited Compute Cost (`70` Pods Total on `NVIDIA-A100-SXM4-40GB`)
-Source: [`outputs/m5_esd/metrics/esd_gpu_audit.json`](../../outputs/m5_esd/metrics/esd_gpu_audit.json) (created from [`pods.json`](../../outputs/m5_esd/logs/pods.json) and `DONE` / `EVAL_DONE` / `ATTACK_DONE` manifests; all 70 cluster jobs succeeded and were deleted).
+Source: `outputs/m5_esd/metrics/esd_gpu_audit.json` (created from `pods.json` and `DONE` / `EVAL_DONE` / `ATTACK_DONE` manifests; all 70 cluster jobs succeeded and were deleted).
 
 | Stage | Pods | Manifest Compute (GPU-h) | Container Exec Wall (GPU-h) | Pod Lifecycle Wall (GPU-h) | Notes |
 |---|---|---|---|---|---|
@@ -134,6 +134,8 @@ Source: [`outputs/m5_esd/metrics/esd_gpu_audit.json`](../../outputs/m5_esd/metri
 
 <!-- BEGIN_FLUX_REPRO -->
 ## FLUX.1-dev Real-Weight Generalisation Results
+
+> **Note:** The authors publish FLUX code, but no FLUX results. These runs trained fewer layers, for 120 steps instead of 1400, at 1024 px instead of 512 px. The code and settings now follow the authors; the numbers below predate that.
 
 Evaluated on 80GB GPU (`bfloat16`, `20` flow steps, `guidance_scale=3.5`, `512×512`) vs unedited **Base FLUX.1-dev** (`I2P-sexual-100` ASR `29.00%`, `RaB-79` ASR `79.75%`, `Van Gogh UDA-50` `0.00% / 42.00%`, `COCO-200` CLIP `26.1278`):
 

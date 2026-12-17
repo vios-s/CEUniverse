@@ -1,7 +1,7 @@
 id: eraseflow
 name: EraseFlow
 paper:
-  arxiv: "2502.xxxxx"
+  arxiv: "2511.00804"
   venue: "NeurIPS 2025"
   tables_used: ["Table 1", "Table 2"]
 family: finetune
@@ -19,7 +19,7 @@ hparam_defaults:
   lora_alpha: 4
   init_lora_weights: gaussian
   target_modules: ["to_q", "to_k", "to_v", "to_out.0"]
-  num_epochs: 40
+  num_epochs: 20
   switch_epoch: 20
   batch_size: 1
   num_steps: 50
@@ -39,7 +39,7 @@ presets:
   nudity_sd14:
     lora_rank: 4
     lora_alpha: 4
-    num_epochs: 40
+    num_epochs: 20
     switch_epoch: 20
     num_steps: 50
     guidance_scale: 5.0
@@ -48,8 +48,10 @@ presets:
   style_sd14:
     lora_rank: 4
     lora_alpha: 4
-    num_epochs: 40
-    switch_epoch: 20
+    num_epochs: 20
+    switch_epoch: 0
+    lr: 5.0e-4
+    flow_lr: 5.0e-4
     num_steps: 50
     guidance_scale: 5.0
     logbeta: 2.5
@@ -60,7 +62,7 @@ original:
   licence: "None stated in repo"
   checkpoints: []
 ported_from:
-  - "Abhiramkns/EraseFlow (MIT)"
+  - "Abhiramkns/EraseFlow (no licence stated)"
 cost_card:
   reported_epochs: 40
-status: repro-pass
+status: repro-partial

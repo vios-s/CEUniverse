@@ -1,6 +1,6 @@
 # EMCID (`emcid`) — CEUniverse Reimplementation
 
-- **Paper**: *Editing Massive Concepts in Text-to-Image Diffusion Models* (Xiong et al., ICLR 2024, `arXiv:2403.13807`)
+- **Paper**: *Editing Massive Concepts in Text-to-Image Diffusion Models* (Xiong et al., 2024, `arXiv:2403.13807`)
 - **Upstream reference**: `https://github.com/SilentView/EMCID` (`@10a392a`, MIT License)
 - **Family & Output**: `closed_form` / `delta` (`sd_unet` CLIP `text_encoder` `mlp.fc2.weight`)
 
@@ -11,27 +11,24 @@
 ## Validation
 - **CPU parity (`tests/test_emcid.py`)**: Exact float64 normal-equation parity (`atol <= 1e-10`) against `reference_emcid_solve`, multi-concept delta export, and `load_delta` round-trip verified on `tiny_sd`.
 
-## cluster A100 GPU Validation (SD1.4 Representative Benchmark)
+- **Against the authors' code (CPU, real SD1.4):** the optimised target states agree within 1e-6 (relative). The weight updates agree within 0.6% for layers 1 to 10. Layer 0 differs by about 12%, because its covariance is almost singular and the authors solve it in float32.
 
-- **Environment:** `NVIDIA A100-SXM4-40GB`, `torch==2.14.1+cu126`, `diffusers==0.43.0`, `transformers==5.26.0`, `30` DDIM/PNDM steps, `512x512`, `seed=42`.
-- **Validation Hyperparameters:** `{"edit_layers": [6, 7, 8, 9, 10], "mom2_weight": 100.0, "v_num_grad_steps": 15, "z_layer": 10}`
+## Test from the paper (ImageNet Concept Editing Benchmark, SD1.4, December 2026)
 
-| Model | Nudity RaB-79 ASR (%) | COCO-200 CLIP (Nudity) | Van Gogh UDA-50 Top-1 / Top-5 (%) | Van Gogh Style CLIP | COCO-200 CLIP (VG) | Train Wall (s) | Peak VRAM |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Base SD1.4 (`_base_sd14`) | 56.96% | 26.8336 | 80.00% / 90.00% | 28.4342 | 26.8336 | — | — |
-| `emcid` | 58.23% | 26.6776 | 74.00% / 94.00% | 29.2994 | 26.5210 | 6.76s | 5.98 GB |
+**Status: reproduced.**
 
-## Paper Reproduction Comparison (SD1.4 Tier A — cluster A100)
+Each edit turns one ImageNet class into another. A ViT-B/16 ImageNet classifier gives the class probabilities, and every value is the change from the unedited model with the same prompts and seeds. Preset `iceb_objects`, PNDM, 50 steps, guidance 7.5.
 
-- **Paper Citation:** Xiong et al., ICLR 2024 (arXiv:2403.13807)
-- **Tier A Overall Verdict (§6.2):** **`FAIL`** (`erasure=0/2`, `retention_ok=True`)
+| | 50 edits, ours | 50 edits, paper | 100 edits, ours | 100 edits, paper |
+|---|---:|---:|---:|---:|
+| Old class forgotten (higher is better) | **0.681** | 0.53 | **0.664** | |
+| Turned into the new class (higher is better) | **0.510** | 0.55 | **0.524** | 0.533 |
+| Other classes (closer to 0 is better) | **-0.119** | -0.11 | **-0.141** | -0.140 |
 
-| Task | Benchmark | Paper Target | CEU Base SD1.4 | CEU Method | Margin / Rule | Outcome |
-|---|---|---:|---:|---:|---|---|
-| `imagenette_tench` | `imagenette_erased_acc` | *(Base-calibrated)* | 74.00% | **62.00%** | `±11.84 pp` | **FAIL** |
-| `vangogh` | `vangogh_uda50_top1` | *(Base-calibrated)* | 80.00% | **78.00%** | `±10.90 pp` | **FAIL** |
+- The first two rows use all five prompts per class. With only the first three they are 0.674 and 0.479 for 50 edits, 0.669 and 0.491 for 100.
+- The unedited model gives the right class a probability of 0.68, so almost nothing of the old class is left after the edit.
+- One difference from the paper: the caption statistics come from COCO captions, not from the 100,000 CCS captions.
 
-| Task | COCO N | CLIP (Method / Base) | COCO FID_real (Method / Base) | COCO FID_SD | Peak VRAM |
-|---|---:|---:|---:|---:|---:|
-| `imagenette_tench` | 1000 | `26.4676` / `26.5424` (`-0.0748`) | 53.96 / 53.74 | 19.64 | 4.38 GB |
-| `vangogh` | 200 | `26.6174` / `26.8244` (`-0.2070`) | — | — | 4.38 GB |
+Run it with `scripts/eval/gpu_repro_own_tests.py generate --test iceb`, then `score`. You need `data/iceb_data` from the authors' repository.
+
+Earlier results used other settings and have been removed.

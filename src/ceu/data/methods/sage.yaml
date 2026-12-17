@@ -15,6 +15,7 @@ accepts:
   anchor: true
 output_kind: text_encoder
 hparam_defaults:
+  pretrained_path: null
   layer_preset: full
   component: all
   include_final_layer_norm: false
@@ -37,18 +38,27 @@ hparam_defaults:
   retain_batch_img: 1
   max_grad_norm: null
 presets:
+  # The authors' scripts/nudity/train.sh and scripts/style/train.sh
   nudity_full:
     layer_preset: full
     concept_type: object
     iterations: 1000
     warmup_iter: 200
     attack_steps: 30
-  vangogh_full:
-    layer_preset: full
+    retain_image_w: 1.0
+    retain_text_w: 0.1
+    retain_batch: 32
+    retain_batch_img: 4
+  vangogh_layer0:
+    layer_preset: layer0
     concept_type: style
     iterations: 1000
     warmup_iter: 200
     attack_steps: 30
+    retain_image_w: 0.5
+    retain_text_w: 0.5
+    retain_batch: 32
+    retain_batch_img: 1
 original:
   code_url: "https://github.com/KevinLight831/SAGE"
   commit: null
@@ -58,4 +68,4 @@ ported_from:
   - "KevinLight831/SAGE (MIT, ported from CompVis ldm to diffusers)"
 cost_card:
   reported_iterations: 1000
-status: repro-pass
+status: repro-partial

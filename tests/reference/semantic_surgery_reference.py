@@ -1,38 +1,29 @@
 # MIT License — Copyright (c) 2026 CEUniverse authors
-"""Clean-room standalone Semantic Surgery reference oracle."""
+"""Loop-based reference for the Semantic Surgery gate and joint-direction edit."""
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import torch
-import torch.nn.functional as F
 
 
 def reference_semantic_surgery_edit(
     hidden: torch.Tensor,
     d_concepts: torch.Tensor,
-    u_concepts: torch.Tensor,
+    joint_direction: Callable[[tuple[int, ...]], torch.Tensor],
     *,
-    eos_indices: torch.Tensor | None = None,
-    beta: float = -0.35,
-    gamma: float = 0.05,
-    alpha_threshold: float = 0.3,
-    lambda_weight: float = 1.0,
+    beta: float,
+    gamma: float,
+    alpha_threshold: float,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Loop-based reference computing presence gates and edited text embeddings."""
-    bsz = int(hidden.shape[0])
-    n_concepts = int(d_concepts.shape[0])
     out = hidden.clone()
-    alphas = torch.zeros((bsz, n_concepts), dtype=torch.float32, device=hidden.device)
-    for b in range(bsz):
-        pos = int(eos_indices[b].item()) if eos_indices is not None else -1
-        h_eos = hidden[b, pos, :].float()
-        for c in range(n_concepts):
-            u_c = u_concepts[c].to(device=hidden.device, dtype=torch.float32)
-            sim = F.cosine_similarity(h_eos.unsqueeze(0), u_c.unsqueeze(0), dim=-1).squeeze(0)
-            a = torch.sigmoid((sim + beta) / gamma)
-            if float(a.item()) < alpha_threshold:
-                a = torch.zeros_like(a)
-            alphas[b, c] = a
-            out[b] = out[b] - (lambda_weight * a).to(dtype=hidden.dtype) * d_concepts[c].to(
-                device=hidden.device, dtype=hidden.dtype
-            )
+    alphas = torch.zeros(hidden.shape[0], d_concepts.shape[0])
+    for b, h in enumerate(hidden):
+        for c, d in enumerate(d_concepts):
+            cos = sum(float(h[i] @ d[i] / (h[i].norm() * d[i].norm())) for i in range(h.shape[0])) / h.shape[0]
+            a = float(torch.sigmoid(torch.tensor((cos + beta) / gamma)))
+            alphas[b, c] = a if a >= alpha_threshold else 0.0
+        active = tuple(c for c in range(d_concepts.shape[0]) if alphas[b, c] > 0)
+        if active:
+            out[b] = h - alphas[b].max() * joint_direction(active)
     return out, alphas

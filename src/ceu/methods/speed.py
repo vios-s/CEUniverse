@@ -163,8 +163,11 @@ def _run_speed(
         ).to(device=dev, dtype=solve_dtype)
         K2 = torch.cat([null_tokens[0:1], centers], dim=0).T
 
-    use_all_tokens = (hparams.nudity_all_tokens == "always") or (
-        hparams.nudity_all_tokens == "auto" and old_texts == ["nudity"]
+    is_flux = getattr(backbone, "family", "sd_unet") == "flux_mmdit"
+    # T5 has no start token and pads to 512 rows, so FLUX always uses the last subject token
+    use_all_tokens = not is_flux and (
+        hparams.nudity_all_tokens == "always"
+        or (hparams.nudity_all_tokens == "auto" and old_texts == ["nudity"])
     )
 
     tt_list: list[torch.Tensor] = []
@@ -203,7 +206,6 @@ def _run_speed(
         perm = torch.randperm(ret_embs.size(0), generator=gen)
     ret_embs = ret_embs[perm.to(ret_embs.device)]
 
-    is_flux = getattr(backbone, "family", "sd_unet") == "flux_mmdit"
     prefix, targets = _select_target_modules(backbone, hparams.params)
     if not targets:
         raise RuntimeError(f"no target modules found for params={hparams.params!r}")

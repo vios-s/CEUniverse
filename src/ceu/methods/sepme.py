@@ -1,8 +1,8 @@
 # MIT License — Copyright (c) 2026 CEUniverse authors
 """SepME / SRS-ME (Separable, Recoverable, and Sustainable Multi-Concept Erasure).
 
-Clean-room reimplementation of SepME (Zhao et al., ACM CCS 2024, ``arXiv:2402.05947``,
-``github.com/Con6924/SepME``) computing an orthogonal nullspace basis ``B_null`` over
+Clean-room reimplementation of SepME (Zhao et al., 2024, ``arXiv:2402.05947``,
+``github.com/AdvLearnLab/SRS-ME``) computing an orthogonal nullspace basis ``B_null`` over
 retain concept embeddings via float64 SVD (replacing upstream's slow symbolic
 ``sympy`` nullspace) and optimizing separable weight increments
 ``Delta W_c = P_c @ B_null`` on UNet cross-attention ``attn2.{to_k,to_v}`` layers.
@@ -17,10 +17,10 @@ from typing import Any
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from diffusers import DDIMScheduler
 from pydantic import BaseModel, ConfigDict, Field
 
-from ceu.backbones.base import Backbone, TextCond
+from ceu.backbones.base import Backbone
+from ceu.methods.salun import _load_or_generate_latents
 from ceu.spec import RunSpec
 
 CAPS: dict[str, bool] = {
@@ -35,19 +35,22 @@ class HParams(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    iterations: int = Field(default=50, ge=1)
-    lr: float = Field(default=2e-5, gt=0.0)
-    stop_threshold: float = 0.0
-    reg_beta: float = Field(default=1e-4, ge=0.0)
-    svd_tol: float = Field(default=1e-4, gt=0.0)
-    ddim_steps: int = Field(default=20, ge=2)
-    guidance_scale: float = Field(default=3.0, ge=0.0)
+    iterations: int = Field(default=1000, ge=1)  # at most, per concept
+    lr: float = Field(default=1e-1, gt=0.0)
+    basis_scale: float = Field(default=1e-4, gt=0.0)  # the authors scale the basis; with Adam the step is lr * basis_scale
+    stop_threshold: float = 1e-4
+    reg_beta: float = Field(default=1e-6, ge=0.0)
+    svd_tol: float = Field(default=1e-6, gt=0.0)
+    num_images: int = Field(default=200, ge=1)  # images of the concept to train on
+    image_dir: str | None = None
+    sampling_steps: int = Field(default=50, ge=2)
+    guidance_scale: float = Field(default=7.5, ge=0.0)
 
 
 def compute_nullspace_basis(
     retain_tokens: torch.Tensor,
     *,
-    svd_tol: float = 1e-4,
+    svd_tol: float = 1e-6,
 ) -> torch.Tensor:
     """Compute orthonormal nullspace basis ``B_null`` ``[r_null, D]`` of ``retain_tokens``.
 
@@ -74,25 +77,20 @@ def compute_sepme_loss(
     eps_0_uncond: torch.Tensor,
     delta_weights: list[torch.Tensor],
     *,
-    reg_beta: float = 1e-4,
+    reg_beta: float = 1e-6,
 ) -> torch.Tensor:
     """Compute SepME directional suppression + L1 weight sparsity regularization."""
     dir_loss = torch.mean((eps_s_cond.float() - eps_s_uncond.float()) * (eps_0_cond.float() - eps_0_uncond.float()))
     if delta_weights and reg_beta > 0.0:
-        reg_loss = torch.stack([dw.float().abs().mean() for dw in delta_weights]).mean()
+        reg_loss = torch.stack([dw.float().abs().sum() for dw in delta_weights]).mean()
     else:
         reg_loss = torch.zeros((), dtype=torch.float32, device=eps_s_cond.device)
     return dir_loss + float(reg_beta) * reg_loss
 
 
 def _extract_unique_retain_tokens(backbone: Backbone, prompts: list[str]) -> torch.Tensor:
-    rows: list[torch.Tensor] = []
-    tc: TextCond = backbone.encode(prompts, grad=False)
-    for i in range(tc.tokens.shape[0]):
-        eot = int(tc.eot_index[i].item()) if tc.eot_index is not None else tc.tokens.shape[1] - 1
-        span = tc.tokens[i, : max(2, eot + 1), :].detach().to(torch.float64)
-        rows.append(span)
-    return torch.cat(rows, dim=0)
+    # All 77 positions: the empty prompt must keep its padding tokens too, or every image changes.
+    return backbone.encode(prompts, grad=False).tokens.detach().to(torch.float64).flatten(0, 1)
 
 
 class _SepMEWrapper:
@@ -165,86 +163,69 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
     for i, _concept in enumerate(spec.erase):
         others = [c for j, c in enumerate(spec.erase) if j != i]
         e_ret = _extract_unique_retain_tokens(backbone, retain_base + others)
-        bases.append(compute_nullspace_basis(e_ret, svd_tol=hp.svd_tol))
+        bases.append(hp.basis_scale * compute_nullspace_basis(e_ret, svd_tol=hp.svd_tol))
 
     wrappers: dict[str, _SepMEWrapper] = {}
-    trainable_params: list[nn.Parameter] = []
     for name, mod in kv_targets.items():
         if isinstance(mod, nn.Linear):
             w = _SepMEWrapper(mod, bases)
             w.attach()
             wrappers[name] = w
-            trainable_params.extend(w.factors)
-
-    opt = torch.optim.Adam(trainable_params, lr=float(hp.lr))
-    sched = DDIMScheduler.from_config(backbone.scheduler.config)
-    sched.set_timesteps(int(hp.ddim_steps), device=backbone.device)
 
     uncond = backbone.encode([""], grad=False)
     concept_conds = [backbone.encode([c], grad=False) for c in spec.erase]
-    in_ch = int(getattr(backbone.unet.config, "in_channels", 4))
     hw = int(getattr(backbone.unet.config, "sample_size", 64))
+    n_train = int(backbone._ddpm_scheduler.config.num_train_timesteps)
+    gen = torch.Generator("cpu").manual_seed(spec.seed)
 
-    backbone.unet.train()
     losses: list[float] = []
-    ema_dir: float | None = None
     try:
-        for step in range(int(hp.iterations)):
-            c_idx = step % len(spec.erase)
+        for c_idx, concept in enumerate(spec.erase):
+            for w in wrappers.values():
+                w.enabled = False
+            images, _ = _load_or_generate_latents(
+                backbone,
+                prompts=[concept],
+                num_images=min(hp.num_images, hp.iterations),
+                data_dir=hp.image_dir,
+                image_size=hw * 2 ** (len(backbone.vae.config.block_out_channels) - 1),
+                sampling_steps=hp.sampling_steps,
+                guidance_scale=hp.guidance_scale,
+                sample_batch_size=8,
+                vae_scale_latents=True,
+                seed=spec.seed,
+            )
             cond = concept_conds[c_idx]
-
-            t_idx = int(torch.randint(0, len(sched.timesteps), (1,)).item())
-            t = sched.timesteps[t_idx]
-
-            with torch.no_grad():
+            opt = torch.optim.Adam([w.factors[c_idx] for w in wrappers.values()], lr=hp.lr)
+            ema_dir = 0.0
+            for step in range(hp.iterations):
+                k = step % len(images)
+                z_0 = images[k : k + 1].to(device=backbone.device, dtype=backbone.dtype)
+                t = torch.randint(0, n_train, (1,), generator=gen).to(backbone.device)
+                noise = torch.randn(z_0.shape, generator=gen).to(z_0)
+                z_t = backbone._ddpm_scheduler.add_noise(z_0, noise, t)
                 for w in wrappers.values():
                     w.enabled = False
-                if t_idx > 0 and hp.guidance_scale > 0:
-                    z_t = backbone.denoise_to(
-                        t_idx,
-                        cond,
-                        seed=spec.seed + step,
-                        n_steps=int(hp.ddim_steps),
-                        guidance_scale=hp.guidance_scale,
-                        uncond=uncond,
-                    )
-                else:
-                    gen = torch.Generator("cpu").manual_seed(spec.seed + step)
-                    z_t = torch.randn((1, in_ch, hw, hw), generator=gen, dtype=backbone.dtype).to(backbone.device)
-
-                eps_0_c = backbone.predict(z_t, t, cond)
-                eps_0_u = backbone.predict(z_t, t, uncond)
-
-            for w in wrappers.values():
-                w.enabled = True
-                w.active_concept_idx = c_idx
-
-            opt.zero_grad(set_to_none=True)
-            with torch.enable_grad():
-                eps_s_c = backbone.predict(z_t, t, cond)
-                eps_s_u = backbone.predict(z_t, t, uncond)
-                delta_ws = [w.delta_weight() for w in wrappers.values()]
-                loss = compute_sepme_loss(
-                    eps_s_c,
-                    eps_s_u,
-                    eps_0_c,
-                    eps_0_u,
-                    delta_ws,
-                    reg_beta=hp.reg_beta,
-                )
-                loss.backward()
-            opt.step()
-            dir_val = float(
-                torch.mean(
-                    (eps_s_c.float().detach() - eps_s_u.float().detach())
-                    * (eps_0_c.float() - eps_0_u.float())
-                ).item()
-            )
-            ema_dir = dir_val if ema_dir is None else (0.8 * ema_dir + 0.2 * dir_val)
-            losses.append(float(loss.item()))
-            if step >= 5 and ema_dir <= float(hp.stop_threshold):
-                logger.info("SepME early stop at step=%d (ema_dir=%.6f)", step, ema_dir)
-                break
+                with torch.no_grad():
+                    eps_0_c = backbone.predict(z_t, t, cond)
+                    eps_0_u = backbone.predict(z_t, t, uncond)
+                for w in wrappers.values():
+                    w.enabled = True
+                    w.active_concept_idx = c_idx
+                # The authors never clear the gradients, so each step follows their running sum.
+                with torch.enable_grad():
+                    eps_s_c = backbone.predict(z_t, t, cond)
+                    eps_s_u = backbone.predict(z_t, t, uncond)
+                    delta_ws = [w.delta_weight() for w in wrappers.values()]
+                    loss = compute_sepme_loss(eps_s_c, eps_s_u, eps_0_c, eps_0_u, delta_ws, reg_beta=hp.reg_beta)
+                    loss.backward()
+                opt.step()
+                dir_val = float(((eps_s_c.float() - eps_s_u.float()) * (eps_0_c.float() - eps_0_u.float())).mean().detach())
+                ema_dir = dir_val if step == 0 else 0.9 * ema_dir + 0.1 * dir_val
+                losses.append(float(loss.detach()))
+                if step > 10 and ema_dir < hp.stop_threshold:
+                    logger.info("SepME %r: stop at step %d (ema_dir=%.6f)", concept, step, ema_dir)
+                    break
 
         # Commit combined separable weights Delta W = sum_c P_c B_c into UNet modules
         edited_keys: list[str] = []
@@ -280,6 +261,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
         "metrics": {
             "n_concepts": len(spec.erase),
             "null_ranks": [int(b.shape[0]) for b in bases],
+            "n_steps": len(losses),
             "final_loss": losses[-1] if losses else 0.0,
             "max_rel_edit": round(max_rel_edit, 6),
             "wall_s": round(wall_s, 4),

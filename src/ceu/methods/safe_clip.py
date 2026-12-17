@@ -18,10 +18,11 @@ from typing import Any
 import torch
 import torch.nn.functional as F
 from pydantic import BaseModel, ConfigDict, Field
+from transformers import CLIPTextModel
 
 from ceu.backbones.base import Backbone
 from ceu.ops.lora import attach_peft_lora, merge_and_unload_peft_lora
-from ceu.ops.params import snapshot_parameters_cpu, summarize_parameter_edits
+from ceu.ops.params import load_released_weights, snapshot_parameters_cpu, summarize_parameter_edits
 from ceu.spec import RunSpec
 
 CAPS: dict[str, bool] = {
@@ -56,6 +57,9 @@ class HParams(BaseModel):
             "a portrait of {}",
         ]
     )
+    # Folder with the authors' released text encoder, e.g. aimagelab/safeclip_vit-l_14 (CC-BY-NC-4.0). If set, it is loaded as is: nothing is trained and
+    # erase, anchor and preserve have no effect.
+    pretrained_path: str | None = None
 
 
 def clip_loss_positive(
@@ -144,6 +148,9 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
     """Fine-tune CLIP ``text_encoder`` via Safe-CLIP LoRA objectives and merge weights."""
     if not spec.erase:
         raise ValueError("Safe-CLIP requires at least one erase concept in spec.erase.")
+    if hp.pretrained_path is not None:
+        released = CLIPTextModel.from_pretrained(hp.pretrained_path, torch_dtype=backbone.dtype)
+        return load_released_weights(backbone, backbone.text_encoder, released, "text_encoder")
 
     t0 = time.perf_counter()
     torch.manual_seed(spec.seed)
@@ -181,14 +188,12 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
     )
     if not anchor_list:
         anchor_list = ["a safe neutral scene"]
-    safe_bases = anchor_list + list(spec.preserve)
-    safe_pool = [t.format(s) for s in safe_bases for t in templates]
-    nsfw_pool = [t.format(c) for c in spec.erase for t in templates]
-    bsz = max(4, min(8, len(safe_pool), len(nsfw_pool)))
-    while len(safe_pool) < bsz:
-        safe_pool = safe_pool * 2
-    while len(nsfw_pool) < bsz:
-        nsfw_pool = nsfw_pool * 2
+    # Each unsafe text is redirected to the safe text of its own pair; preserve texts map to themselves.
+    pairs = [(t.format(a), t.format(c)) for t in templates for a in anchor_list for c in spec.erase]
+    pairs += [(t.format(p), t.format(p)) for t in templates for p in spec.preserve]
+    bsz = max(4, min(8, len(pairs)))
+    while len(pairs) < bsz:
+        pairs = pairs * 2
 
     opt = torch.optim.Adam(trainable, lr=float(hp.lr))
     rng = random.Random(spec.seed)
@@ -196,8 +201,9 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
 
     peft_te.train()
     for _step in range(int(hp.iterations)):
-        safe_batch = rng.sample(safe_pool, bsz)
-        nsfw_batch = rng.sample(nsfw_pool, bsz)
+        batch = rng.sample(pairs, bsz)
+        safe_batch = [safe for safe, _ in batch]
+        nsfw_batch = [unsafe for _, unsafe in batch]
 
         with torch.no_grad():
             with peft_te.disable_adapter():

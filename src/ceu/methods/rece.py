@@ -115,9 +115,12 @@ def _run_rece_epochs(
         unique_texts = list(dict.fromkeys(erase_texts + new_texts + retain_texts))
         cond = backbone.encode(unique_texts, grad=False)
         idx_map = {t: i for i, t in enumerate(unique_texts)}
-        erase_embs = [cond.tokens[idx_map[t]].to(torch.float64) for t in erase_texts]
-        new_embs = [cond.tokens[idx_map[t]].to(torch.float64) for t in new_texts]
-        retain_embs = [cond.tokens[idx_map[t]].to(torch.float64) for t in retain_texts]
+        rows = {t: cond.tokens[i].to(torch.float64) for t, i in idx_map.items()}
+        if getattr(backbone, "family", "sd_unet") == "flux_mmdit":
+            rows = {t: uce.last_subject_token(rows[t], cond.mask[i]) for t, i in idx_map.items()}
+        erase_embs = [rows[t] for t in erase_texts]
+        new_embs = [rows[t] for t in new_texts]
+        retain_embs = [rows[t] for t in retain_texts]
     else:
         erase_embs, new_embs, retain_embs = [], [], []
 

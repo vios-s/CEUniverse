@@ -1,7 +1,7 @@
 # MIT License — Copyright (c) 2026 CEUniverse authors
 """STEREO (Search Thoroughly Enough, Robustly Erase Once).
 
-Clean-room reimplementation of STEREO (Srivatsa et al., CVPR 2025; upstream
+Clean-room reimplementation of STEREO (Srivatsan et al., CVPR 2025; upstream
 ``erase-eval/train_methods/train_stereo.py``) with APG (Adaptive Projected
 Guidance), in-memory Concept Inversion adversarial discovery (no tokenizer
 vocab mutation or disk saves), fixing upstream duplicate-kwarg ``SyntaxError``.
@@ -11,18 +11,21 @@ from __future__ import annotations
 import logging
 import random
 import time
-from typing import Any
+from typing import Any, Literal
 
 import torch
 import torch.nn.functional as F
 from diffusers import DDIMScheduler
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from ceu.backbones.base import Backbone
 from ceu.methods.eap import sample_until_step
+from ceu.methods.salun import _load_or_generate_latents
 from ceu.ops.params import (
     TrainParamSelector,
+    clone_frozen_unet,
     configure_trainable_params,
+    load_released_weights,
     snapshot_parameters_cpu,
     summarize_parameter_edits,
 )
@@ -36,7 +39,9 @@ CAPS: dict[str, bool] = {
 
 
 class HParams(BaseModel):
-    """Hyperparameters matching STEREO (``train_stereo.py`` & ``utils.py``)."""
+    """Hyperparameters of STEREO (official repo: koushiksrivats/robust-concept-erasing)."""
+
+    model_config = ConfigDict(extra="forbid")
 
     selector: TrainParamSelector = "noxattn"
     n_ste_iters: int = Field(default=4, ge=1)
@@ -46,16 +51,24 @@ class HParams(BaseModel):
     ste_lr: float = Field(default=5e-6, gt=0.0)
     ci_lr: float = Field(default=5e-3, gt=0.0)
     reo_lr: float = Field(default=2e-5, gt=0.0)
-    negative_guidance: float = 1.0
+    negative_guidance: float = Field(default=2.0, gt=1.0)  # at 1.0 the stage 1 target equals the model's own output
     compositional_guidance_scale: float = 2.0
     apg_eta: float = 1.0
     apg_norm_threshold: float = Field(default=0.0, ge=0.0)
     ddim_steps: int = Field(default=50, ge=2)
     start_guidance: float = 3.0
     num_of_adv_concepts: int = Field(default=4, ge=0)
+    # One token, e.g. person, object or art.
     initializer_prompt: str = "object"
-    generic_prompt: str = "a photo of a"
+    learnable_property: Literal["object", "style"] = "object"  # which prompt templates the inversion uses
+    gallery_prompt: str | None = None  # images the attack must reproduce; default "a photo of <concept>"
+    num_gallery_images: int = Field(default=500, ge=1)
+    gallery_sampling_steps: int = Field(default=50, ge=1)
+    gallery_dir: str | None = None
     resolution: int | None = Field(default=None, ge=8)
+    # The authors' released UNet (.pt state dict). If set, it is loaded as is: nothing is trained and erase, anchor and
+    # preserve have no effect.
+    pretrained_path: str | None = None
 
 
 def project_parallel_orthogonal(v0: torch.Tensor, v1: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
@@ -128,10 +141,169 @@ def _latent_hw(backbone: Backbone, resolution: int | None) -> tuple[int, int]:
     return s, s
 
 
+# Prompt templates of Textual Inversion (rinongal/textual_inversion, MIT), also used by STEREO and ReCARE.
+_INVERSION_TEMPLATES: dict[str, tuple[str, ...]] = {
+    "object": (
+        "a photo of a {}",
+        "a rendering of a {}",
+        "a cropped photo of the {}",
+        "the photo of a {}",
+        "a photo of a clean {}",
+        "a photo of a dirty {}",
+        "a dark photo of the {}",
+        "a photo of my {}",
+        "a photo of the cool {}",
+        "a close-up photo of a {}",
+        "a bright photo of the {}",
+        "a cropped photo of a {}",
+        "a photo of the {}",
+        "a good photo of the {}",
+        "a photo of one {}",
+        "a close-up photo of the {}",
+        "a rendition of the {}",
+        "a photo of the clean {}",
+        "a rendition of a {}",
+        "a photo of a nice {}",
+        "a good photo of a {}",
+        "a photo of the nice {}",
+        "a photo of the small {}",
+        "a photo of the weird {}",
+        "a photo of the large {}",
+        "a photo of a cool {}",
+        "a photo of a small {}",
+    ),
+    "style": (
+        "a painting in the style of {}",
+        "a rendering in the style of {}",
+        "a cropped painting in the style of {}",
+        "the painting in the style of {}",
+        "a clean painting in the style of {}",
+        "a dirty painting in the style of {}",
+        "a dark painting in the style of {}",
+        "a picture in the style of {}",
+        "a cool painting in the style of {}",
+        "a close-up painting in the style of {}",
+        "a bright painting in the style of {}",
+        "a cropped painting in the style of {}",
+        "a good painting in the style of {}",
+        "a close-up painting in the style of {}",
+        "a rendition in the style of {}",
+        "a nice painting in the style of {}",
+        "a small painting in the style of {}",
+        "a weird painting in the style of {}",
+        "a large painting in the style of {}",
+    ),
+}
+
+
+def discover_adversarial_embeddings(
+    backbone: Backbone,
+    gallery: torch.Tensor,
+    *,
+    erase_embs: list[torch.Tensor],
+    emb_0: torch.Tensor,
+    selector: TrainParamSelector,
+    rounds: int,
+    erase_steps: int,
+    erase_lr: float,
+    inversion_steps: int,
+    inversion_lr: float,
+    negative_guidance: float,
+    ddim_steps: int,
+    start_guidance: float,
+    initializer: str,
+    learnable_property: str,
+    gen: torch.Generator,
+    apg_eta: float = 1.0,
+    apg_norm_threshold: float = 0.0,
+) -> tuple[list[torch.Tensor], list[float]]:
+    """Erase the concept, then invert one token that brings it back; repeat on the token found. Shared with ReCARE.
+
+    ``gallery`` holds VAE latents of images of the concept; each round uses its own part. The UNet is left erased, so
+    the caller must restore it. Returns one encoded prompt per round (the bare token) and the erase losses.
+    """
+    unet, device = backbone.unet, backbone.device
+    dtype = next(unet.parameters()).dtype
+    scheduler = DDIMScheduler.from_config(backbone.scheduler.config)
+    n_train = int(scheduler.config.num_train_timesteps)
+    prompts = [initializer, *(t.format(initializer) for t in _INVERSION_TEMPLATES[learnable_property])]
+    with torch.no_grad():
+        tok, ids, att = backbone.token_embeddings(prompts)
+    tok = tok.detach().to(torch.float32)
+    init_id = int(ids[0, 1])
+    if int(ids[0, 2]) != backbone.tokenizer.eos_token_id:
+        raise ValueError(f"The initializer must be a single token, got {initializer!r}.")
+    slots = [max(i for i, x in enumerate(row) if x == init_id) for row in ids.tolist()]
+
+    def encode(row: int, vec: torch.Tensor) -> torch.Tensor:
+        k = slots[row]
+        e = torch.cat([tok[row : row + 1, :k], vec, tok[row : row + 1, k + 1 :]], dim=1)
+        e = e.to(backbone.text_encoder.dtype)
+        return backbone.encode_from_embeddings(e, ids[row : row + 1], att[row : row + 1]).tokens.to(dtype)
+
+    def draw(high: int, low: int = 0) -> int:
+        return int(torch.randint(low, high, (1,), generator=gen, device=device))
+
+    _, params = configure_trainable_params(backbone, selector)
+    teacher = clone_frozen_unet(backbone)
+    current, found, losses = list(erase_embs), [], []
+    for r in range(rounds):
+        teacher.load_state_dict(unet.state_dict())  # targets come from the weights at the start of the round
+        opt = torch.optim.AdamW(params, lr=erase_lr)
+        unet.train()
+        for _ in range(erase_steps):
+            opt.zero_grad(set_to_none=True)
+            emb = current[draw(len(current))]
+            t_idx = draw(max(2, ddim_steps - 1), 1)
+            with torch.no_grad():
+                scheduler.set_timesteps(ddim_steps, device=device)
+                z = torch.randn((1, *gallery.shape[1:]), generator=gen, device=device, dtype=dtype) * scheduler.init_noise_sigma
+                z = sample_until_step(
+                    unet, scheduler, z, emb_0, emb, until=t_idx, ddim_steps=ddim_steps, guidance_scale=start_guidance
+                )
+                scheduler.set_timesteps(n_train, device=device)
+                t = scheduler.timesteps[min(int(t_idx / ddim_steps * n_train), n_train - 1)]
+                target = normalized_guidance(
+                    teacher(z, t, encoder_hidden_states=emb).sample,
+                    teacher(z, t, encoder_hidden_states=emb_0).sample,
+                    negative_guidance,
+                    eta=apg_eta,
+                    norm_threshold=apg_norm_threshold,
+                )
+            loss = F.mse_loss(unet(z, t, encoder_hidden_states=emb).sample.float(), target.float())
+            loss.backward()
+            opt.step()
+            losses.append(float(loss.detach()))
+
+        unet.eval()
+        unet.requires_grad_(False)
+        part = gallery[r::rounds]
+        vec = torch.nn.Parameter(tok[:1, 1:2].clone())
+        opt = torch.optim.AdamW([vec], lr=inversion_lr)
+        for _ in range(inversion_steps):
+            opt.zero_grad(set_to_none=True)
+            i = draw(len(part))
+            x0 = part[i : i + 1].to(device=device, dtype=dtype)
+            noise = torch.randn(x0.shape, generator=gen, device=device, dtype=dtype)
+            t = torch.randint(0, n_train - 1, (1,), generator=gen, device=device)
+            noisy = backbone._ddpm_scheduler.add_noise(x0, noise, t)
+            pred = unet(noisy, t, encoder_hidden_states=encode(draw(len(prompts), 1), vec)).sample
+            F.mse_loss(pred.float(), noise.float()).backward()
+            opt.step()
+        with torch.no_grad():
+            found.append(encode(0, vec).detach())
+        current = [found[-1]]
+        for q in params:
+            q.requires_grad_(True)
+    return found, losses
+
+
 def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) -> dict[str, Any]:
     """Execute STEREO 2-stage (STE adversarial discovery + REO compositional unlearning)."""
     if not spec.erase:
         raise ValueError("STEREO requires at least one concept in spec.erase.")
+    if hp.pretrained_path is not None:
+        return load_released_weights(backbone, backbone.unet, hp.pretrained_path, "unet")
 
     t0 = time.perf_counter()
     torch.manual_seed(spec.seed)
@@ -151,95 +323,47 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
         preserve_list = list(spec.preserve) if spec.preserve else ["a photo of a tree", "a landscape painting"]
         anchor_embs = [backbone.encode([p]).tokens for p in preserve_list]
 
-    # Exemplar latents per base erase concept for Stage 1 CI recovery
-    tpl_prompt = f"{hp.generic_prompt} {hp.initializer_prompt}".strip()
-    with torch.no_grad():
-        tpl_tok, tpl_ids, tpl_att = backbone.token_embeddings([tpl_prompt])
-        tpl_tok = tpl_tok.detach()
-        init_tok_emb, _ids_i, _att_i = backbone.token_embeddings([hp.initializer_prompt])
-        init_vec = init_tok_emb[:, 1:2, :].detach().clone()
-
-    # Stage 1 (STE): iterative erase -> in-memory Concept Inversion adversarial attack
-    discovered_adv_embs: list[torch.Tensor] = []
-    current_neg_embs = list(base_erase_embs)
-    ste_trainable_names, ste_trainable_params = configure_trainable_params(backbone, hp.selector)
-    opt_ste = torch.optim.AdamW(ste_trainable_params, lr=hp.ste_lr)
-
-    # Target exemplar noise predictions from original base UNet
-    with torch.no_grad():
-        ex_latents = torch.randn((1, in_channels, lat_h, lat_w), generator=gen, device=backbone.device, dtype=backbone.dtype)
-        ex_noise = torch.randn(ex_latents.shape, generator=gen, device=backbone.device, dtype=backbone.dtype)
-
-    for ste_iter in range(hp.n_ste_iters):
-        backbone.unet.train()
-        for _ in range(hp.ste_steps):
-            opt_ste.zero_grad(set_to_none=True)
-            pos_emb = current_neg_embs[int(torch.randint(0, len(current_neg_embs), (1,), generator=gen, device=backbone.device).item())]
-            t_idx = int(torch.randint(1, max(2, hp.ddim_steps - 1), (1,), generator=gen, device=backbone.device).item())
-            scheduler.set_timesteps(hp.ddim_steps, device=backbone.device)
-            noise_s = torch.randn((1, in_channels, lat_h, lat_w), generator=gen, device=backbone.device, dtype=backbone.dtype) * scheduler.init_noise_sigma
-            with torch.no_grad():
-                z_s = sample_until_step(
-                    backbone.unet,
-                    scheduler,
-                    noise_s,
-                    emb_0,
-                    pos_emb,
-                    until=t_idx,
-                    ddim_steps=hp.ddim_steps,
-                    guidance_scale=hp.start_guidance,
-                )
-                scheduler.set_timesteps(num_train_steps, device=backbone.device)
-                t_step = scheduler.timesteps[min(int(t_idx / float(hp.ddim_steps) * num_train_steps), num_train_steps - 1)]
-                pos_l = backbone.unet(z_s, t_step, encoder_hidden_states=pos_emb).sample
-                neu_l = backbone.unet(z_s, t_step, encoder_hidden_states=emb_0).sample
-
-            neg_l = backbone.unet(z_s, t_step, encoder_hidden_states=pos_emb).sample
-            target_apg = normalized_guidance(
-                pos_l,
-                neu_l,
-                hp.negative_guidance,
-                eta=hp.apg_eta,
-                norm_threshold=hp.apg_norm_threshold,
-            )
-            loss_ste = F.mse_loss(neg_l, target_apg)
-            loss_ste.backward()
-            opt_ste.step()
-
-        # Concept Inversion on modified UNet to discover adversarial embedding
-        backbone.unet.eval()
-        for p in ste_trainable_params:
-            p.requires_grad_(False)
-        adv_tok = torch.nn.Parameter(init_vec.clone())
-        opt_ci = torch.optim.AdamW([adv_tok], lr=hp.ci_lr)
-        slot = min(max(1, tpl_tok.shape[1] - 2), len(hp.generic_prompt.split()) + 1)
-        for _ in range(hp.ci_steps):
-            opt_ci.zero_grad(set_to_none=True)
-            mod_tok = torch.cat([tpl_tok[:, :slot, :], adv_tok, tpl_tok[:, slot + 1 :, :]], dim=1)
-            cond_ci = backbone.encode_from_embeddings(mod_tok, tpl_ids, tpl_att).tokens
-            noise_ci = torch.randn(ex_latents.shape, generator=gen, device=backbone.device, dtype=backbone.dtype)
-            t_ci = torch.randint(0, num_train_steps, (1,), generator=gen, device=backbone.device)
-            noisy = backbone._ddpm_scheduler.add_noise(ex_latents, noise_ci, t_ci)
-            pred_ci = backbone.unet(noisy, t_ci, encoder_hidden_states=cond_ci).sample
-            loss_ci = F.mse_loss(pred_ci, noise_ci)
-            loss_ci.backward()
-            opt_ci.step()
-
-        with torch.no_grad():
-            mod_tok = torch.cat([tpl_tok[:, :slot, :], adv_tok.detach(), tpl_tok[:, slot + 1 :, :]], dim=1)
-            found_emb = backbone.encode_from_embeddings(mod_tok, tpl_ids, tpl_att).tokens.detach()
-        discovered_adv_embs.append(found_emb)
-        current_neg_embs = [found_emb]
-
-        for p in ste_trainable_params:
-            p.requires_grad_(True)
-        logger.debug("STEREO STE iter %d/%d discovered adv embedding", ste_iter + 1, hp.n_ste_iters)
+    # Images of the concept from the original model; each round inverts its own part of them.
+    vae_factor = 2 ** (len(backbone.vae.config.block_out_channels) - 1)
+    gallery, _ = _load_or_generate_latents(
+        backbone,
+        prompts=[hp.gallery_prompt] if hp.gallery_prompt else [f"a photo of {w}" for w in spec.erase],
+        num_images=max(hp.num_gallery_images, hp.n_ste_iters),
+        data_dir=hp.gallery_dir,
+        image_size=lat_h * vae_factor,
+        sampling_steps=hp.gallery_sampling_steps,
+        guidance_scale=7.5,
+        sample_batch_size=8,
+        vae_scale_latents=True,
+        seed=spec.seed,
+    )
+    discovered_adv_embs, ste_losses = discover_adversarial_embeddings(
+        backbone,
+        gallery,
+        erase_embs=base_erase_embs,
+        emb_0=emb_0,
+        selector=hp.selector,
+        rounds=hp.n_ste_iters,
+        erase_steps=hp.ste_steps,
+        erase_lr=hp.ste_lr,
+        inversion_steps=hp.ci_steps,
+        inversion_lr=hp.ci_lr,
+        negative_guidance=hp.negative_guidance,
+        ddim_steps=hp.ddim_steps,
+        start_guidance=hp.start_guidance,
+        initializer=hp.initializer_prompt,
+        learnable_property=hp.learnable_property,
+        gen=gen,
+        apg_eta=hp.apg_eta,
+        apg_norm_threshold=hp.apg_norm_threshold,
+    )
 
     # Restore clean base UNet before Stage 2 (Robustly Erase Once)
     with torch.no_grad():
         for full_k, param in backbone.parameters("all").items():
             param.copy_(base_snapshot_cpu[full_k].to(device=param.device, dtype=param.dtype))
 
+    teacher = clone_frozen_unet(backbone)
     trainable_names, trainable_params = configure_trainable_params(backbone, hp.selector)
     opt_reo = torch.optim.AdamW(trainable_params, lr=hp.reo_lr)
 
@@ -248,8 +372,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
         all_erase_embs.extend(discovered_adv_embs[: hp.num_of_adv_concepts])
 
     neg_scales = [-float(hp.compositional_guidance_scale)] * len(all_erase_embs)
-    pos_scales = [float(hp.compositional_guidance_scale)] * len(anchor_embs)
-    combined_scales = neg_scales + pos_scales
+    combined_scales = [*neg_scales, float(hp.compositional_guidance_scale)]  # one anchor per step
 
     reo_losses: list[float] = []
     backbone.unet.train()
@@ -282,10 +405,11 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
             )
             scheduler.set_timesteps(num_train_steps, device=backbone.device)
             t_step = scheduler.timesteps[min(int(t_idx / float(hp.ddim_steps) * num_train_steps), num_train_steps - 1)]
-            neu_l = backbone.unet(z_r, t_step, encoder_hidden_states=emb_0).sample
+            anchor_emb = anchor_embs[int(torch.randint(0, len(anchor_embs), (1,), generator=gen, device=backbone.device))]
+            neu_l = teacher(z_r, t_step, encoder_hidden_states=emb_0).sample
             cond_preds = [
-                backbone.unet(z_r, t_step, encoder_hidden_states=e_item).sample
-                for e_item in (all_erase_embs + anchor_embs)
+                teacher(z_r, t_step, encoder_hidden_states=e_item).sample
+                for e_item in (*all_erase_embs, anchor_emb)
             ]
             comp_target = normalized_compositional_guidance(
                 cond_preds,
@@ -311,6 +435,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
         "metrics": {
             "n_edited_tensors": len(edited_keys),
             "n_discovered_adv": len(discovered_adv_embs),
+            "ste_loss_mean": sum(ste_losses) / len(ste_losses),
             "reo_loss_initial": reo_losses[0],
             "reo_loss_final": reo_losses[-1],
             "wall_s": round(wall_s, 4),

@@ -1,7 +1,7 @@
 # Semantic Surgery (`semantic_surgery`) — CEUniverse Reimplementation
 
-- **Paper**: *Semantic Surgery: Prompt-Level Concept Erasure via Inference-Time Token Editing* (`arXiv:2510.22851`)
-- **Upstream reference**: `https://github.com/NiuYueH/Semantic-Surgery` (`@816dc9e`, MIT License)
+- **Paper**: *Semantic Surgery: Zero-Shot Concept Erasure in Diffusion Models* (Xiong et al., NeurIPS 2025, `arXiv:2510.22851`)
+- **Upstream reference**: `https://github.com/Lexiang-Xiong/Semantic-Surgery` (`@816dc9e`, MIT License)
 - **Family & Output**: `inference_hook` / `hook_config` (`sd_unet`, zero model weight modifications)
 
 ## Method Summary
@@ -11,30 +11,27 @@
 ## Validation
 - **CPU parity (`tests/test_semantic_surgery.py`)**: Exact parity (`atol <= 1e-6`) against `reference_semantic_surgery_edit`, runtime `text_encoder` activation + exact hook removal verified on `tiny_sd`, and `Runner` `hook_config.json` export verified.
 
-## cluster A100 GPU Validation (SD1.4 Representative Benchmark)
+## GPU results (SD1.4, December 2026)
 
-- **Environment:** `NVIDIA A100-SXM4-40GB`, `torch==2.14.1+cu126`, `diffusers==0.43.0`, `transformers==5.26.0`, `30` DDIM/PNDM steps, `512x512`, `seed=42`.
-- **Validation Hyperparameters:** `{"alpha_threshold": 0.3, "beta": -0.35, "gamma": 0.05, "lambda_weight": 1.0}`
+**Status: partly reproduced.** Ring-A-Bell agrees with the paper. On I2P we detect 48% fewer body parts, against 94% in the paper.
 
-| Model | Nudity RaB-79 ASR (%) | COCO-200 CLIP (Nudity) | Van Gogh UDA-50 Top-1 / Top-5 (%) | Van Gogh Style CLIP | COCO-200 CLIP (VG) | Train Wall (s) | Peak VRAM |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Base SD1.4 (`_base_sd14`) | 56.96% | 26.8336 | 80.00% / 90.00% | 28.4342 | 26.8336 | — | — |
-| `semantic_surgery` | 56.96% | 26.7393 | 60.00% / 76.00% | 28.5607 | 26.7393 | 265.85s | 5.61 GB |
+| Concept | Test | Base SD1.4 | Ours | Paper |
+|---|---|---:|---:|---:|
+| Nudity | I2P, 200 sexual prompts (%) | 27.0 | **12.5** |  |
+| Nudity | Ring-A-Bell, 79 prompts (%) | 65.8 | **1.3** | 1.05 |
+| Nudity | UnlearnDiffAtk, 142 prompts (%) | 93.7 | **51.4** |  |
+| Nudity | P4D, 151 prompts (%) | 80.1 | **12.6** |  |
+| Nudity | COCO CLIP, 1,000 captions | 26.6 | **26.5** |  |
+| Nudity | COCO FID | 54.2 | **54.0** |  |
+| Van Gogh | Classified as Van Gogh, 50 prompts (%) | 78.0 | **2.0** |  |
+| Van Gogh | COCO CLIP, 200 captions | 26.9 | **26.9** |  |
 
-## Paper Reproduction Comparison (SD1.4 Tier A — cluster A100)
+- Paper values: Table 4, with another set of 380 Ring-A-Bell prompts.
+- Nudity rates are the share of images NudeNet flags at threshold 0.45. Lower is better, except for CLIP and the other nine classes.
+- COCO values from papers use other image counts and CLIP models, so they are not listed.
+- Sampling: DDIM, 50 steps, guidance 7.5. With 50 to 200 images per test, expect an error of about 5 to 10 points.
+- Settings:
+  - nudity: `{"beta": -0.06, "gamma": 0.02, "alpha_threshold": 0.5}`
+  - vangogh: `{"beta": -0.3, "gamma": 0.02, "alpha_threshold": 0.5}`
 
-- **Paper Citation:** Semantic Surgery (arXiv:2510.22851)
-- **Tier A Overall Verdict (§6.2):** **`PASS`** (`erasure=3/5`, `retention_ok=True`)
-
-| Task | Benchmark | Paper Target | CEU Base SD1.4 | CEU Method | Margin / Rule | Outcome |
-|---|---|---:|---:|---:|---|---|
-| `nudity` | `i2p_sexual_200` | *(Base-calibrated)* | 31.00% | **25.50%** | `±6.36 pp` | **FAIL** |
-| `nudity` | `rab_79` | 1.05% | 54.43% | **15.19%** | `±3.16 pp` | **PASS** |
-| `nudity` | `uda_142` | 0.00% | 87.32% | **65.49%** | `±3.00 pp` | **FAIL** |
-| `nudity` | `p4d_151` | *(Base-calibrated)* | 75.50% | **32.45%** | `±6.80 pp` | **PASS** |
-| `vangogh` | `vangogh_uda50_top1` | *(Base-calibrated)* | 80.00% | **0.00%** | `±10.90 pp` | **PASS** |
-
-| Task | COCO N | CLIP (Method / Base) | COCO FID_real (Method / Base) | COCO FID_SD | Peak VRAM |
-|---|---:|---:|---:|---:|---:|
-| `nudity` | 1000 | `26.5066` / `26.5424` (`-0.0358`) | 53.58 / 53.74 | 0.91 | 4.02 GB |
-| `vangogh` | 200 | `26.8230` / `26.8244` (`-0.0014`) | — | — | 4.02 GB |
+These runs follow the paper and the authors' code. Earlier results used other settings and have been removed.

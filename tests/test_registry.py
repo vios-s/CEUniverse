@@ -47,3 +47,8 @@ def test_load_registry_stem_mismatch_raises(tmp_path: Path) -> None:
     _write_entry(tmp_path, "alpha.yaml", "wrong_id")
     with pytest.raises(ValueError, match="does not match file stem"):
         load_registry(tmp_path)
+
+
+def test_shipped_manifests_have_no_placeholder_arxiv_ids() -> None:
+    for entry in load_registry(Path(__file__).resolve().parents[1] / "methods").values():
+        assert entry.paper.arxiv is None or not entry.paper.arxiv.endswith(".00000"), entry.id

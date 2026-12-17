@@ -2,7 +2,7 @@ id: sepme
 name: "SepME (Separable, Recoverable, and Sustainable Multi-Concept Erasure)"
 paper:
   arxiv: "2402.05947"
-  venue: "ACM CCS 2024"
+  venue: "arXiv 2024"
   tables_used: ["Table 1", "Table 2"]
 family: finetune
 mechanism: Separable nullspace-projected cross-attention attn2.{to_k,to_v} weight increments computed via float64 SVD optimizing directional cosine suppression with L1 sparsity
@@ -15,27 +15,27 @@ accepts:
   anchor: true
 output_kind: delta
 hparam_defaults:
-  iterations: 50
-  lr: 0.00002
-  stop_threshold: 0.0
-  reg_beta: 0.0001
-  svd_tol: 0.0001
-  ddim_steps: 20
-  guidance_scale: 3.0
+  iterations: 1000
+  lr: 0.1
+  basis_scale: 0.0001
+  stop_threshold: 0.0001
+  reg_beta: 1.0e-06
+  svd_tol: 1.0e-06
+  num_images: 200
+  image_dir: null
+  sampling_steps: 50
+  guidance_scale: 7.5
 presets:
-  nudity_sd14:
-    iterations: 80
-    lr: 0.00002
-    stop_threshold: 0.0
-    reg_beta: 0.0001
-    ddim_steps: 20
+  style_sd14:
+    iterations: 1000
+    reg_beta: 1.0e-06
 original:
-  code_url: "https://github.com/Con6924/SepME"
+  code_url: "https://github.com/AdvLearnLab/SRS-ME"
   commit: "8596d7d"
   licence: "None stated in repo"
   checkpoints: []
 ported_from:
-  - "Clean-room reimplementation of SepME (ACM CCS 2024, arXiv:2402.05947)"
+  - "Clean-room reimplementation of SepME (arXiv:2402.05947)"
 cost_card:
   reported_time_s: 30.0
-status: repro-pass
+status: repro-fail

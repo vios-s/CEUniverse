@@ -17,7 +17,7 @@ def test_default_registry_resolves_outside_repo(tmp_path: Path, monkeypatch: pyt
     reg_dir = default_registry_dir()
     assert reg_dir.is_dir()
     entries = load_registry(reg_dir)
-    assert len(entries) == 47
+    assert len(entries) == 46
 
 
 def test_packaged_manifests_match_root_methods() -> None:
@@ -52,7 +52,7 @@ def test_non_commercial_guard_blocks_nc_methods_when_env_set(monkeypatch: pytest
     # Commercial MIT/Apache methods remain allowed
     assert get_method_module("uce") is mod_mit
     # Non-commercial methods in ceu.methods_nc raise PermissionError
-    for nc_id in ("mace", "ant"):
+    for nc_id in ("mace", "ant", "trce_stage1", "trce_stage2"):
         with pytest.raises(PermissionError, match="CEU_DISABLE_NC=1"):
             get_method_module(nc_id)
     # Truly unknown methods still raise ModuleNotFoundError

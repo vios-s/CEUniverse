@@ -1,5 +1,5 @@
 # MIT License — Copyright (c) 2026 CEUniverse authors
-"""AEGIS (Adversarial Unlearning with Dynamic Gradient Regularization).
+"""AEGIS (Adversarial Target-Guided Retention-Data-Free Robust Concept Erasure).
 
 Clean-room port of AEGIS (Li et al., ICLR 2026, arXiv:2602.06771; upstream
 ``third_party/AEGIS/train-scripts/AEGIS.py`` — CC-BY-4.0) from CompVis ``ldm``
@@ -19,7 +19,7 @@ from diffusers import DDIMScheduler
 from pydantic import BaseModel, Field
 
 from ceu.backbones.base import Backbone
-from ceu.methods.eap import sample_until_step
+from ceu.methods.eap import rollout_steps, sample_until_step
 from ceu.ops.params import (
     TrainParamSelector,
     clone_frozen_unet,
@@ -44,16 +44,16 @@ class HParams(BaseModel):
     lr: float = Field(default=1e-5, gt=0.0)
     mu: float = Field(default=0.2, ge=0.0)
     w_init: float = Field(default=0.0, ge=0.0)
-    attack_method: Literal["pgd", "fast_at"] = "pgd"
-    adv_prompt_num: int = Field(default=3, ge=1)
-    attack_steps: int = Field(default=10, ge=1)
-    attack_lr: float = Field(default=1e-2, gt=0.0)
-    adv_prompt_update_step: int = Field(default=20, ge=1)
-    warmup_iter: int = Field(default=200, ge=0)
+    attack_method: Literal["pgd", "fast_at"] = "fast_at"
+    adv_prompt_num: int = Field(default=1, ge=1)
+    attack_steps: int = Field(default=1, ge=1)
+    attack_lr: float = Field(default=1e-3, gt=0.0)
+    adv_prompt_update_step: int = Field(default=1, ge=1)
+    warmup_iter: int = Field(default=0, ge=0)
     ddim_steps: int = Field(default=50, ge=2)
     start_guidance: float = 3.0
     negative_guidance: float = 1.0
-    rollout_cfg: bool = False
+    rollout_cfg: bool = True
     resolution: int | None = Field(default=None, ge=8)
 
 
@@ -106,6 +106,49 @@ class DynamicGradientRegularizer:
         return cos_sum / float(count), w_sum / float(count)
 
 
+def _rollout(
+    backbone: Backbone,
+    scheduler: DDIMScheduler,
+    code: torch.Tensor,
+    emb_0: torch.Tensor,
+    cond: torch.Tensor,
+    *,
+    t_enc: int,
+    ddim_steps: int,
+    start_guidance: float,
+    rollout_cfg: bool,
+) -> torch.Tensor:
+    """Denoise ``code`` with the current UNet until ``t_enc`` DDIM steps remain."""
+    until = rollout_steps(t_enc, ddim_steps)
+    if rollout_cfg:
+        return sample_until_step(
+            backbone.unet, scheduler, code, emb_0, cond, until=until, ddim_steps=ddim_steps, guidance_scale=start_guidance
+        )
+    scheduler.set_timesteps(ddim_steps, device=backbone.device)
+    z = code
+    for ts in scheduler.timesteps[:until]:
+        eps = backbone.unet(scheduler.scale_model_input(z, ts), ts, encoder_hidden_states=cond).sample
+        z = scheduler.step(eps, ts, z).prev_sample
+    return z
+
+
+def _sample_training_point(
+    scheduler: DDIMScheduler, ddim_steps: int, shape: tuple[int, int, int, int], backbone: Backbone, gen: torch.Generator
+) -> tuple[int, torch.Tensor, torch.Tensor]:
+    """Draw ``t_enc`` (0 = clean), a DDPM timestep in its bin, and the start noise."""
+    n_train = int(getattr(scheduler.config, "num_train_timesteps", 1000))
+    t_enc = int(torch.randint(0, ddim_steps, (1,), generator=gen, device=backbone.device).item())
+    lo = round((t_enc / float(ddim_steps)) * n_train)
+    hi = min(n_train, max(lo + 1, round(((t_enc + 1) / float(ddim_steps)) * n_train)))
+    t_ddpm = torch.randint(lo, hi, (1,), generator=gen, device=backbone.device)
+    return t_enc, t_ddpm, torch.randn(shape, generator=gen, device=backbone.device, dtype=backbone.dtype)
+
+
+def insert_prefix(base: torch.Tensor, prefix: torch.Tensor) -> torch.Tensor:
+    """Insert ``prefix`` after BOS and shift the prompt right, keeping the sequence length."""
+    return torch.cat([base[:, :1], prefix, base[:, 1 : base.shape[1] - prefix.shape[1]]], dim=1)
+
+
 def aegis_soft_prompt_attack(
     backbone: Backbone,
     unet_orig: nn.Module,
@@ -124,57 +167,57 @@ def aegis_soft_prompt_attack(
     lat_hw: tuple[int, int],
     in_channels: int,
     generator: torch.Generator,
-) -> torch.Tensor:
-    """Optimize prefix soft-prompt embeddings to recover frozen concept score ``e_p``."""
-    base_tok, ids, att_mask = backbone.token_embeddings([concept])
-    k_eff = min(int(adv_prompt_num), max(1, base_tok.shape[1] - 2))
-    adv_prefix = nn.Parameter(
-        torch.randn((1, k_eff, base_tok.shape[-1]), generator=generator, device=base_tok.device, dtype=base_tok.dtype)
-        * 0.02
-    )
-    opt_att = torch.optim.Adam([adv_prefix], lr=attack_lr)
-    num_train_steps = int(getattr(scheduler.config, "num_train_timesteps", 1000))
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Optimize the two AEGIS prefixes and return ``(attacked student prompt, adversarial erasure target)``.
 
+    The student prefix makes the current UNet recover the concept. The target prefix (AET) is pulled towards
+    the concept scores of both the frozen and the current UNet. Each starts from random vocabulary tokens.
+    """
+    vocab_size = len(backbone.tokenizer)
+    base_tok, ids, _mask = backbone.token_embeddings([concept])
+    max_prefix = max(1, base_tok.shape[1] - 2)
+
+    def _init(n_tokens: int) -> nn.Parameter:
+        n = min(n_tokens, max_prefix)
+        new_ids = torch.randint(0, vocab_size, (1, n), generator=generator, device=base_tok.device)
+        table = backbone.text_encoder.get_input_embeddings()
+        return nn.Parameter(table(new_ids).detach().to(base_tok.dtype).clone())
+
+    student, target = _init(1), _init(int(adv_prompt_num))
+    opt = torch.optim.Adam([student, target], lr=attack_lr)
+
+    def _encode(prefix: torch.Tensor) -> torch.Tensor:
+        return backbone.encode_from_embeddings(insert_prefix(base_tok, prefix), ids).tokens
+
+    shape = (1, in_channels, lat_hw[0], lat_hw[1])
     req_unet = [p.requires_grad for p in backbone.unet.parameters()]
     for p in backbone.unet.parameters():
         p.requires_grad_(False)
     try:
         for _ in range(attack_steps):
-            opt_att.zero_grad(set_to_none=True)
-            t_enc = int(torch.randint(0, ddim_steps, (1,), generator=generator, device=backbone.device).item())
-            og_lo = round((t_enc / float(ddim_steps)) * num_train_steps)
-            og_hi = min(num_train_steps, max(og_lo + 1, round(((t_enc + 1) / float(ddim_steps)) * num_train_steps)))
-            t_ddpm = torch.randint(og_lo, og_hi, (1,), generator=generator, device=backbone.device)
-            code = torch.randn((1, in_channels, lat_hw[0], lat_hw[1]), generator=generator, device=backbone.device, dtype=backbone.dtype)
+            t_enc, t_ddpm, code = _sample_training_point(scheduler, ddim_steps, shape, backbone, generator)
             with torch.no_grad():
-                if rollout_cfg:
-                    z = sample_until_step(
-                        backbone.unet, scheduler, code, emb_0, emb_p, until=t_enc, ddim_steps=ddim_steps, guidance_scale=start_guidance
-                    )
-                else:
-                    scheduler.set_timesteps(ddim_steps, device=backbone.device)
-                    z = code
-                    for s_i in range(min(t_enc, len(scheduler.timesteps))):
-                        ts = scheduler.timesteps[s_i]
-                        z = scheduler.step(
-                            backbone.unet(scheduler.scale_model_input(z, ts), ts, encoder_hidden_states=emb_p).sample,
-                            ts,
-                            z,
-                        ).prev_sample
+                z = _rollout(
+                    backbone, scheduler, code, emb_0, emb_p,
+                    t_enc=t_enc, ddim_steps=ddim_steps, start_guidance=start_guidance, rollout_cfg=rollout_cfg,
+                )
                 e_p = unet_orig(z, t_ddpm, encoder_hidden_states=emb_p).sample
+                e_cur = backbone.unet(z, t_ddpm, encoder_hidden_states=emb_p).sample
 
-            mod_tok = torch.cat([base_tok[:, :1, :], adv_prefix, base_tok[:, 1 + k_eff :, :]], dim=1)
-            cond_adv = backbone.encode_from_embeddings(mod_tok, ids, att_mask).tokens
-            e_n = backbone.unet(z, t_ddpm, encoder_hidden_states=cond_adv).sample
-            loss_att = F.mse_loss(e_n, e_p)
-            loss_att.backward()
-            if attack_method == "fast_at" and adv_prefix.grad is not None:
-                adv_prefix.grad.sign_()
-            opt_att.step()
+            e_student = backbone.unet(z, t_ddpm, encoder_hidden_states=_encode(student)).sample
+            e_target = unet_orig(z, t_ddpm, encoder_hidden_states=_encode(target)).sample
+            loss = F.mse_loss(e_student, e_p) + F.mse_loss(e_target, e_p) + F.mse_loss(e_target, e_cur)
+            grads = torch.autograd.grad(loss, [student, target])
+            if attack_method == "fast_at":
+                with torch.no_grad():
+                    for prefix, grad in zip((student, target), grads):
+                        prefix.sub_(attack_lr * grad.sign())
+            else:
+                student.grad, target.grad = grads
+                opt.step()
 
         with torch.no_grad():
-            mod_tok = torch.cat([base_tok[:, :1, :], adv_prefix.detach(), base_tok[:, 1 + k_eff :, :]], dim=1)
-            return backbone.encode_from_embeddings(mod_tok, ids, att_mask).tokens.detach()
+            return _encode(student).detach(), _encode(target).detach()
     finally:
         for p, flag in zip(backbone.unet.parameters(), req_unet):
             p.requires_grad_(flag)
@@ -207,7 +250,6 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
     dgr = DynamicGradientRegularizer(trainable_params, mu=hp.mu, w_init=hp.w_init)
     optimizer = torch.optim.Adam(trainable_params, lr=hp.lr)
     scheduler = DDIMScheduler.from_config(backbone.scheduler.config)
-    num_train_steps = int(getattr(scheduler.config, "num_train_timesteps", 1000))
     lat_h, lat_w = _latent_hw(backbone, hp.resolution)
     in_channels = int(getattr(backbone.unet.config, "in_channels", 4))
 
@@ -216,7 +258,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
         emb_0 = backbone.encode([anchor_str]).tokens
         emb_map = {w: backbone.encode([w]).tokens for w in spec.erase}
 
-    adv_emb_cache: dict[str, torch.Tensor] = {}
+    adv_emb_cache: dict[str, tuple[torch.Tensor, torch.Tensor]] = {}
     loss_history: list[float] = []
     backbone.unet.train()
     logger.info(
@@ -252,35 +294,21 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
                 generator=gen,
             )
 
-        emb_n = adv_emb_cache.get(word, emb_p)
+        # AEGIS attacks both sides: the student prompt and the concept that is erased (AET).
+        emb_n, emb_t = adv_emb_cache.get(word, (emb_p, emb_p))
         optimizer.zero_grad(set_to_none=True)
 
-        t_enc = int(torch.randint(0, hp.ddim_steps, (1,), generator=gen, device=backbone.device).item())
-        og_lo = round((t_enc / float(hp.ddim_steps)) * num_train_steps)
-        og_hi = min(num_train_steps, max(og_lo + 1, round(((t_enc + 1) / float(hp.ddim_steps)) * num_train_steps)))
-        t_ddpm = torch.randint(og_lo, og_hi, (1,), generator=gen, device=backbone.device)
-        code = torch.randn((1, in_channels, lat_h, lat_w), generator=gen, device=backbone.device, dtype=backbone.dtype)
-
+        t_enc, t_ddpm, code = _sample_training_point(scheduler, hp.ddim_steps, (1, in_channels, lat_h, lat_w), backbone, gen)
         with torch.no_grad():
-            if hp.rollout_cfg:
-                z = sample_until_step(
-                    backbone.unet, scheduler, code, emb_0, emb_p, until=t_enc, ddim_steps=hp.ddim_steps, guidance_scale=hp.start_guidance
-                )
-            else:
-                scheduler.set_timesteps(hp.ddim_steps, device=backbone.device)
-                z = code
-                for s_i in range(min(t_enc, len(scheduler.timesteps))):
-                    ts = scheduler.timesteps[s_i]
-                    z = scheduler.step(
-                        backbone.unet(scheduler.scale_model_input(z, ts), ts, encoder_hidden_states=emb_p).sample,
-                        ts,
-                        z,
-                    ).prev_sample
+            z = _rollout(
+                backbone, scheduler, code, emb_0, emb_t,
+                t_enc=t_enc, ddim_steps=hp.ddim_steps, start_guidance=hp.start_guidance, rollout_cfg=hp.rollout_cfg,
+            )
             e_0 = unet_orig(z, t_ddpm, encoder_hidden_states=emb_0).sample
-            e_p = unet_orig(z, t_ddpm, encoder_hidden_states=emb_p).sample
+            e_p = unet_orig(z, t_ddpm, encoder_hidden_states=emb_t).sample
 
         e_n = backbone.unet(z, t_ddpm, encoder_hidden_states=emb_n).sample
-        target = emb_p_target = e_0 - hp.negative_guidance * (e_p - e_0)
+        target = e_0 - hp.negative_guidance * (e_p - e_0)
         loss = F.mse_loss(e_n, target)
         loss.backward()
         _cos, _w_mean = dgr.step(trainable_params)

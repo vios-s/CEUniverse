@@ -1,5 +1,5 @@
 # MIT License — Copyright (c) 2026 CEUniverse authors
-"""CPU tests for SAFREE: orthogonal subspace projection parity, FFT, and hook_config Runner."""
+"""CPU tests for SAFREE: projection parity, step switch, negative prompt and Runner export."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -12,22 +12,46 @@ from ceu.spec import Done, RunSpec
 from reference.safree_reference import reference_safree_project
 
 
-def test_safree_projection_and_fft_parity(fresh_tiny_bb) -> None:
+def test_safree_projection_matches_reference() -> None:
+    torch.manual_seed(4)
+    concepts, masked, hidden = torch.randn(3, 32), torch.randn(6, 32), torch.randn(12, 32)
+    masked[2] *= 3.0  # far from the toxic subspace: a trigger token
+    p_c = safree.span_projector(concepts)
+    out_c, last_c = safree.safree_project(hidden, masked, p_c)
+    out_r, last_r = reference_safree_project(hidden, masked, concepts)
+    assert torch.allclose(out_c.double(), out_r, atol=1e-4)
+    assert last_c == last_r
+    assert not torch.equal(out_c[3], hidden[3])
+    assert torch.equal(out_c[0], hidden[0]) and torch.equal(out_c[7:], hidden[7:])
+
+
+def test_safree_hooks_switch_prompt_and_set_negative(fresh_tiny_bb) -> None:
     bb = fresh_tiny_bb
-    u_c, p_c = safree.build_toxic_subspace(bb, ["cat", "naked person"])
-    assert p_c.shape == (u_c.shape[0], u_c.shape[0])
+    prompt = "a naked person on a cat"
+    original = bb.encode([prompt]).tokens
+    neg = bb.encode(["cat, naked person"]).tokens
+    ids = bb.tokenizer(["cat", "naked person"], padding="max_length", max_length=77, truncation=True, return_tensors="pt").input_ids
+    with torch.no_grad():
+        p_c = safree.span_projector(bb.text_encoder(input_ids=ids).pooler_output)
+    cfg = {**safree.HParams(svf_midpoint=-100.0, svf_max_step=2).model_dump()}  # last projected step = 2
+    safree.install_safree_hooks(bb, cfg, {"P_C": p_c, "neg_cond": neg})
+    enc = bb.encode(["", prompt]).tokens
+    assert torch.equal(enc[0], neg[0])
+    assert not torch.equal(enc[1], original[0])
 
-    # Craft tokens with direct alignment to toxic subspace
-    toks = bb.encode(["cat"]).tokens
-    proj_c, trig_c, svf = safree.safree_project_embeddings(toks, p_c, alpha=0.01)
-    proj_r, trig_r = reference_safree_project(toks, p_c, alpha=0.01)
-    assert trig_c is True and trig_r is True and svf > 0
-    assert torch.allclose(proj_c, proj_r, atol=1e-6)
-    # Orthogonal component in P_C must vanish on projected risky tokens
-    assert float(((proj_c[0, 1:] @ p_c) ** 2).sum().item()) < 1e-6
-
-    fft_out = safree.safree_fft_reattention(torch.randn(1, 16, 8), alpha_fft=0.5)
-    assert fft_out.shape == (1, 16, 8) and torch.isfinite(fft_out).all()
+    seen: list[torch.Tensor] = []
+    probe = bb.unet.register_forward_pre_hook(lambda _m, _a, k: seen.append(k["encoder_hidden_states"]), with_kwargs=True)
+    hw, ch = int(bb.unet.config.sample_size), int(bb.unet.config.in_channels)
+    x = torch.zeros(2, ch, hw, hw)
+    with torch.no_grad():
+        for t in (900, 700, 500, 300, 900):
+            bb.unet(x, torch.tensor(t), encoder_hidden_states=enc)
+    probe.remove()
+    for step, used in enumerate(seen):
+        assert torch.equal(used[0], neg[0])
+        assert torch.equal(used[1], original[0] if step == 3 else enc[1]), step
+    assert safree.remove_safree_hooks(bb) == 2
+    assert torch.equal(bb.encode([prompt]).tokens, original)
 
 
 def test_safree_runner_writes_hook_config_and_zero_weight_diff(
@@ -42,7 +66,7 @@ def test_safree_runner_writes_hook_config_and_zero_weight_diff(
             "seed": 43,
             "device": "cpu",
             "out_dir": str(out_dir),
-            "hparams": {"alpha": 0.01, "enable_fft_reattn": True},
+            "hparams": {"alpha": 0.01},
         }
     )
     done = run_spec(spec)

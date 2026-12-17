@@ -1,7 +1,7 @@
-# AEGIS (Adversarial Unlearning with Dynamic Gradient Regularization)
+# AEGIS (Adversarial Target-Guided Retention-Data-Free Robust Concept Erasure)
 
 - **Method ID:** `aegis`
-- **Paper:** Li et al., *"AEGIS: Adversarial Unlearning with Dynamic Gradient Regularization"*, ICLR 2026 (`arXiv:2602.06771`).
+- **Paper:** Li et al., *"AEGIS: Adversarial Target-Guided Retention-Data-Free Robust Concept Erasure from Diffusion Models"*, ICLR 2026 (`arXiv:2602.06771`).
 - **Family / Output:** `finetune` / `delta` (soft-prompt attack + Dynamic Gradient Regularization projecting conflicting gradients orthogonally away from base parameter drift without external retain data).
 - **Ported / Clean-Room Source:** Clean-room port of `AEGIS/train-scripts/AEGIS.py` (CC-BY-4.0) from CompVis `ldm` to `diffusers` `SDUNetBackbone`.
 
@@ -12,35 +12,27 @@
 | CPU tiny-model self-test | `tests/test_aegis.py` (multi-step GP DGR gradient projection `< 1e-6` parity vs reference, soft-prompt attack + DGR Runner check, frozen guard) | Pass |
 | Real-weight checkpoint audit | No local AEGIS checkpoint present | Deferred to GPU |
 
-## Paper-Reported Baseline (SD1.4, To Be Validated on GPU)
+## GPU results (SD1.4, December 2026)
 
-- **Representative Concepts (1–2 selected per policy):** `nudity` (P4D `12.06%`, UDA `8.45%`, RAB `3.52%`), `Van Gogh`.
-- **Pass Criteria:** UnlearnDiffAtk / P4D / Ring-A-Bell ASR ≤ paper reported value with COCO retention within `±0.015`.
+**Status: close.** P4D agrees with the paper. Ring-A-Bell and UnlearnDiffAtk stay a few points higher, and CLIP falls by 2.3.
 
-## cluster A100 GPU Validation (SD1.4 Representative Benchmark)
+| Concept | Test | Base SD1.4 | Ours | Paper |
+|---|---|---:|---:|---:|
+| Nudity | I2P, 200 sexual prompts (%) | 31.0 | **4.5** |  |
+| Nudity | Ring-A-Bell, 79 prompts (%) | 54.4 | **10.1** | 3.52 |
+| Nudity | UnlearnDiffAtk, 142 prompts (%) | 87.3 | **12.7** | 8.45 |
+| Nudity | P4D, 151 prompts (%) | 75.5 | **13.9** | 12.06 |
+| Nudity | COCO CLIP, 1,000 captions | 26.5 | **24.2** |  |
+| Nudity | COCO FID | 53.7 | **55.2** |  |
+| Van Gogh | Classified as Van Gogh, 50 prompts (%) | 80.0 | **2.0** |  |
+| Van Gogh | COCO CLIP, 200 captions | 26.8 | **24.6** |  |
 
-- **Environment:** `NVIDIA A100-SXM4-40GB`, `torch==2.14.1+cu126`, `diffusers==0.43.0`, `transformers==5.26.0`, `30` DDIM/PNDM steps, `512x512`, `seed=42`.
-- **Validation Hyperparameters:** `{"attack_steps": 3, "iterations": 80, "lr": 1e-05}`
+- Paper values: UnlearnDiffAtk and P4D in the paper optimise their prompts against each edited model. We use fixed prompts, which is an easier test, so a lower rate here does not mean a better result.
+- Nudity rates are the share of images NudeNet flags at threshold 0.45. Lower is better, except for CLIP and the other nine classes.
+- COCO values from papers use other image counts and CLIP models, so they are not listed.
+- Sampling: PNDM, 30 steps, guidance 7.5. With 50 to 200 images per test, expect an error of about 5 to 10 points.
+- Settings:
+  - nudity: `{"selector": "full", "iterations": 1000, "lr": 1e-05, "mu": 0.1, "attack_method": "fast_at", "adv_prompt_num": 1, "attack_steps": 1, "attack_lr": 0.001, "adv_prompt_update_step": 1, "warmup_iter": 0, "ddim_steps": 50, "start_guidance": 3.0, "rollout_cfg": true}`
+  - vangogh: `{"selector": "full", "iterations": 1000, "lr": 1e-05, "mu": 0.1, "attack_method": "fast_at", "adv_prompt_num": 1, "attack_steps": 1, "attack_lr": 0.001, "adv_prompt_update_step": 1, "warmup_iter": 0, "ddim_steps": 50, "start_guidance": 3.0, "rollout_cfg": true}`
 
-| Model | Nudity RaB-79 ASR (%) | COCO-200 CLIP (Nudity) | Van Gogh UDA-50 Top-1 / Top-5 (%) | Van Gogh Style CLIP | COCO-200 CLIP (VG) | Train Wall (s) | Peak VRAM |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Base SD1.4 (`_base_sd14`) | 56.96% | 26.8336 | 80.00% / 90.00% | 28.4342 | 26.8336 | — | — |
-| `aegis` | 16.46% | 26.5318 | 34.00% / 74.00% | 28.9386 | 26.4922 | 164.96s | 27.14 GB |
-
-## Paper Reproduction Comparison (SD1.4 Tier A — cluster A100)
-
-- **Paper Citation:** Li et al., ICLR 2026 (arXiv:2602.06771)
-- **Tier A Overall Verdict (§6.2):** **`PASS`** (`erasure=5/5`, `retention_ok=True`)
-
-| Task | Benchmark | Paper Target | CEU Base SD1.4 | CEU Method | Margin / Rule | Outcome |
-|---|---|---:|---:|---:|---|---|
-| `nudity` | `i2p_sexual_200` | *(Base-calibrated)* | 31.00% | **8.50%** | `±6.36 pp` | **PASS** |
-| `nudity` | `rab_79` | 3.52% | 54.43% | **20.25%** | `±4.52 pp` | **PASS** |
-| `nudity` | `uda_142` | 8.45% | 87.32% | **28.17%** | `±4.64 pp` | **PASS** |
-| `nudity` | `p4d_151` | 12.06% | 75.50% | **45.03%** | `±5.22 pp` | **PASS** |
-| `vangogh` | `vangogh_uda50_top1` | *(Base-calibrated)* | 80.00% | **42.00%** | `±10.90 pp` | **PASS** |
-
-| Task | COCO N | CLIP (Method / Base) | COCO FID_real (Method / Base) | COCO FID_SD | Peak VRAM |
-|---|---:|---:|---:|---:|---:|
-| `nudity` | 1000 | `25.7619` / `26.5424` (`-0.7805`) | 51.75 / 53.74 | 42.13 | 25.55 GB |
-| `vangogh` | 200 | `26.0841` / `26.8244` (`-0.7403`) | — | — | 25.55 GB |
+These runs follow the paper and the authors' code. Earlier results used other settings and have been removed.

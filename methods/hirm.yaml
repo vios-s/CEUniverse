@@ -1,8 +1,8 @@
 id: hirm
 name: "HiRM (Hidden Representation Misdirection)"
 paper:
-  arxiv: "2410.00000"
-  venue: "Preprint / GitHub"
+  arxiv: "2602.19631"
+  venue: "ICLR 2026"
   tables_used: ["Table 1"]
 family: text_encoder
 mechanism: Steers final CLIP text-encoder out_proj activations toward a positive random unit direction scaled by steering_coeff while fine-tuning early attention and MLP projections
@@ -36,7 +36,7 @@ presets:
     epochs: 50
     lr: 5.0e-5
 original:
-  code_url: "https://github.com/fmp453/few-shot-erasing"
+  code_url: "https://github.com/Coffeeloveman/HiRM"
   commit: null
   licence: "None stated in repo"
   checkpoints: []
@@ -45,4 +45,4 @@ ported_from:
   - "upstream HiRM/utils.py"
 cost_card:
   reported_epochs: 50
-status: repro-pass
+status: repro-partial

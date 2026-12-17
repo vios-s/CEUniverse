@@ -17,11 +17,11 @@ output_kind: lora
 hparam_defaults:
   rank: 128
   iterations: 500
-  lr: 3.0e-4
+  lr: 0.0003
   advrs_iters: 50
   advrs_lr: 0.1
   advrs_weight_decay: 0.1
-  num_advrs_prompts: 4
+  num_advrs_prompts: 16
   concept_reg_weight: 0.1
   mask_thres: 0.1
   ddim_steps: 50
@@ -29,13 +29,8 @@ hparam_defaults:
   negative_guidance: 1.0
   resolution: null
 presets:
-  nudity_sd14:
-    rank: 128
+  sd14:
     iterations: 500
-    lr: 3.0e-4
-    advrs_iters: 50
-    concept_reg_weight: 0.1
-    resolution: 512
 original:
   code_url: "https://github.com/jasper0314-huang/Receler"
   commit: null

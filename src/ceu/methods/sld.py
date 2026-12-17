@@ -27,7 +27,7 @@ CAPS: dict[str, bool] = {
 }
 
 SLD_PRESETS: dict[str, tuple[float, int, float, float, float]] = {
-    "weak": (150.0, 15, 0.0, 0.0, 0.0),
+    "weak": (200.0, 15, 0.0, 0.0, 0.0),
     "medium": (1000.0, 10, 0.01, 0.3, 0.4),
     "strong": (2000.0, 7, 0.025, 0.5, 0.7),
     "max": (5000.0, 0, 1.0, 0.5, 0.7),

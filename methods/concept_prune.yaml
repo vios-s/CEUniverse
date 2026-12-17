@@ -11,23 +11,29 @@ backbones:
   sdxl: planned
 accepts:
   multi_erase: true
-  preserve: true
+  preserve: false
   anchor: true
 output_kind: delta
 hparam_defaults:
   num_timesteps: 10
-  skill_ratio: 0.01
-  select_steps: 5
-  seed_samples: 2
+  sampling_steps: 50
+  skill_ratio: 0.02
+  select_steps: 1
   guidance_scale: 7.5
+  concept_type: object
 presets:
   nudity_sd14:
-    num_timesteps: 10
     skill_ratio: 0.01
-    select_steps: 5
-    seed_samples: 2
+    num_timesteps: 9
+    concept_type: pairs
+  object_sd15:
+    skill_ratio: 0.02
+    concept_type: object
+  style_sd15:
+    skill_ratio: 0.02
+    concept_type: style
 original:
-  code_url: "https://github.com/roychavhan/ConceptPrune"
+  code_url: "https://github.com/ruchikachavhan/concept-prune"
   commit: "72927d9"
   licence: "None stated in repo"
   checkpoints: []
@@ -35,4 +41,4 @@ ported_from:
   - "Clean-room reimplementation of ConceptPrune (arXiv:2405.19237)"
 cost_card:
   reported_time_s: 15.0
-status: repro-pass
+status: repro-partial

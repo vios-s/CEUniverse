@@ -7,10 +7,10 @@ from pathlib import Path
 from typing import Any
 
 import torch
-import torch.nn as nn
 from safetensors.torch import load_file
 
 from ceu.backbones.base import Backbone
+from ceu.registry import get_method_module
 
 
 def _load_json(path: Path) -> dict[str, Any]:
@@ -50,88 +50,9 @@ def _attach_adavd(backbone: Backbone, cfg: dict[str, Any], tensors: dict[str, to
 
 
 def _attach_safree(backbone: Backbone, cfg: dict[str, Any], tensors: dict[str, torch.Tensor]) -> None:
-    from ceu.methods.safree import SAFREEAttnProcessor
+    from ceu.methods.safree import install_safree_hooks
 
-    p_c = tensors["P_C"].to(device=backbone.device)
-    target_layers = set(cfg.get("layers", []))
-    installed = 0
-    for name, mod in backbone.unet.named_modules():
-        if (name in target_layers or (not target_layers and name.endswith("attn2"))) and hasattr(mod, "set_processor"):
-            mod.set_processor(
-                SAFREEAttnProcessor(
-                    p_c,
-                    alpha=float(cfg["alpha"]),
-                    svf_beta=float(cfg["svf_beta"]),
-                    total_steps=int(cfg["total_steps"]),
-                    enable_fft_reattn=bool(cfg["enable_fft_reattn"]),
-                    alpha_fft=float(cfg["alpha_fft"]),
-                )
-            )
-            installed += 1
-    if installed == 0:
-        raise RuntimeError(f"SAFREE reload matched 0 UNet attn2 modules (expected {len(target_layers)}).")
-
-
-def _attach_mce(backbone: Backbone, cfg: dict[str, Any], tensors: dict[str, torch.Tensor]) -> None:
-    from ceu.methods.mce import MCEHookBank
-
-    existing = getattr(backbone, "_mce_hook_bank", None)
-    if existing is not None and hasattr(existing, "detach"):
-        existing.detach()
-
-    layers: list[str] = list(cfg["layers"])
-    layer_map = {name: mod for name, mod in backbone.unet.named_modules()}
-    missing = [n for n in layers if n not in layer_map]
-    if missing:
-        raise RuntimeError(f"MCE reload missing UNet layers: {missing[:5]}")
-
-    bank = MCEHookBank(
-        backbone.unet,
-        target_suffixes=layers,
-        masking=cfg.get("masking", "hard_discrete"),
-    )
-    # Exact layer-name filter in case one saved layer name is a suffix of another module name.
-    layer_set = set(layers)
-    kept_indices = [i for i, n in enumerate(bank.layer_names) if n in layer_set]
-    if [bank.layer_names[i] for i in kept_indices] != layers:
-        idx_by_name = {n: i for i, n in enumerate(bank.layer_names)}
-        kept_indices = [idx_by_name[n] for n in layers]
-    bank.lambs = nn.ParameterList([bank.lambs[i] for i in kept_indices])
-    bank.layer_names = [bank.layer_names[i] for i in kept_indices]
-    bank._targets = [bank._targets[i] for i in kept_indices]
-
-    bank.eval_mode = True
-    bank.binary_masks = [
-        tensors[name.replace(".", "_")].detach().to(device=backbone.device, dtype=backbone.dtype).clone()
-        for name in bank.layer_names
-    ]
-    bank.attach()
-    setattr(backbone, "_mce_hook_bank", bank)
-
-
-def _attach_concept_steerers(backbone: Backbone, cfg: dict[str, Any], tensors: dict[str, torch.Tensor]) -> None:
-    from ceu.methods.concept_steerers import _make_steering_hook, _resolve_hook_target
-
-    existing = getattr(backbone.text_encoder, "_ceu_concept_steerer_hooks", None)
-    if existing:
-        for h in existing:
-            h.remove()
-        existing.clear()
-
-    delta_c = tensors["steering_delta"].to(device=backbone.device)
-    _layer_name, hook_module = _resolve_hook_target(backbone, int(cfg["target_layer_idx"]))
-    handle = hook_module.register_forward_hook(
-        _make_steering_hook(
-            delta_c,
-            steer_lambda=float(cfg["steer_lambda"]),
-            skip_bos=bool(cfg.get("skip_bos", True)),
-        )
-    )
-    hooks = getattr(backbone.text_encoder, "_ceu_concept_steerer_hooks", None)
-    if hooks is None:
-        hooks = []
-        setattr(backbone.text_encoder, "_ceu_concept_steerer_hooks", hooks)
-    hooks.append(handle)
+    install_safree_hooks(backbone, cfg, tensors)
 
 
 def _attach_tokenerase(backbone: Backbone, cfg: dict[str, Any], tensors: dict[str, torch.Tensor]) -> None:
@@ -163,55 +84,20 @@ def _attach_sld(backbone: Backbone, cfg: dict[str, Any], tensors: dict[str, torc
 
 
 def _attach_trasce(backbone: Backbone, cfg: dict[str, Any], tensors: dict[str, torch.Tensor]) -> None:
-    from ceu.methods.trasce import _make_trasce_unet_hook, remove_trasce_hooks
+    from ceu.methods.trasce import install_trasce_hooks
 
-    remove_trasce_hooks(backbone)
-    neg_cond = tensors["neg_cond"].to(device=backbone.device)
-    hook_kwargs: dict[str, Any] = {
-        "guidance_loss_scale": float(cfg["guidance_loss_scale"]),
-        "discrepancy_scale": float(cfg["discrepancy_scale"]),
-        "sigma": float(cfg["sigma"]),
-        "warmup_steps": int(cfg["warmup_steps"]),
-        "end_step": int(cfg["end_step"]),
-    }
-    if "use_negative_cfg" in cfg:
-        hook_kwargs["use_negative_cfg"] = bool(cfg["use_negative_cfg"])
-    handle = backbone.unet.register_forward_hook(
-        _make_trasce_unet_hook(neg_cond, **hook_kwargs),
-        with_kwargs=True,
-    )
-    setattr(backbone, "_trasce_hook_handle", handle)
-    setattr(backbone.unet, "_ceu_trasce_hook_handle", handle)
+    install_trasce_hooks(backbone, cfg, tensors["neg_cond"])
 
 
 def _attach_semantic_surgery(backbone: Backbone, cfg: dict[str, Any], tensors: dict[str, torch.Tensor]) -> None:
-    from ceu.methods.semantic_surgery import _make_semantic_surgery_hook, remove_semantic_surgery_hooks
+    from ceu.methods.semantic_surgery import install_semantic_surgery_hook
 
-    remove_semantic_surgery_hooks(backbone)
-    d_concepts = tensors["d_concepts"].to(device=backbone.device)
-    u_concepts = tensors["u_concepts"].to(device=backbone.device)
-    eos_token_id = getattr(backbone.tokenizer, "eos_token_id", None) if backbone.tokenizer is not None else None
-    handle = backbone.text_encoder.register_forward_hook(
-        _make_semantic_surgery_hook(
-            d_concepts,
-            u_concepts,
-            eos_token_id=int(eos_token_id) if eos_token_id is not None else None,
-            beta=float(cfg["beta"]),
-            gamma=float(cfg["gamma"]),
-            alpha_threshold=float(cfg["alpha_threshold"]),
-            lambda_weight=float(cfg["lambda_weight"]),
-        ),
-        with_kwargs=True,
-    )
-    setattr(backbone, "_semantic_surgery_hook_handle", handle)
-    setattr(backbone.text_encoder, "_ceu_semantic_surgery_hook_handle", handle)
+    install_semantic_surgery_hook(backbone, cfg, tensors["d_concepts"].to(device=backbone.device))
 
 
 _HOOK_ATTACHERS = {
     "adavd": _attach_adavd,
     "safree": _attach_safree,
-    "mce": _attach_mce,
-    "concept_steerers": _attach_concept_steerers,
     "tokenerase": _attach_tokenerase,
     "sld": _attach_sld,
     "trasce": _attach_trasce,
@@ -241,45 +127,6 @@ def _attach_cpe(backbone: Backbone, cfg: dict[str, Any], state: dict[str, torch.
     setattr(backbone, "_cpe_network", network)
 
 
-def _attach_gloce(backbone: Backbone, cfg: dict[str, Any], state: dict[str, torch.Tensor]) -> None:
-    from ceu.methods.gloce import GLoCELayerOutProp, find_gloce_target_modules
-
-    existing = getattr(backbone, "_gloce_layers", None)
-    if existing is not None:
-        for layer in existing:
-            if hasattr(layer, "detach"):
-                layer.detach()
-
-    layers = nn.ModuleList()
-    matched = find_gloce_target_modules(backbone.unet, cfg["scope"])
-    for name, mod in matched:
-        kwargs: dict[str, Any] = {
-            "gate_rank": int(cfg["gate_rank"]),
-            "update_rank": int(cfg["update_rank"]),
-            "degen_rank": int(cfg["degen_rank"]),
-            "n_concepts": 1,
-            "eta": float(cfg.get("eta", 1.0)),
-            "apply_after_step": int(cfg.get("apply_after_step", 0)),
-            "use_gate": bool(cfg.get("use_gate", True)),
-        }
-        if "skip_bos" in cfg:
-            kwargs["skip_bos"] = bool(cfg["skip_bos"])
-        layer = GLoCELayerOutProp(
-            f"lora_gloce_{name}".replace(".", "_"),
-            mod,
-            **kwargs,
-        )
-        layers.append(layer)
-
-    layers.load_state_dict(state, strict=True)
-    layers.to(device=backbone.device, dtype=backbone.dtype)
-    layers.eval()
-    for layer in layers:
-        layer.enabled = True
-        layer.attach()
-    setattr(backbone, "_gloce_layers", layers)
-
-
 def _attach_receler(backbone: Backbone, cfg: dict[str, Any], state: dict[str, torch.Tensor]) -> None:
     from ceu.methods.receler import RecelerEraserBank
 
@@ -297,9 +144,21 @@ def _attach_receler(backbone: Backbone, cfg: dict[str, Any], state: dict[str, to
 
 _GATED_LORA_ATTACHERS = {
     "cpe": _attach_cpe,
-    "gloce": _attach_gloce,
     "receler": _attach_receler,
 }
+
+
+def _resolve_attacher(builtin: dict[str, Any], method: Any, cfg_path: Path) -> Any:
+    """Built-in attacher, else the method module's own ``attach(backbone, cfg, tensors)``."""
+    if method in builtin:
+        return builtin[method]
+    try:
+        attacher = getattr(get_method_module(str(method)), "attach", None)
+    except ModuleNotFoundError as exc:
+        raise ValueError(f"cannot reload {cfg_path}: method {method!r} is unavailable ({exc})") from exc
+    if attacher is None:
+        raise ValueError(f"cannot reload {cfg_path}: method {method!r} defines no attach(backbone, cfg, tensors)")
+    return attacher
 
 
 def attach_saved_artifact(
@@ -314,33 +173,29 @@ def attach_saved_artifact(
         raise FileNotFoundError(f"Artifact directory does not exist: {art_dir}")
 
     delta_json = art_dir / "delta.json"
-    if delta_json.is_file():
+    hook_cfg_path = art_dir / "hook_config.json"
+    has_delta = delta_json.is_file()
+    if has_delta:
         backbone.load_delta(art_dir, strict_base=strict_base)
+    if has_delta and not hook_cfg_path.is_file():
         done_path = art_dir / "DONE.json"
         method = _load_json(done_path).get("method") if done_path.is_file() else None
         return {"kind": "delta", "method": method}
 
-    hook_cfg_path = art_dir / "hook_config.json"
     if hook_cfg_path.is_file():
         cfg = _load_json(hook_cfg_path)
         method = cfg.get("method")
-        attacher = _HOOK_ATTACHERS.get(str(method))
-        if attacher is None:
-            raise ValueError(f"Unsupported hook_config method {method!r} in {hook_cfg_path}")
+        attacher = _resolve_attacher(_HOOK_ATTACHERS, method, hook_cfg_path)
         tensors_path = art_dir / "hook_tensors.safetensors"
         tensors = load_file(str(tensors_path), device="cpu") if tensors_path.is_file() else {}
         attacher(backbone, cfg, tensors)
-        return {"kind": "hook_config", "method": method}
+        return {"kind": "delta+hook_config" if has_delta else "hook_config", "method": method}
 
     lora_cfg_path = art_dir / "lora_adapter" / "adapter_config.json"
     if lora_cfg_path.is_file():
         cfg = _load_json(lora_cfg_path)
         method = cfg.get("method")
-        attacher = _GATED_LORA_ATTACHERS.get(str(method))
-        if attacher is None:
-            raise ValueError(
-                f"Unsupported unmerged lora_adapter method {method!r} in {lora_cfg_path}"
-            )
+        attacher = _resolve_attacher(_GATED_LORA_ATTACHERS, method, lora_cfg_path)
         state = load_file(str(art_dir / "lora_adapter" / "adapter_model.safetensors"), device="cpu")
         attacher(backbone, cfg, state)
         return {"kind": "gated_lora", "method": method}

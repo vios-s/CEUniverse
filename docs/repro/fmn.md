@@ -1,7 +1,7 @@
 # FMN (Forget-Me-Not)
 
 - **Method ID:** `fmn`
-- **Paper:** Zhang et al., *"Forget-Me-Not: Learning to Forget in Text-to-Image Diffusion Models"*, CVPRW 2024 (`arXiv:2305.08391`).
+- **Paper:** Zhang et al., *"Forget-Me-Not: Learning to Forget in Text-to-Image Diffusion Models"*, CVPRW 2024 (`arXiv:2303.17591`).
 - **Family / Output:** `finetune` / `delta` (cross-attention resteering minimizing the L2 norm of `attn2` attention probabilities on target concept tokens; optional in-memory TI stage without modifying tokenizer vocabulary).
 - **Ported / Clean-Room Source:** Reimplemented cleanly from `fmp453/erase-eval/train_methods/train_fmn.py` and `utils_fmn.py`, using `ceu.ops.attention.capture_differentiable_attention` and fixing two upstream bugs (`max_train_steps` / `lr_scheduler` `UnboundLocalError`, and un-incremented `global_step` infinite loop).
 
@@ -12,32 +12,25 @@
 | CPU tiny-model self-test | `tests/test_fmn.py` (attention norm loss + `attn2` gradient parity `< 1e-6` vs reference controller, `use_ti=False/True` Runner checks) | Pass |
 | Real-weight checkpoint audit | No reference FMN checkpoint present locally | Deferred to GPU |
 
-## Paper-Reported Baseline (SD1.4, To Be Validated on GPU)
+## GPU results (SD1.4, December 2026)
 
-- **Representative Concepts (1–2 selected per policy):** `nudity` / `van gogh`.
-- **Pass Criteria:** Concept erasure accuracy / ASR ≤ paper reported baseline with COCO retention within `±0.02`.
+**Status: partly reproduced.** Van Gogh is close to the reported value. Tench is hardly erased.
 
-## cluster A100 GPU Validation (SD1.4 Representative Benchmark)
+| Concept | Test | Base SD1.4 | Ours | Paper |
+|---|---|---:|---:|---:|
+| Van Gogh | Classified as Van Gogh, 50 prompts (%) | 80.0 | **14.0** | 10 |
+| Van Gogh | COCO CLIP, 200 captions | 26.8 | **26.4** |  |
+| Tench | Tench recognised (%) | 74.0 | **70.0** | 42 |
+| Tench | Other nine classes recognised (%) | 76.0 | **70.7** |  |
+| Tench | COCO CLIP, 1,000 captions | 26.5 | **26.1** |  |
+| Tench | COCO FID | 53.7 | **53.5** |  |
 
-- **Environment:** `NVIDIA A100-SXM4-40GB`, `torch==2.14.1+cu126`, `diffusers==0.43.0`, `transformers==5.26.0`, `30` DDIM/PNDM steps, `512x512`, `seed=42`.
-- **Validation Hyperparameters:** `{"attn_steps": 35, "lr": 2e-05, "use_ti": false}`
+- Paper values: Rows without attack in the UnlearnDiffAtk paper.
+- Nudity rates are the share of images NudeNet flags at threshold 0.45. Lower is better, except for CLIP and the other nine classes.
+- COCO values from papers use other image counts and CLIP models, so they are not listed.
+- Sampling: PNDM, 30 steps, guidance 7.5. With 50 to 200 images per test, expect an error of about 5 to 10 points.
+- Settings:
+  - vangogh: `{"prompt_templates": ["a photo in the style of {}"]}`
+  - imagenette_tench: the defaults
 
-| Model | Nudity RaB-79 ASR (%) | COCO-200 CLIP (Nudity) | Van Gogh UDA-50 Top-1 / Top-5 (%) | Van Gogh Style CLIP | COCO-200 CLIP (VG) | Train Wall (s) | Peak VRAM |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Base SD1.4 (`_base_sd14`) | 56.96% | 26.8336 | 80.00% / 90.00% | 28.4342 | 26.8336 | — | — |
-| `fmn` | 72.15% | 26.5213 | 0.00% / 28.00% | 22.1495 | 26.2839 | 26.52s | 7.56 GB |
-
-## Paper Reproduction Comparison (SD1.4 Tier A — cluster A100)
-
-- **Paper Citation:** Zhang et al., CVPRW 2024 (arXiv:2305.08391)
-- **Tier A Overall Verdict (§6.2):** **`PASS`** (`erasure=2/2`, `retention_ok=True`)
-
-| Task | Benchmark | Paper Target | CEU Base SD1.4 | CEU Method | Margin / Rule | Outcome |
-|---|---|---:|---:|---:|---|---|
-| `imagenette_tench` | `imagenette_erased_acc` | 57.46% | 74.00% | **60.00%** | `±13.22 pp` | **PASS** |
-| `vangogh` | `vangogh_uda50_top1` | *(Base-calibrated)* | 80.00% | **0.00%** | `±10.90 pp` | **PASS** |
-
-| Task | COCO N | CLIP (Method / Base) | COCO FID_real (Method / Base) | COCO FID_SD | Peak VRAM |
-|---|---:|---:|---:|---:|---:|
-| `imagenette_tench` | 1000 | `26.4191` / `26.5424` (`-0.1233`) | 53.13 / 53.74 | 27.43 | 5.97 GB |
-| `vangogh` | 200 | `26.3018` / `26.8244` (`-0.5226`) | — | — | 5.97 GB |
+These runs follow the paper and the authors' code. Earlier results used other settings and have been removed.

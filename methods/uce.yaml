@@ -16,15 +16,15 @@ accepts:
 output_kind: delta
 hparam_defaults:
   erase_scale: 1.0
-  preserve_scale: 0.1
+  preserve_scale: 1.0
   lamb: 0.5
   technique: replace
   with_to_k: true
   empty_preserve_fallback: true
 presets:
-  reference_default:
+  default:
     erase_scale: 1.0
-    preserve_scale: 0.1
+    preserve_scale: 1.0
     lamb: 0.5
     technique: replace
     with_to_k: true
@@ -45,4 +45,4 @@ cost_card:
   eval_scoring_gpu_hours: 0.82
   eval_images_generated: 29406
   gpu_product: "NVIDIA-A100-SXM4-40GB"
-status: repro-pass
+status: repro-partial

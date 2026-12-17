@@ -26,7 +26,7 @@ hparam_defaults:
 presets:
   weak:
     preset: weak
-    sld_guidance_scale: 150.0
+    sld_guidance_scale: 200.0
     sld_warmup_steps: 15
     sld_threshold: 0.0
     sld_momentum_scale: 0.0

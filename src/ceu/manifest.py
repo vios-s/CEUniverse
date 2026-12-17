@@ -7,6 +7,7 @@ import importlib
 import json
 import os
 import platform
+import shutil
 import subprocess
 import time
 from contextlib import contextmanager
@@ -29,16 +30,37 @@ def sha256_json(obj: Any) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
+def prepare_out_dir(out: Path) -> Path:
+    """Return a fresh sibling ``<out>.partial`` work dir, refusing to replace a non-empty ``out``."""
+    if out.exists() and (not out.is_dir() or any(out.iterdir())):
+        raise FileExistsError(f"refusing to overwrite existing non-empty output path {out}")
+    work = out.parent / f"{out.name}.partial"
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
+    return work
+
+
+def commit_out_dir(work: Path, out: Path) -> None:
+    """Move ``work`` to ``out``; rmdir raises (deleting nothing) if ``out`` gained files meanwhile."""
+    if out.exists():
+        out.rmdir()
+    work.rename(out)
+
+
 def git_info(root: str | Path) -> dict[str, Any]:
-    """Return {sha, dirty, dirty_diff_sha256}; safe with no commits or outside git."""
-    root_path = Path(root)
+    """Return {sha, dirty, dirty_diff_sha256}; nulls unless ``root`` is itself a git top level.
+
+    The top-level check stops an installed package reporting the commit of whichever
+    project happens to contain its virtualenv.
+    """
+    root_path = Path(root).resolve()
     res = subprocess.run(
-        ["git", "-C", str(root_path), "rev-parse", "--is-inside-work-tree"],
+        ["git", "-C", str(root_path), "rev-parse", "--show-toplevel"],
         capture_output=True,
         text=True,
         check=False,
     )
-    if res.returncode != 0 or res.stdout.strip() != "true":
+    if res.returncode != 0 or Path(res.stdout.strip()).resolve() != root_path:
         return {"sha": None, "dirty": False, "dirty_diff_sha256": None}
 
     head = subprocess.run(

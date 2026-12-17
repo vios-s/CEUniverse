@@ -2,7 +2,7 @@
 """FMN (Forget-Me-Not: Learning to Forget in Text-to-Image Diffusion Models).
 
 Clean-room reimplementation of FMN (Zhang et al., CVPRW 2024; upstream
-``erase-eval/train_methods/train_fmn.py`` & ``utils_fmn.py``) using
+``SHI-Labs/Forget-Me-Not/src/train_attn.py``) using
 ``capture_differentiable_attention`` without disk checkpoints, tokenizer vocab
 resizing, or upstream ``UnboundLocalError``/infinite-loop bugs.
 """
@@ -19,6 +19,7 @@ from diffusers import DDPMScheduler
 from pydantic import BaseModel, Field
 
 from ceu.backbones.base import Backbone
+from ceu.methods.salun import _load_or_generate_latents
 from ceu.ops.attention import capture_differentiable_attention
 from ceu.ops.params import (
     TrainParamSelector,
@@ -34,32 +35,30 @@ CAPS: dict[str, bool] = {
     "anchor": False,
 }
 
-DEFAULT_OBJECT_TEMPLATES: tuple[str, ...] = (
-    "a photo of {}",
-    "a rendering of {}",
-    "an image of {}",
-    "a cropped photo of {}",
-)
-
 
 class HParams(BaseModel):
-    """Hyperparameters matching FMN (``train_fmn.py`` & ``utils_fmn.py``)."""
+    """Defaults of the authors' ``configs/attn.yaml``, except ``use_ti``."""
 
-    only_optimize_ca: bool = True
-    selector: TrainParamSelector = "xattn"
+    only_optimize_ca: bool = False
+    selector: TrainParamSelector = "full"
     lr: float = Field(default=2e-6, gt=0.0)
-    weight_decay: float = Field(default=0.0, ge=0.0)
+    weight_decay: float = Field(default=0.01, ge=0.0)
     attn_steps: int = Field(default=35, ge=1)
-    max_grad_norm: float = Field(default=1.0, ge=0.0)
+    # The authors' clip call gets an iterator that is already used up, so their runs are not clipped.
+    max_grad_norm: float = Field(default=0.0, ge=0.0)
+    use_pooler: bool = True  # also push down the attention on every end-of-text position
     use_ti: bool = False
     ti_steps: int = Field(default=20, ge=1)
     ti_lr: float = Field(default=1e-3, gt=0.0)
     ti_weight_decay: float = Field(default=0.1, ge=0.0)
     n_ti_tokens: int = Field(default=4, ge=1)
-    exemplar_ddim_steps: int = Field(default=8, ge=1)
-    exemplar_guidance_scale: float = 5.0
+    # About ten images of the concept; generated unless image_dir is set.
+    num_images: int = Field(default=10, ge=1)
+    image_dir: str | None = None
+    exemplar_ddim_steps: int = Field(default=50, ge=1)
+    exemplar_guidance_scale: float = 7.5
     resolution: int | None = Field(default=None, ge=8)
-    prompt_templates: list[str] = Field(default_factory=lambda: list(DEFAULT_OBJECT_TEMPLATES))
+    prompt_templates: list[str] = Field(default=["a photo of {}"], min_length=1)  # style: "a photo in the style of {}"
 
 
 def find_concept_token_mask(tokenizer: Any, prompt: str, concept: str) -> torch.BoolTensor:
@@ -143,41 +142,38 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
 
     noise_scheduler = DDPMScheduler.from_config(backbone.scheduler.config)
     num_train_steps = int(getattr(noise_scheduler.config, "num_train_timesteps", 1000))
-    lat_h, lat_w = _latent_hw(backbone, hp.resolution)
-    in_channels = int(getattr(backbone.unet.config, "in_channels", 4))
+    lat_h, _ = _latent_hw(backbone, hp.resolution)
+    image_size = lat_h * 2 ** (len(backbone.vae.config.block_out_channels) - 1)
+    eos_id = backbone.tokenizer.eos_token_id
 
-    # Build paired (prompt, emb, mask, exemplar_latent, tok_embeds, tok_ids, tok_att_mask) entries
+    def _pick(images: torch.Tensor) -> torch.Tensor:
+        i = int(torch.randint(0, len(images), (1,), generator=gen, device=backbone.device))
+        return images[i : i + 1].to(device=backbone.device, dtype=backbone.dtype)
+
+    # Build paired (prompt, emb, mask, image_latents, tok_embeds, tok_ids, tok_att_mask) entries
     pairs: list[tuple[str, torch.Tensor, torch.BoolTensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]] = []
     with torch.no_grad():
-        uncond = backbone.encode([""]).tokens
         for concept in spec.erase:
-            # Generate one synthetic exemplar latent per concept using current frozen UNet
-            noise_init = torch.randn(
-                (1, in_channels, lat_h, lat_w),
-                generator=gen,
-                device=backbone.device,
-                dtype=backbone.dtype,
+            exemplars, _ = _load_or_generate_latents(
+                backbone,
+                prompts=[hp.prompt_templates[0].format(concept)],
+                num_images=hp.num_images,
+                data_dir=hp.image_dir,
+                image_size=image_size,
+                sampling_steps=hp.exemplar_ddim_steps,
+                guidance_scale=hp.exemplar_guidance_scale,
+                sample_batch_size=4,
+                vae_scale_latents=True,
+                seed=spec.seed,
             )
-            backbone.scheduler.set_timesteps(hp.exemplar_ddim_steps, device=backbone.device)
-            z = noise_init * backbone.scheduler.init_noise_sigma
-            prompt_exemplar = hp.prompt_templates[0].format(concept)
-            cond_ex = backbone.encode([prompt_exemplar]).tokens
-            for ts in backbone.scheduler.timesteps:
-                z_in = backbone.scheduler.scale_model_input(torch.cat([z, z], dim=0), ts)
-                eps = backbone.unet(
-                    z_in, ts, encoder_hidden_states=torch.cat([uncond, cond_ex], dim=0)
-                ).sample
-                eu, ec = eps.chunk(2, dim=0)
-                eps_cfg = eu + hp.exemplar_guidance_scale * (ec - eu)
-                z = backbone.scheduler.step(eps_cfg, ts, z).prev_sample
-            exemplar_latent = z.detach()
-
             for tpl in hp.prompt_templates:
                 prompt = tpl.format(concept)
                 tok_embeds, enc_ids, att_mask = backbone.token_embeddings([prompt])
                 mask = find_concept_token_mask(backbone.tokenizer, prompt, concept).to(backbone.device)
+                if hp.use_pooler:
+                    mask = mask | (enc_ids == eos_id)
                 emb = backbone.encode([prompt]).tokens
-                pairs.append((prompt, emb, mask, exemplar_latent, tok_embeds, enc_ids, att_mask))
+                pairs.append((prompt, emb, mask, exemplars, tok_embeds, enc_ids, att_mask))
 
     # Optional Stage 1: in-memory Textual Inversion surrogate tokens per concept (without vocab resize)
     if hp.use_ti:
@@ -203,9 +199,10 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
             else:
                 mod_tok = base_tok
             cond_ti = backbone.encode_from_embeddings(mod_tok, first_ids, first_att).tokens
-            noise = torch.randn(first_lat.shape, generator=gen, device=backbone.device, dtype=backbone.dtype)
+            ti_lat = _pick(first_lat)
+            noise = torch.randn(ti_lat.shape, generator=gen, device=backbone.device, dtype=backbone.dtype)
             t_i = torch.randint(0, num_train_steps, (1,), generator=gen, device=backbone.device)
-            noisy = noise_scheduler.add_noise(first_lat, noise, t_i)
+            noisy = noise_scheduler.add_noise(ti_lat, noise, t_i)
             pred = backbone.unet(noisy, t_i, encoder_hidden_states=cond_ti).sample
             loss_ti = F.mse_loss(pred, noise)
             loss_ti.backward()
@@ -248,7 +245,8 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
             captured.clear()
 
             idx = int(torch.randint(0, len(pairs_stage2), (1,), generator=gen, device=backbone.device).item())
-            _prompt, text_emb, concept_mask, ex_lat = pairs_stage2[idx]
+            _prompt, text_emb, concept_mask, images = pairs_stage2[idx]
+            ex_lat = _pick(images)
             noise = torch.randn(ex_lat.shape, generator=gen, device=backbone.device, dtype=backbone.dtype)
             timesteps = torch.randint(0, num_train_steps, (1,), generator=gen, device=backbone.device).long()
             noisy_latents = noise_scheduler.add_noise(ex_lat, noise, timesteps)

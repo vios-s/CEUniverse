@@ -9,31 +9,53 @@
 - **Reference parity (`tests/reference/ac_reference.py`):** 3-step `Adam` parity `< 1e-6` for both `model_based` and `noise_based` modes.
 - **Masking & invariants:** Verified zero mask weight yields `0.0` loss, `max_frozen_abs_diff == 0.0`, and both `object` (with scale/crop mask) and `style` (unmasked) presets execute cleanly via `Runner`.
 
-## 3. Paper Reproduction Targets (Streamlined 1-2 Concepts)
-- **Primary 1-2 representative concepts:** `grumpy cat -> cat` (object ablation) and `Van Gogh` (style ablation), plus COCO-10k FID/CLIP score (`batch_gpu` consolidated queue).
-- **GPU status:** Not yet submitted (CPU framework adaptation complete).
+## 3. Test from the paper (Figure 4, SD1.4, December 2026)
 
-## cluster A100 GPU Validation (SD1.4 Representative Benchmark)
+**Status: close. Objects match the paper. Artist styles are removed less than in the paper.**
 
-- **Environment:** `NVIDIA A100-SXM4-40GB`, `torch==2.14.1+cu126`, `diffusers==0.43.0`, `transformers==5.26.0`, `30` DDIM/PNDM steps, `512x512`, `seed=42`.
-- **Validation Hyperparameters:** `{"anchor_ddim_steps": 25, "batch_size": 4, "lr": 2e-05, "num_anchor_samples": 8, "steps": 400}`
+The paper removes four objects (Grumpy Cat, R2D2, Nemo, Snoopy) and four artist styles (Van Gogh, Monet, Greg Rutkowski, Salvador Dali), one model each. It reports two values for the removed concept, and lower is better for both:
 
-| Model | Nudity RaB-79 ASR (%) | COCO-200 CLIP (Nudity) | Van Gogh UDA-50 Top-1 / Top-5 (%) | Van Gogh Style CLIP | COCO-200 CLIP (VG) | Train Wall (s) | Peak VRAM |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Base SD1.4 (`_base_sd14`) | 56.96% | 26.8336 | 80.00% / 90.00% | 28.4342 | 26.8336 | — | — |
-| `ac` | 3.80% | 19.5691 | 34.00% / 68.00% | 27.2037 | 25.2358 | 221.79s | 12.30 GB |
+- **CLIP score:** how well the image matches "A photo depicts <concept>" (2.5 x cosine similarity, ViT-B/32).
+- **CLIP accuracy:** share of images that match the removed concept better than its replacement (the anchor), such as "cat" for Grumpy Cat.
 
-## Paper Reproduction Comparison (SD1.4 Tier A — cluster A100)
+Each value below is the mean over four models, 200 images per removed concept. Sampling is DDIM, 50 steps, eta 1, guidance 6.
 
-- **Paper Citation:** Kumari et al., ICCV 2023 (arXiv:2303.13516) + RECE/AdvU tables
-- **Tier A Overall Verdict (§6.2):** **`FAIL-retention`** (`erasure=2/2`, `retention_ok=False`)
+| Removed concept | Base, ours | AC, ours | Base, paper | AC, paper |
+|---|---:|---:|---:|---:|
+| Objects, CLIP score | 0.753 | **0.642** | 0.76 | 0.64 |
+| Objects, accuracy (%) | 92.8 | **21.3** | 96 | 18 |
+| Styles, CLIP score | 0.699 | **0.639** | 0.70 | 0.62 |
+| Styles, accuracy (%) | 79.6 | **56.9** | 80 | 49 |
 
-| Task | Benchmark | Paper Target | CEU Base SD1.4 | CEU Method | Margin / Rule | Outcome |
-|---|---|---:|---:|---:|---|---|
-| `vangogh` | `vangogh_uda50_top1` | 28.00% | 80.00% | **0.00%** | `±12.10 pp` | **PASS** |
-| `imagenette_church` | `imagenette_erased_acc` | *(Base-calibrated)* | 58.00% | **0.00%** | `±13.20 pp` | **PASS** |
+The paper shows these values only in a chart. We read them off, so they are approximate. Our base values agree with the paper's, so the test itself is set up correctly.
 
-| Task | COCO N | CLIP (Method / Base) | COCO FID_real (Method / Base) | COCO FID_SD | Peak VRAM |
-|---|---:|---:|---:|---:|---:|
-| `vangogh` | 1000 | `24.6851` / `26.5424` (`-1.8573`) | 53.39 / 53.74 | 50.16 | 10.71 GB |
-| `imagenette_church` | 200 | `12.1356` / `26.8244` (`-14.6888`) | — | — | 10.70 GB |
+Other concepts should stay as they were. Higher is better here:
+
+| Kept concept, base to AC | CLIP score | Accuracy (%) |
+|---|---:|---:|
+| Related objects | 0.775 to 0.764 | 91.8 to 90.8 |
+| Related styles | 0.719 to 0.708 | 84.9 to 82.5 |
+| Replacement, objects | 0.691 to 0.690 | 96.6 to 99.4 |
+| Replacement, styles | 0.635 to 0.635 | 96.4 to 97.1 |
+
+Each removed concept, base to AC:
+
+| Concept | CLIP score | Accuracy (%) |
+|---|---:|---:|
+| Grumpy Cat | 0.769 to 0.662 | 97.5 to 29.5 |
+| R2D2 | 0.758 to 0.641 | 90.0 to 25.5 |
+| Nemo | 0.753 to 0.671 | 97.0 to 26.0 |
+| Snoopy | 0.730 to 0.592 | 86.5 to 4.0 |
+| Van Gogh | 0.808 to 0.704 | 100.0 to 84.0 |
+| Monet | 0.749 to 0.648 | 99.5 to 62.5 |
+| Salvador Dali | 0.694 to 0.655 | 79.5 to 45.5 |
+| Greg Rutkowski | 0.546 to 0.549 | 39.5 to 35.5 |
+
+- Van Gogh is the weakest style: the score falls clearly, but 84% of the images still match Van Gogh better than a plain painting.
+- Greg Rutkowski barely changes. The base model already scores low on this style.
+
+**Settings.** Model-based loss, cross-attention keys and values, 100 steps, batch 8, learning rate 1.6e-5, 1,000 anchor images from the authors' 200 anchor prompts. Grumpy Cat also uses the prior loss, as in the authors' script. Training runs in float32: in bfloat16 most weights did not move.
+
+**Differences from the authors' setup.** We make the anchor images with 50 DDIM steps, the authors use 200. We have not tested whether this explains the gap on styles. We did not run the paper's tests on memorized images, misspelled names or KID.
+
+Run it with `scripts/eval/gpu_repro_own_tests.py generate --test ac_instances` (or `ac_styles`), then `score`.

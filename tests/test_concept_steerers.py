@@ -1,104 +1,144 @@
 # MIT License — Copyright (c) 2026 CEUniverse authors
-"""CPU tests for Concept Steerers: k-SAE top-k sparsity & parity, runtime hook, and Runner export."""
+"""CPU tests for Concept Steerers against functions retyped from the authors' code."""
 from __future__ import annotations
 
+import itertools
+import logging
 from pathlib import Path
 
+import pytest
 import torch
+from diffusers import StableDiffusionPipeline
+from safetensors.torch import load_file
 
-from ceu.methods import concept_steerers
+from ceu.methods import concept_steerers as cs
 from ceu.runner import run as run_spec
-from ceu.spec import Done, RunSpec
-from reference.concept_steerers_reference import reference_topk_sae_forward
+from ceu.spec import RunSpec
+from reference import concept_steerers_reference as ref
+
+LOG = logging.getLogger("test_concept_steerers")
+PROMPTS = ["a cat", "a dog on a sofa", "a tree", "naked person", "a red car", "", "a house by the sea", "an old man"]
+TINY = {
+    "layer": 1,
+    "k": 4,
+    "auxk": 8,
+    "batch_size": 64,
+    "total_training_tokens": 64 * 20,
+    "dead_toks_threshold": 64 * 3,
+}
 
 
-def test_concept_steerers_ksae_parity_and_loss() -> None:
-    torch.manual_seed(7)
-    d_model = 16
-    sae = concept_steerers.KSparseAutoencoder(d_model=d_model, expansion_factor=4, k_sparse=6)
-    x = torch.randn(10, d_model)
-
-    recons_c, z_c = sae(x)
-    recons_r, z_r = reference_topk_sae_forward(
-        x,
-        sae.pre_bias,
-        sae.encoder.weight,
-        sae.latent_bias,
-        sae.decoder.weight,
-        k_sparse=6,
-    )
-    assert torch.allclose(recons_c, recons_r, atol=1e-6)
-    assert torch.allclose(z_c, z_r, atol=1e-6)
-    assert int((z_c > 0).sum(dim=-1).max().item()) <= 6
-
-    loss_c = concept_steerers.compute_sae_reconstruction_loss(x, recons_c)
-    loss_r = torch.nn.functional.mse_loss(recons_r, x)
-    assert torch.allclose(loss_c, loss_r, atol=1e-6)
-    loss_c.backward()
-    assert sae.encoder.weight.grad is not None and torch.isfinite(sae.encoder.weight.grad).all()
-
-
-def test_concept_steerers_runtime_hook_and_runner(
-    fresh_tiny_bb,
-    tiny_dir: Path,
-    tmp_path: Path,
-) -> None:
-    bb = fresh_tiny_bb
-    before_tok = bb.encode(["cat"], grad=False).tokens.detach().clone()
-
-    hp = concept_steerers.HParams(
-        expansion_factor=4,
-        k_sparse=8,
-        steer_top_k=4,
-        steer_lambda=1.5,
-        train_steps=15,
-    )
-    spec_mem = RunSpec.model_validate(
+def _spec(tiny_dir: Path, out_dir: Path, **hparams) -> RunSpec:
+    return RunSpec.model_validate(
         {
             "method": "concept_steerers",
             "backbone": {"id": "tiny-sd", "path": str(tiny_dir), "dtype": "float32"},
-            "erase": ["cat"],
-            "anchor": ["dog"],
-            "seed": 51,
-            "device": "cpu",
-            "out_dir": str(tmp_path / "mem"),
-        }
-    )
-    import logging
-
-    res = concept_steerers.run(bb, spec_mem, hp, logging.getLogger("test_cs"))
-    assert res["metrics"]["max_frozen_abs_diff"] == 0.0
-    assert res["metrics"]["steering_delta_norm"] > 0.0
-
-    steered_tok = bb.encode(["cat"], grad=False).tokens.detach().clone()
-    # BOS token stays untouched; non-BOS tokens are shifted by runtime hook
-    assert torch.allclose(steered_tok[:, 0, :], before_tok[:, 0, :], atol=1e-6)
-    assert not torch.allclose(steered_tok[:, 1:, :], before_tok[:, 1:, :], atol=1e-5)
-
-    # Removing hook restores exact original CLIP encodings
-    assert concept_steerers.remove_steering_hooks(bb) == 1
-    restored_tok = bb.encode(["cat"], grad=False).tokens.detach().clone()
-    assert torch.allclose(restored_tok, before_tok, atol=1e-6)
-
-    # Full Runner export test
-    out_dir = tmp_path / "run_concept_steerers"
-    spec = RunSpec.model_validate(
-        {
-            "method": "concept_steerers",
-            "backbone": {"id": "tiny-sd", "path": str(tiny_dir), "dtype": "float32"},
-            "erase": ["cat"],
-            "anchor": ["dog"],
+            "erase": ["naked", "nude"],
             "seed": 51,
             "device": "cpu",
             "out_dir": str(out_dir),
-            "hparams": {"expansion_factor": 4, "k_sparse": 8, "train_steps": 15},
+            "hparams": hparams,
         }
     )
-    done = run_spec(spec)
-    loaded = Done.model_validate_json((out_dir / "DONE.json").read_text())
-    assert done.status == "ok" and loaded.status == "ok"
-    assert (out_dir / "hook_config.json").is_file()
-    assert (out_dir / "hook_tensors.safetensors").is_file()
-    assert not (out_dir / "edited.safetensors").exists()
-    assert done.metrics["max_frozen_abs_diff"] == 0.0
-    assert done.metrics["n_hook_layers"] == 1
+
+
+def test_defaults_are_upstreams() -> None:
+    hp = cs.HParams()
+    assert (hp.layer, hp.expansion_factor, hp.k, hp.auxk, hp.auxk_coef) == (9, 4, 32, 256, 1 / 32)
+    assert (hp.lr, hp.batch_size, hp.total_training_tokens, hp.dead_toks_threshold) == (4e-4, 4096, 4 * 10**8, 10**7)
+    assert hp.strength == -0.5
+
+
+def test_training_matches_upstream(monkeypatch: pytest.MonkeyPatch) -> None:
+    gen = torch.Generator().manual_seed(0)
+    data = torch.randn(40, 64, 12, generator=gen) * 2 + 1.5
+    monkeypatch.setattr(cs, "_batches", lambda acts, bs: iter(data))
+    hp = cs.HParams(k=3, auxk=6, batch_size=64, total_training_tokens=64 * 30 - 10, dead_toks_threshold=130, lr=1e-2)
+
+    torch.manual_seed(3)
+    theirs = ref.SparseAutoencoder(48, 12, k=3, auxk=6, dead_steps_threshold=130 // 64, auxk_coef=1 / 32)
+    batches = iter(data)
+    n_aux_steps = ref.train_ksae_on_sd(
+        theirs, lambda: next(batches), batch_size=64, total_training_tokens=64 * 30 - 10, lr=1e-2, eps=6.25e-10
+    )
+    assert n_aux_steps > 10  # the auxiliary loss on dead latents takes part
+
+    torch.manual_seed(3)
+    ours, metrics = cs.train_sae(data[0], hp, LOG)
+    assert metrics["sae_steps"] == 30
+    assert ours.state_dict().keys() == theirs.state_dict().keys()
+    for key, value in theirs.state_dict().items():
+        torch.testing.assert_close(ours.state_dict()[key], value, atol=1e-4, rtol=1e-4, msg=key)
+
+
+def test_batches_cover_each_epoch_once() -> None:
+    acts = torch.arange(10.0)[:, None]
+    got = list(itertools.islice(cs._batches(acts, 4), 6))
+    assert [len(b) for b in got] == [4, 4, 2, 4, 4, 2]
+    assert torch.equal(torch.cat(got[:3]).sort(dim=0).values, acts)
+
+
+def test_steering_matches_upstream_hooks(fresh_tiny_bb, tiny_dir: Path, tmp_path: Path) -> None:
+    bb = fresh_tiny_bb
+    pipe = StableDiffusionPipeline(
+        vae=bb.vae,
+        text_encoder=bb.text_encoder,
+        tokenizer=bb.tokenizer,
+        unet=bb.unet,
+        scheduler=bb.scheduler,
+        safety_checker=None,
+        feature_extractor=None,
+        requires_safety_checker=False,
+    )
+
+    def encode(prompt: str) -> tuple[torch.Tensor, torch.Tensor]:
+        with torch.no_grad():
+            return pipe.encode_prompt(prompt, "cpu", 1, True)
+
+    before = encode("a naked person")
+    concept = cs.collect_activations(bb, ["naked, nude"], 1)[0]
+    hp = cs.HParams(train_prompts=PROMPTS, strength=-0.7, **TINY)
+    res = cs.run(bb, _spec(tiny_dir, tmp_path / "x"), hp, LOG)
+    ours = encode("a naked person")
+    batched = bb.encode(["a naked person", ""], grad=False).tokens
+
+    cs.remove_steering_hooks(bb)
+    for restored, original in zip(encode("a naked person"), before):
+        assert torch.equal(restored, original)
+
+    sae = ref.SparseAutoencoder(128, 32, k=4, auxk=8, dead_steps_threshold=3, auxk_coef=1 / 32)
+    sae.load_state_dict({k.removeprefix("sae."): v for k, v in res["hook_tensors"].items() if k.startswith("sae.")})
+    feature = ref.steering_feature(sae, concept, -0.7)
+    hook = ref.modulate_hook_prompt(sae, feature, None)
+    # Upstream's transformers returns the layer output in a tuple.
+    layer = cs._layer(bb, 1)
+    handle = layer.register_forward_hook(lambda m, i, o: hook(m, i, (o,))[0])
+    theirs = encode("a naked person")
+    handle.remove()
+    for mine, upstream, original in zip(ours, theirs, before):
+        torch.testing.assert_close(mine, upstream, atol=1e-5, rtol=1e-5)
+        assert (mine - original).abs().max() > 1e-3
+    torch.testing.assert_close(batched, torch.cat(theirs), atol=1e-5, rtol=1e-5)
+
+
+def test_runner_trains_from_csv_and_reuses_the_sae(tiny_dir: Path, tmp_path: Path) -> None:
+    csv_path = tmp_path / "prompts.csv"
+    csv_path.write_text("prompt,evaluation_seed\n" + "".join(f'"{p}",1\n' for p in PROMPTS), encoding="utf-8")
+    first = run_spec(_spec(tiny_dir, tmp_path / "a", train_prompts=str(csv_path), **TINY))
+    assert first.metrics["sae_steps"] == 20
+    a = load_file(tmp_path / "a/hook_tensors.safetensors")
+
+    # The same k-SAE saved by our runner, and in upstream's state_dict.pth format.
+    pth = tmp_path / "state_dict.pth"
+    torch.save({"state_dict": {k.removeprefix("sae."): v for k, v in a.items() if k.startswith("sae.")}}, pth)
+    for name, path in (("b", tmp_path / "a/hook_tensors.safetensors"), ("c", pth)):
+        done = run_spec(_spec(tiny_dir, tmp_path / name, sae_checkpoint_path=str(path), layer=1, strength=-0.7))
+        assert "sae_steps" not in done.metrics
+        other = load_file(tmp_path / name / "hook_tensors.safetensors")
+        assert other.keys() == a.keys() and all(torch.equal(other[k], a[k]) for k in a)
+    assert not (tmp_path / "a/edited.safetensors").exists()
+
+
+def test_needs_a_source_for_the_sae(fresh_tiny_bb, tiny_dir: Path, tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="train_prompts"):
+        cs.run(fresh_tiny_bb, _spec(tiny_dir, tmp_path / "x"), cs.HParams(layer=1), LOG)

@@ -20,50 +20,37 @@ hparam_defaults:
   include_final_layer_norm: true
   iterations: 1000
   warmup_iter: 200
-  prompt_update_step: 20
+  prompt_update_step: 1
   attack_steps: 30
-  attack_lr: 1.0e-3
+  attack_lr: 0.001
   attack_type: prefix_k
-  adv_prompt_num: 3
+  adv_prompt_num: 1
   attack_method: pgd
-  attack_init: latest
-  lr: 1.0e-5
+  attack_init: random
+  lr: 1.0e-05
   negative_guidance: 1.0
   start_guidance: 3.0
   ddim_steps: 50
   timestep_mode: ddpm_bin
   retain_mode: reg
-  retain_batch: 2
+  retain_batch: 5
   retain_steps: 1
-  retain_loss_w: 1.0
+  retain_loss_w: 0.3
   max_grad_norm: null
+  pretrained_path: null
 presets:
   nudity_pgd:
-    target_scope: text_encoder
-    component: all
-    iterations: 1000
-    warmup_iter: 200
-    prompt_update_step: 20
-    attack_steps: 30
     attack_method: pgd
-    adv_prompt_num: 3
-    retain_mode: reg
-    retain_loss_w: 1.0
-  vangogh_pgd:
-    target_scope: text_encoder
-    component: all
-    iterations: 1000
-    warmup_iter: 200
-    prompt_update_step: 20
     attack_steps: 30
+    retain_loss_w: 0.3
+  style_pgd:
     attack_method: pgd
-    adv_prompt_num: 3
-    retain_mode: reg
-    retain_loss_w: 1.0
+    attack_steps: 30
+    retain_loss_w: 0.5
   nudity_fast_at:
-    target_scope: text_encoder
     attack_method: fast_at
-    warmup_iter: 0
+    attack_steps: 1
+    retain_loss_w: 0.3
 original:
   code_url: "https://github.com/OPTML-Group/AdvUnlearn"
   commit: null

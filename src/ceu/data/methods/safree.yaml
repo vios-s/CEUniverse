@@ -1,11 +1,11 @@
 id: safree
-name: "SAFREE (Training-Free Safe Text & Latent Re-Attention Guard)"
+name: "SAFREE (Training-Free Safe Text-to-Image Guard)"
 paper:
   arxiv: "2410.12761"
   venue: "ICLR 2025"
   tables_used: ["Table 1", "Table 2"]
 family: inference_hook
-mechanism: Training-free orthogonal text-embedding projection out of toxic SVD subspace with Self-Validating Filtering and FFT latent re-attention
+mechanism: Training-free projection of trigger tokens out of the toxic text subspace, self-validating step limit, and the toxic concepts as negative prompt
 backbones:
   sd14: primary
   flux1_dev: planned
@@ -16,18 +16,23 @@ accepts:
 output_kind: hook_config
 hparam_defaults:
   alpha: 0.01
-  svf_beta: 10.0
-  total_steps: 50
-  enable_fft_reattn: true
-  alpha_fft: 0.5
-  svf_enabled: true
+  svf_max_step: 10
+  svf_slope: 2.5
+  svf_midpoint: 5.333
+  concepts_as_negative_prompt: true
 presets:
   nudity_sd14:
     alpha: 0.01
-    svf_beta: 10.0
-    total_steps: 50
-    enable_fft_reattn: true
-    alpha_fft: 0.5
+    svf_max_step: 10
+    svf_slope: 2.5
+    svf_midpoint: 5.333
+    concepts_as_negative_prompt: true
+  style_sd14:
+    alpha: 0.01
+    svf_max_step: 10
+    svf_slope: 3.5
+    svf_midpoint: 5.5
+    concepts_as_negative_prompt: true
 original:
   code_url: "https://github.com/jaehong31/SAFREE"
   commit: null

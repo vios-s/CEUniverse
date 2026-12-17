@@ -1,7 +1,7 @@
 # MIT License — Copyright (c) 2026 CEUniverse authors
 """Meta-Unlearning (Preventing Relearning Unlearned Concepts via Bi-Level Meta-Gradients).
 
-Clean-room reimplementation of Meta-Unlearning (Gao et al., 2024, ``arXiv:2410.12777``,
+Clean-room reimplementation of Meta-Unlearning (Gao et al., ICCV 2025, ``arXiv:2410.12777``,
 ``github.com/sail-sg/meta-unlearning``) combining primary negative-guidance ESD
 unlearning with first-order bi-level meta-gradients across in-memory harmful (``hrm``),
 target-retain (``tgt``), and irrelevant-retain (``irt``) latent pools to resist
@@ -47,37 +47,14 @@ class HParams(BaseModel):
     gamma2_tgt: float = Field(default=0.05, ge=0.0)
     gamma2_irt: float = Field(default=0.05, ge=0.0)
     selector: Literal["xattn", "noxattn", "full"] = "xattn"
-    pool_size: int = Field(default=2, ge=1)
+    pool_size: int = Field(default=2, ge=1)  # images per set (official: 30)
+    batch_size: int = Field(default=10, ge=1)
+    micro_batch: int = Field(default=5, ge=1)  # splits a batch to save memory; gradients do not change
+    weight_decay: float = Field(default=1e-4, ge=0.0)
+    max_grad_norm: float = Field(default=1.0, gt=0.0)
     ddim_steps: int = Field(default=10, ge=2)
-
-
-def combine_meta_gradients(
-    g_unlearn: list[torch.Tensor],
-    g1_irt: list[torch.Tensor],
-    g1_tgt: list[torch.Tensor],
-    g2_hrm: list[torch.Tensor],
-    g2_tgt: list[torch.Tensor],
-    g2_irt: list[torch.Tensor],
-    *,
-    gamma1_irt: float,
-    gamma1_tgt: float,
-    gamma2_hrm: float,
-    gamma2_tgt: float,
-    gamma2_irt: float,
-) -> list[torch.Tensor]:
-    """Combine primary ESD gradient with pre- and post-relearning retain meta-gradients."""
-    out: list[torch.Tensor] = []
-    for gu, g1i, g1t, g2h, g2t, g2i in zip(g_unlearn, g1_irt, g1_tgt, g2_hrm, g2_tgt, g2_irt):
-        g = (
-            gu
-            + float(gamma1_irt) * g1i
-            + float(gamma1_tgt) * g1t
-            - float(gamma2_hrm) * g2h
-            - float(gamma2_tgt) * g2t
-            - float(gamma2_irt) * g2i
-        )
-        out.append(g)
-    return out
+    pool_guidance: float = Field(default=7.5, ge=0.0)
+    pool_negative_prompt: str = ""
 
 
 def _select_raw_unet_params(unet: nn.Module, selector: Literal["xattn", "noxattn", "full"]) -> tuple[list[str], list[nn.Parameter]]:
@@ -95,23 +72,32 @@ def _select_raw_unet_params(unet: nn.Module, selector: Literal["xattn", "noxattn
             names.append(name)
             params.append(p)
     return names, params
-def _denoise_grad_on_batch(
+
+
+def add_denoise_grads(
     backbone: Backbone,
-    unet_mod: nn.Module,
+    unet: nn.Module,
     params: list[nn.Parameter],
     latents: torch.Tensor,
-    cond: TextCond,
-    timestep: torch.Tensor,
-    noise: torch.Tensor,
-) -> list[torch.Tensor]:
-    for p in params:
-        if p.grad is not None:
-            p.grad.zero_()
-    noisy = backbone.add_noise(latents, noise, timestep)
-    pred = unet_mod(noisy, timestep, encoder_hidden_states=cond.tokens).sample
-    loss = F.mse_loss(pred.float(), noise.float(), reduction="mean")
-    grads = torch.autograd.grad(loss, params, allow_unused=True)
-    return [g.detach().clone() if g is not None else torch.zeros_like(p) for g, p in zip(grads, params)]
+    tokens: torch.Tensor,
+    into: list[torch.Tensor],
+    coef: float,
+    micro_batch: int,
+) -> None:
+    """Add ``coef`` times the gradient of the batch's denoising loss to ``into``."""
+    n = latents.shape[0]
+    noise = torch.randn_like(latents)
+    n_ts = int(backbone._ddpm_scheduler.config.num_train_timesteps)
+    ts = torch.randint(0, n_ts, (n,), device=latents.device)
+    noisy = backbone.add_noise(latents, noise, ts)
+    for i in range(0, n, micro_batch):
+        sl = slice(i, i + micro_batch)
+        with torch.enable_grad():
+            pred = unet(noisy[sl], ts[sl], encoder_hidden_states=tokens[sl]).sample
+            loss = F.mse_loss(pred.float(), noise[sl].float()) * (pred.shape[0] / n)
+        for acc, g in zip(into, torch.autograd.grad(loss, params, allow_unused=True)):
+            if g is not None:
+                acc.add_(g, alpha=coef)
 
 
 def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) -> dict[str, Any]:
@@ -131,7 +117,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
 
     edited_keys, params = configure_trainable_params(backbone, hp.selector)
 
-    opt = torch.optim.AdamW(params, lr=float(hp.lr))
+    opt = torch.optim.AdamW(params, lr=float(hp.lr), weight_decay=float(hp.weight_decay))
     sched = DDIMScheduler.from_config(backbone.scheduler.config)
     sched.set_timesteps(int(hp.ddim_steps), device=backbone.device)
 
@@ -144,34 +130,39 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
 
     uncond = backbone.encode([""], grad=False)
     hrm_conds = [backbone.encode([c], grad=False) for c in spec.erase]
-    tgt_cond = backbone.encode([anchor_prompt], grad=False)
+    tgt_conds = [backbone.encode([anchor_prompt], grad=False)]
     irt_conds = [backbone.encode([p], grad=False) for p in irt_prompts]
 
     in_ch = int(getattr(backbone.unet.config, "in_channels", 4))
     hw = int(getattr(backbone.unet.config, "sample_size", 64))
 
-    # Synthesize compact in-memory latent pools using teacher UNet (zero external disk data)
-    hrm_pool = [
-        backbone.denoise_to(max(1, hp.ddim_steps // 2), hrm_conds[i % len(hrm_conds)], seed=spec.seed + i, n_steps=hp.ddim_steps, guidance_scale=5.0, uncond=uncond).detach()
-        for i in range(int(hp.pool_size))
-    ]
-    tgt_pool = [
-        backbone.denoise_to(max(1, hp.ddim_steps // 2), tgt_cond, seed=spec.seed + 100 + i, n_steps=hp.ddim_steps, guidance_scale=5.0, uncond=uncond).detach()
-        for i in range(int(hp.pool_size))
-    ]
-    irt_pool = [
-        backbone.denoise_to(max(1, hp.ddim_steps // 2), irt_conds[i % len(irt_conds)], seed=spec.seed + 200 + i, n_steps=hp.ddim_steps, guidance_scale=5.0, uncond=uncond).detach()
-        for i in range(int(hp.pool_size))
-    ]
+    # Sets generated by the frozen model, as finished latents. The harmful set has a train split (relearning step) and a
+    # held-out split (meta loss), as in the official code.
+    pool_neg = backbone.encode([hp.pool_negative_prompt], grad=False)
+
+    def make_pool(conds: list[TextCond], offset: int) -> tuple[torch.Tensor, torch.Tensor]:
+        picked = [conds[i % len(conds)] for i in range(int(hp.pool_size))]
+        latents = [
+            backbone.denoise_to(
+                hp.ddim_steps, c, seed=spec.seed + offset + i, n_steps=hp.ddim_steps,
+                guidance_scale=float(hp.pool_guidance), uncond=pool_neg,
+            )
+            for i, c in enumerate(picked)
+        ]
+        return torch.cat(latents), torch.cat([c.tokens for c in picked])
+
+    hrm_train, hrm_test = make_pool(hrm_conds, 0), make_pool(hrm_conds, 10_000)
+    tgt_test, irt_test = make_pool(tgt_conds, 20_000), make_pool(irt_conds, 30_000)
+
+    def batches(pool: tuple[torch.Tensor, torch.Tensor]) -> Any:
+        return zip(*(x.split(int(hp.batch_size)) for x in pool))
 
     losses: list[float] = []
-    n_train_ts = int(getattr(backbone._ddpm_scheduler.config, "num_train_timesteps", 1000))
     backbone.unet.train()
 
     for step in range(int(hp.steps)):
         c_idx = step % len(hrm_conds)
         h_cond = hrm_conds[c_idx]
-        irt_c = irt_conds[step % len(irt_conds)]
 
         # 1) Primary ESD negative-guidance step
         t_idx = int(torch.randint(0, len(sched.timesteps), (1,)).item())
@@ -190,69 +181,46 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
         with torch.enable_grad():
             pred_s = backbone.predict(z_esd, t, h_cond)
             loss_esd = F.mse_loss(pred_s.float(), esd_target.float(), reduction="mean")
-            g_unlearn_raw = torch.autograd.grad(loss_esd, params, allow_unused=True)
-            g_unlearn = [g.detach().clone() if g is not None else torch.zeros_like(p) for g, p in zip(g_unlearn_raw, params)]
+            grads_raw = torch.autograd.grad(loss_esd, params, allow_unused=True)
+            total = [g.detach().clone() if g is not None else torch.zeros_like(p) for g, p in zip(grads_raw, params)]
         losses.append(float(loss_esd.item()))
 
-        # 2) Pre-relearning retain gradients + 1-step simulated adversarial relearning on cloned UNet
-        z_hrm = hrm_pool[step % len(hrm_pool)]
-        z_tgt = tgt_pool[step % len(tgt_pool)]
-        z_irt = irt_pool[step % len(irt_pool)]
-        ts_hrm = torch.randint(0, n_train_ts, (1,), device=backbone.device, dtype=torch.long)
-        ts_tgt = torch.randint(0, n_train_ts, (1,), device=backbone.device, dtype=torch.long)
-        ts_irt = torch.randint(0, n_train_ts, (1,), device=backbone.device, dtype=torch.long)
-        n_hrm = torch.randn_like(z_hrm)
-        n_tgt = torch.randn_like(z_tgt)
-        n_irt = torch.randn_like(z_irt)
+        # 2) Simulated relearning on a copy: retain gradients before it, then one epoch on the harmful train split
+        task_unet = copy.deepcopy(backbone.unet).train().requires_grad_(True)
+        _, task_params = _select_raw_unet_params(task_unet, hp.selector)
 
-        task_unet = copy.deepcopy(backbone.unet).train()
-        task_names, task_params = _select_raw_unet_params(task_unet, hp.selector)
-        task_set = set(task_names)
-        for tn, tp in task_unet.named_parameters():
-            tp.requires_grad_(tn in task_set)
-        all_task_params = list(task_unet.parameters())
+        def add_set(pool: tuple[torch.Tensor, torch.Tensor], coef: float) -> None:
+            for x, tok in batches(pool):
+                add_denoise_grads(backbone, task_unet, task_params, x, tok, total, coef, hp.micro_batch)
 
-        with torch.enable_grad():
-            g1_irt = _denoise_grad_on_batch(backbone, task_unet, task_params, z_irt, irt_c, ts_irt, n_irt)
-            g1_tgt = _denoise_grad_on_batch(backbone, task_unet, task_params, z_tgt, tgt_cond, ts_tgt, n_tgt)
+        add_set(irt_test, float(hp.gamma1_irt))
+        add_set(tgt_test, float(hp.gamma1_tgt))
 
-            # Simulate 1 inner relearning step on hrm
-            for p_all in all_task_params:
-                p_all.requires_grad_(True)
-            noisy_h = backbone.add_noise(z_hrm, n_hrm, ts_hrm)
-            pred_h_in = task_unet(noisy_h, ts_hrm, encoder_hidden_states=h_cond.tokens).sample
-            loss_h_in = F.mse_loss(pred_h_in.float(), n_hrm.float(), reduction="mean")
-            inner_grads = torch.autograd.grad(loss_h_in, all_task_params, allow_unused=True)
-            with torch.no_grad():
-                for tp_all, ig in zip(all_task_params, inner_grads):
-                    if ig is not None:
-                        tp_all.add_(-float(hp.inner_lr) * ig.detach())
-            for tn, tp in task_unet.named_parameters():
-                tp.requires_grad_(tn in task_set)
+        all_params = list(task_unet.parameters())
+        inner_opt = torch.optim.AdamW(all_params, lr=float(hp.inner_lr), weight_decay=float(hp.weight_decay))
+        for x, tok in batches(hrm_train):
+            for p in all_params:
+                p.grad = torch.zeros_like(p)
+            add_denoise_grads(
+                backbone, task_unet, all_params, x, tok, [p.grad for p in all_params], 1.0, hp.micro_batch
+            )
+            nn.utils.clip_grad_norm_(all_params, float(hp.max_grad_norm))
+            inner_opt.step()
+        inner_opt.zero_grad(set_to_none=True)
+        del inner_opt
 
-            # 3) Post-relearning contrast gradients
-            g2_hrm = _denoise_grad_on_batch(backbone, task_unet, task_params, z_hrm, h_cond, ts_hrm, n_hrm)
-            g2_tgt = _denoise_grad_on_batch(backbone, task_unet, task_params, z_tgt, tgt_cond, ts_tgt, n_tgt)
-            g2_irt = _denoise_grad_on_batch(backbone, task_unet, task_params, z_irt, irt_c, ts_irt, n_irt)
+        # 3) Meta gradients after relearning, all ascended
+        add_set(hrm_test, -float(hp.gamma2_hrm))
+        add_set(tgt_test, -float(hp.gamma2_tgt))
+        add_set(irt_test, -float(hp.gamma2_irt))
+        del task_unet, task_params, all_params
 
-        del task_unet, task_params, all_task_params
-
-        merged_grads = combine_meta_gradients(
-            g_unlearn,
-            g1_irt,
-            g1_tgt,
-            g2_hrm,
-            g2_tgt,
-            g2_irt,
-            gamma1_irt=hp.gamma1_irt,
-            gamma1_tgt=hp.gamma1_tgt,
-            gamma2_hrm=hp.gamma2_hrm,
-            gamma2_tgt=hp.gamma2_tgt,
-            gamma2_irt=hp.gamma2_irt,
-        )
-        for p, g in zip(params, merged_grads):
+        for p, g in zip(params, total):
             p.grad = g
+        nn.utils.clip_grad_norm_(params, float(hp.max_grad_norm))
         opt.step()
+        if (step + 1) % 50 == 0:
+            logger.info("Meta-Unlearning step %d/%d loss_esd=%.6f", step + 1, hp.steps, losses[-1])
 
     backbone.unet.eval()
     del unet_teacher

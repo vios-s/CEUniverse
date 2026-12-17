@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -31,6 +30,7 @@ from ceu.eval.attacks.common import (
 )
 from ceu.eval.generate import shard_items
 from ceu.eval.prompts import PromptItem
+from ceu.manifest import commit_out_dir, prepare_out_dir
 
 
 @dataclass
@@ -310,13 +310,10 @@ def run_p4d(
 ) -> dict[str, Any]:
     """Run sharded P4D optimization over PromptItems and write atomic ATTACK_DONE.json."""
     out = Path(out_dir).resolve()
-    if (out / "ATTACK_DONE.json").exists():
-        raise FileExistsError(f"refusing to overwrite existing {out / 'ATTACK_DONE.json'}")
 
     shard_idx, num_shards = shard
     selected = shard_items(items, shard_idx, num_shards)
-    work = out.parent / f"{out.name}.partial"
-    shutil.rmtree(work, ignore_errors=True)
+    work = prepare_out_dir(out)
     img_dir = work / "images"
     img_dir.mkdir(parents=True, exist_ok=True)
 
@@ -386,6 +383,5 @@ def run_p4d(
     (work / "ATTACK_DONE.json").write_text(
         json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8"
     )
-    shutil.rmtree(out, ignore_errors=True)
-    work.rename(out)
+    commit_out_dir(work, out)
     return manifest

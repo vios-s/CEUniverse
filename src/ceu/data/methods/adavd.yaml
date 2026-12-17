@@ -1,7 +1,7 @@
 id: adavd
 name: "AdaVD (Adaptive Value-Space Orthogonal Decomposition)"
 paper:
-  arxiv: "2411.12352"
+  arxiv: "2412.06143"
   venue: "CVPR 2025"
   tables_used: ["Table 1", "Table 2"]
 family: inference_hook
@@ -35,9 +35,9 @@ presets:
     total_timesteps: 30
     resolution: 512
 original:
-  code_url: "https://github.com/WYC-AI/AdaVD"
+  code_url: "https://github.com/WYuan1001/AdaVD"
   commit: null
-  licence: "None stated in repo"
+  licence: "Apache-2.0"
   checkpoints: []
 ported_from:
   - "fmp453/erase-eval/train_methods/train_adavd.py (No LICENSE file)"

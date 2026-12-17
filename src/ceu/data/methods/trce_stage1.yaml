@@ -29,7 +29,7 @@ hparam_defaults:
   prior_denom: 30000.0
   apply_preserve_scale_once: false
   empty_preserve_fallback: true
-  ridge_fallback: 1e-8
+  ridge_fallback: 1.0e-8
   default_anchor: " "
 presets:
   sexual_default:
@@ -63,10 +63,10 @@ presets:
 original:
   code_url: "https://github.com/ddgoodgood/TRCE"
   commit: null
-  licence: "none stated"
+  licence: "None stated; prompt templates match MACE (NTUITIVE Non-Commercial)"
   checkpoints: []
 ported_from:
-  - "ddgoodgood/TRCE (clean-room Stage 1 reimplementation)"
+  - "ddgoodgood/TRCE (clean-room Stage 1 solver; isolated in src/ceu/methods_nc/)"
 cost_card:
   edit_wall_seconds_cpu: 47.97
   edit_wall_seconds_gpu: 10.11

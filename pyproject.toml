@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=69.0"]
+requires = ["setuptools>=77.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -23,7 +23,6 @@ keywords = [
 classifiers = [
   "Development Status :: 4 - Beta",
   "Intended Audience :: Science/Research",
-  "License :: OSI Approved :: MIT License",
   "Programming Language :: Python :: 3.12",
   "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
@@ -59,8 +58,8 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/CEUniverse/CEUniverse"
-Repository = "https://github.com/CEUniverse/CEUniverse"
+Homepage = "https://github.com/vios-s/CEUniverse"
+Repository = "https://github.com/vios-s/CEUniverse"
 
 [project.scripts]
 ceu = "ceu.cli:main"

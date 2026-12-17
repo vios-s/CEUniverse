@@ -5,9 +5,9 @@ from __future__ import annotations
 import json
 import logging
 import random
-import shutil
 import time
 import traceback
+import warnings
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -16,18 +16,20 @@ import numpy as np
 import torch
 from safetensors.torch import save_file
 
-from ceu.backbones.base import load_backbone
+from ceu.backbones.base import backbone_family, load_backbone
 from ceu.manifest import (
     Timer,
+    commit_out_dir,
     component_hashes,
     device_info,
     git_info,
     peak_vram_gb,
+    prepare_out_dir,
     sha256_file,
     sha256_json,
     versions,
 )
-from ceu.registry import get_method_module
+from ceu.registry import get_method_entry, get_method_module, supported_families
 from ceu.spec import Done, OutputFileInfo, RunSpec, load_run_spec
 
 
@@ -77,15 +79,18 @@ def run(
     """Execute a concept-erasure RunSpec atomically, returning its Done manifest."""
     spec = load_run_spec(spec_or_path) if isinstance(spec_or_path, (str, Path)) else spec_or_path
     out = Path(spec.out_dir).resolve()
-    if (out / "DONE.json").exists():
-        raise FileExistsError(f"refusing to overwrite existing {out / 'DONE.json'}")
 
     module = method_module if method_module is not None else get_method_module(spec.method)
     _check_caps(spec, module.CAPS)
+    families = supported_families(spec.method, module)
+    if families is not None:
+        family = backbone_family(spec.backbone.path)
+        if family not in families:
+            raise ValueError(
+                f"method {spec.method!r} does not support backbone family {family!r} (supported: {sorted(families)})"
+            )
 
-    work = out.parent / f"{out.name}.partial"
-    shutil.rmtree(work, ignore_errors=True)
-    work.mkdir(parents=True, exist_ok=True)
+    work = prepare_out_dir(out)
 
     spec_dict = spec.model_dump(mode="json")
     spec_sha = sha256_json(spec_dict)
@@ -109,19 +114,21 @@ def run(
         with timer.phase("load"):
             logger.info("Loading backbone %s (%s) on %s", spec.backbone.id, spec.backbone.path, device)
             backbone = load_backbone(spec.backbone, device=device)
+            if backbone.target_space == "v":
+                warnings.warn(
+                    "v-prediction checkpoint: built-in methods are only validated on epsilon-prediction SD 1.x",
+                    stacklevel=2,
+                )
 
         with timer.phase("edit_or_train"):
             preset_vals: dict[str, Any] = {}
             if spec.preset is not None:
                 resolved_presets = presets
                 if resolved_presets is None:
-                    from ceu.registry import default_registry_dir, load_registry
-
-                    reg_dir = default_registry_dir()
-                    if reg_dir.is_dir():
-                        reg = load_registry(reg_dir)
-                        if spec.method in reg:
-                            resolved_presets = reg[spec.method].presets
+                    resolved_presets = getattr(module, "PRESETS", None)
+                if resolved_presets is None:
+                    entry = get_method_entry(spec.method)
+                    resolved_presets = entry.presets if entry is not None else None
                 if resolved_presets is None or spec.preset not in resolved_presets:
                     raise ValueError(f"unknown preset {spec.preset!r} for method {spec.method!r}")
                 preset_vals = resolved_presets[spec.preset]
@@ -132,6 +139,12 @@ def run(
         with timer.phase("save"):
             edited_names = result.get("edited")
             lora_sd = result.get("lora_state_dict")
+            hook_cfg = result.get("hook_config")
+            skip_delta = (
+                edited_names is not None
+                and len(edited_names) == 0
+                and (hook_cfg is not None or lora_sd is not None)
+            )
             if lora_sd is not None:
                 lora_dir = work / "lora_adapter"
                 lora_dir.mkdir(parents=True, exist_ok=True)
@@ -140,14 +153,16 @@ def run(
                 }
                 save_file(lora_tensors, str(lora_dir / "adapter_model.safetensors"))
                 lora_cfg = result.get("lora_config")
+                if skip_delta:  # unmerged adapter: reload dispatches on "method"
+                    lora_cfg = {**(lora_cfg or {}), "method": spec.method}
                 if lora_cfg is not None:
                     (lora_dir / "adapter_config.json").write_text(
                         json.dumps(lora_cfg, indent=2, ensure_ascii=False)
                     )
                 logger.info("Saved LoRA adapter (%d tensors)", len(lora_tensors))
 
-            hook_cfg = result.get("hook_config")
             if hook_cfg is not None:
+                hook_cfg = {**hook_cfg, "method": spec.method}
                 (work / "hook_config.json").write_text(
                     json.dumps(hook_cfg, indent=2, ensure_ascii=False)
                 )
@@ -160,11 +175,6 @@ def run(
                     save_file(hook_cpu, str(work / "hook_tensors.safetensors"))
                 logger.info("Saved hook config artifact")
 
-            skip_delta = (
-                edited_names is not None
-                and len(edited_names) == 0
-                and (hook_cfg is not None or lora_sd is not None)
-            )
             if not skip_delta:
                 logger.info(
                     "Saving delta (%d edited keys)",
@@ -207,8 +217,7 @@ def run(
             error=None,
         )
         (work / "DONE.json").write_text(json.dumps(done.model_dump(mode="json"), indent=2, ensure_ascii=False))
-        shutil.rmtree(out, ignore_errors=True)
-        work.rename(out)
+        commit_out_dir(work, out)
         return done
     except Exception as exc:
         timer.seconds["total"] = round(time.perf_counter() - t_total_0, 4)

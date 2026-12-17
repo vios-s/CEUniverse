@@ -1,34 +1,36 @@
 # MIT License — Copyright (c) 2026 CEUniverse authors
-"""Standalone clean-room reference oracle for SAFREE orthogonal text projection."""
+"""Loop-based reference for the official SAFREE token test, projection and step limit."""
 from __future__ import annotations
+
+import math
 
 import torch
 
 
 def reference_safree_project(
-    tokens: torch.Tensor,
-    p_c: torch.Tensor,
+    hidden: torch.Tensor,
+    masked_pooled: torch.Tensor,
+    concept_vectors: torch.Tensor,
+    *,
     alpha: float = 0.01,
-) -> tuple[torch.Tensor, bool]:
-    out = tokens.clone()
-    eye = torch.eye(p_c.shape[0], device=tokens.device, dtype=torch.float32)
-    orth = eye - p_c.float()
-    trig = False
-    for b in range(tokens.shape[0]):
-        seq = tokens[b, 1:].float()
-        u_i, _, _ = torch.linalg.svd(seq.T, full_matrices=False)
-        p_i = u_i @ u_i.T
-        ratios = ((seq @ p_c.float()) ** 2).sum(dim=-1) / (seq**2).sum(dim=-1).clamp_min(1e-12)
-        mask = ratios > alpha
-        if mask.any():
-            trig = True
-            risky = seq[mask]
-            norms = risky.norm(p=2, dim=-1, keepdim=True)
-            dir_safe = risky @ p_i.T @ orth.T
-            snorm = dir_safe.norm(p=2, dim=-1, keepdim=True)
-            valid = snorm > (1e-4 * norms.clamp_min(1.0))
-            rescaled = norms * (dir_safe / snorm.clamp_min(1e-12))
-            seq2 = seq.clone()
-            seq2[mask] = torch.where(valid, rescaled, torch.zeros_like(dir_safe))
-            out[b, 1:] = seq2.to(tokens.dtype)
-    return out, trig
+    max_step: int = 10,
+    slope: float = 2.5,
+    midpoint: float = 5.333,
+) -> tuple[torch.Tensor, int]:
+    q_c = torch.linalg.qr(concept_vectors.double().T)[0]
+    q_m = torch.linalg.qr(masked_pooled.double().T)[0]
+
+    def off_concept(x: torch.Tensor) -> torch.Tensor:
+        return x - q_c @ (q_c.T @ x)
+
+    n = masked_pooled.shape[0]
+    dist = [float(off_concept(row).norm()) for row in masked_pooled.double()]
+    new = torch.stack([off_concept(q_m @ (q_m.T @ row)) for row in hidden.double()])
+    out = hidden.double().clone()
+    for i in range(n):
+        others = [d for j, d in enumerate(dist) if j != i]
+        if dist[i] >= (1 + alpha) * sum(others) / len(others):
+            out[i + 1] = new[i + 1]
+    cos = [float(new[i] @ hidden[i].double() / (new[i].norm() * hidden[i].double().norm())) for i in range(n + 2)]
+    change = 1 - sum(cos) / len(cos)
+    return out, round(max_step / (1 + math.exp(-2 * slope * (10 * change - midpoint))))

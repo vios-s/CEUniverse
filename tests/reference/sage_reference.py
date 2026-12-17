@@ -39,6 +39,7 @@ def reference_sage_step(
     start_guidance: float = 3.0,
 ) -> torch.Tensor:
     """Literal reference of SAGE combined erase + similarity graph + top-k retain loss."""
+    n_rollout = min(len(scheduler.timesteps), stop_index + 2)  # till_T rule: the loop breaks after index + 1 == till
     with torch.no_grad():
         raw_out = te_raw(input_ids=ret_ids)
         raw_tok, raw_pool = raw_out[0], raw_out[1]
@@ -53,7 +54,7 @@ def reference_sage_step(
 
     with torch.no_grad():
         z_e = partial_ddim_rollout(
-            unet_cur, scheduler, z_T_erase, emb_0, emb_p, stop_index, guidance_scale=start_guidance
+            unet_cur, scheduler, z_T_erase, emb_0, emb_p, n_rollout, guidance_scale=start_guidance
         )
         z_ein = scheduler.scale_model_input(z_e, t_ddpm)
         e_0 = unet_orig(z_ein, t_ddpm, encoder_hidden_states=emb_0).sample
@@ -73,7 +74,7 @@ def reference_sage_step(
             z_T_retain[: len(idx)],
             emb_0.repeat(len(idx), 1, 1),
             raw_tok[idx],
-            stop_index,
+            n_rollout,
             guidance_scale=start_guidance,
         )
         z_rin = scheduler.scale_model_input(z_r, t_ddpm)

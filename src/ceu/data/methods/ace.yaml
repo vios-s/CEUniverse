@@ -18,28 +18,29 @@ hparam_defaults:
   lora_rank: 4
   lora_alpha: 1.0
   init_lora_weights: default
-  iterations: 500
-  lr: 1.0e-4
-  ddim_steps: 50
-  change_step_rate: 0.8
+  iterations: 2000
+  lr: 0.001
+  ddim_steps: 30
+  change_step_rate: 1.0
   start_guidance: 3.0
-  negative_guidance: 1.0
+  negative_guidance: 3.0
   surrogate_guidance_scale: 1.0
-  null_weight: 0.5
-  pl_weight: 0.5
+  null_weight: 0.99
+  pl_weight: 0.8
   anchor_batch_size: 2
-  use_clip_surrogate_scale: true
-  max_grad_norm: 1.0
+  use_clip_surrogate_scale: false
+  max_grad_norm: 0.0
 presets:
   nudity_sd14:
-    lora_rank: 4
-    lora_alpha: 1.0
-    iterations: 500
-    lr: 1.0e-4
-    negative_guidance: 1.0
-    surrogate_guidance_scale: 1.0
+    iterations: 2000
+    null_weight: 0.99
+    pl_weight: 0.8
+  style_sd14:
+    iterations: 750
+    surrogate_guidance_scale: 1.5
     null_weight: 0.5
-    pl_weight: 0.5
+    pl_weight: 0.9
+    use_clip_surrogate_scale: true
 original:
   code_url: "https://github.com/120L020904/ACE"
   commit: null

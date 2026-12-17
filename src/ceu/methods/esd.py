@@ -43,6 +43,7 @@ class HParams(BaseModel):
     lr: float = Field(default=1e-5, gt=0.0)
     negative_guidance: float = 1.0
     start_guidance: float = 3.0
+    flux_guidance: float = 1.0  # FLUX only: guidance input of the training predictions
     sampling_steps: int = Field(default=50, ge=1)
     timestep_mode: Literal["ddim_exact", "ddpm_bin"] = "ddim_exact"
     gradient_checkpointing: bool = False
@@ -129,7 +130,7 @@ def _run_esd_flux(
     """Fine-tune FLUX transformer parameters with rectified-flow ESD negative guidance."""
     erase_prompts = list(spec.erase)
     anchor_prompts = _resolve_anchors(spec)
-    selector: TrainParamSelector = "xattn" if hparams.variant == "esd-x" else "noxattn"
+    selector: TrainParamSelector = "flux_attn" if hparams.variant == "esd-x" else "noxattn"
 
     orig_dtype = backbone.transformer.dtype
     work_dtype = orig_dtype
@@ -227,29 +228,24 @@ def _run_esd_flux(
 
             with torch.no_grad():
                 latents = z_T
-                was_tr = student.training
-                student.eval()
-                try:
-                    for i in range(stop_idx):
-                        ts = scheduler.timesteps[i]
-                        if use_guid:
-                            v_p = _predict_tr(student, latents, ts, erase_c, hparams.start_guidance)
-                        else:
-                            vu = _predict_tr(student, latents, ts, uncond_cond, None)
-                            vc = _predict_tr(student, latents, ts, erase_c, None)
-                            v_p = vu + float(hparams.start_guidance) * (vc - vu)
-                        sig_cur = scheduler.sigmas[i].to(device=latents.device, dtype=torch.float32)
-                        sig_next = scheduler.sigmas[i + 1].to(device=latents.device, dtype=torch.float32)
-                        latents = (latents.float() + (sig_next - sig_cur) * v_p.float()).to(dtype=work_dtype)
-                finally:
-                    student.train(was_tr)
+                for i in range(stop_idx):
+                    ts = scheduler.timesteps[i]
+                    if use_guid:
+                        v_p = _predict_tr(teacher, latents, ts, erase_c, hparams.start_guidance)
+                    else:
+                        vu = _predict_tr(teacher, latents, ts, uncond_cond, None)
+                        vc = _predict_tr(teacher, latents, ts, erase_c, None)
+                        v_p = vu + float(hparams.start_guidance) * (vc - vu)
+                    sig_cur = scheduler.sigmas[i].to(device=latents.device, dtype=torch.float32)
+                    sig_next = scheduler.sigmas[i + 1].to(device=latents.device, dtype=torch.float32)
+                    latents = (latents.float() + (sig_next - sig_cur) * v_p.float()).to(dtype=work_dtype)
 
-                v_anchor = _predict_tr(teacher, latents, timestep, anchor_c, hparams.start_guidance)
-                v_erase = _predict_tr(teacher, latents, timestep, erase_c, hparams.start_guidance)
+                v_anchor = _predict_tr(teacher, latents, timestep, anchor_c, hparams.flux_guidance)
+                v_erase = _predict_tr(teacher, latents, timestep, erase_c, hparams.flux_guidance)
                 target = negative_guidance_target(v_anchor, v_erase, eta=hparams.negative_guidance)
 
             optimizer.zero_grad(set_to_none=True)
-            v_student = _predict_tr(student, latents, timestep, erase_c, hparams.start_guidance)
+            v_student = _predict_tr(student, latents, timestep, erase_c, hparams.flux_guidance)
             loss = F.mse_loss(v_student.float(), target.float())
             if not torch.isfinite(loss):
                 raise RuntimeError(f"non-finite ESD FLUX loss at step {step_idx + 1}: {loss.item()}")

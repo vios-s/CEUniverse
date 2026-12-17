@@ -3,7 +3,7 @@ name: Concept Ablation
 paper:
   arxiv: "2303.13516"
   venue: "ICCV 2023"
-  tables_used: ["Table 1", "Table 2"]
+  tables_used: ["Figure 4", "Appendix C"]
 family: finetune
 mechanism: Model-based or noise-based concept ablation matching target-concept denoiser predictions to anchor predictions with spatial mask weighting
 backbones:
@@ -15,52 +15,45 @@ accepts:
   anchor: true
 output_kind: delta
 hparam_defaults:
-  selector: xattn
+  selector: text_kv
   concept_type: object
   loss_type: model_based
-  steps: 200
-  batch_size: 4
-  lr: 2.0e-6
+  steps: 100
+  batch_size: 8
+  lr: 1.6e-5
   betas: [0.9, 0.999]
   weight_decay: 1.0e-2
   max_grad_norm: 1.0
-  num_anchor_samples: 16
+  anchor_prompts: []
+  num_anchor_samples: 1000
   anchor_ddim_steps: 50
   guidance_scale: 6.0
   use_scale_crop_mask: true
-  scale_min: 0.8
-  scale_max: 1.4
   prior_loss_weight: 0.0
 presets:
   object_xattn:
-    selector: xattn
     concept_type: object
-    loss_type: model_based
-    steps: 200
-    lr: 2.0e-6
-    use_scale_crop_mask: true
+  object_overlapping_anchor:
+    concept_type: object
+    prior_loss_weight: 1.0
   style_xattn:
-    selector: xattn
     concept_type: style
-    loss_type: model_based
-    steps: 200
-    lr: 2.0e-6
     use_scale_crop_mask: false
   style_full:
     selector: full
     concept_type: style
-    loss_type: model_based
     steps: 200
-    lr: 2.0e-6
+    batch_size: 4
+    lr: 5.0e-7
     use_scale_crop_mask: false
 original:
   code_url: "https://github.com/nupurkmr9/concept-ablation"
-  commit: null
+  commit: 7a619d24
   licence: "MIT"
   checkpoints: []
 ported_from:
   - "nupurkmr9/concept-ablation (MIT)"
   - "erase-eval/train_methods/train_ac.py"
 cost_card:
-  reported_steps: 200
-status: repro-fail
+  reported_steps: 100
+status: repro-partial

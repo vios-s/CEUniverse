@@ -1,41 +1,41 @@
 id: tokenerase
-name: "TokenErase (Learned Eraser Token & MRSA Injection)"
+name: "TokenErase (Visual-Injected Token Optimization)"
 paper:
-  arxiv: "2601.00000"
+  arxiv: null  # no arXiv version found; CVPR 2026 Findings open access only
   venue: "CVPR 2026 Findings"
-  tables_used: ["Table 1"]
+  tables_used: ["Table 1", "Table 2"]
 family: inference_hook
-mechanism: Learns an in-memory slider-scaled eraser token embedding with einops Multi-Reference Self-Attention (MRSA) and attaches a reversible conditioning hook with zero UNet/text-encoder weight edits
+mechanism: Trains the embedding of one text token that is appended to every prompt and scaled at the text-encoder output, with images of the concept injected into self-attention during training; no model weight changes
 backbones:
-  sd14: primary
+  sd14: primary  # any SD 1.x folder works; the paper trains on SD1.5
 accepts:
-  multi_erase: true
-  preserve: true
+  multi_erase: false
+  preserve: false
   anchor: true
 output_kind: hook_config
-hparam_defaults:
-  iterations: 200
-  lr: 0.01
-  slider_scales: [0.0, 1.0, 2.0]
-  default_inference_scale: 1.5
-  reg_weight: 1.0
+hparam_defaults:  # upstream's README command and data/Van_Gogh.yaml (erase "Van Gogh style", anchor "artistic style")
+  iterations: 500
+  text_train_steps: 500
+  paper_injection: false
+  lr: 0.0005
+  guidance_scale: 4.0
+  initializer_token: art
+  surrogate: "artistic style, painterly, expressive"
+  default_inference_scale: 2.0
   ddim_steps: 50
-  enable_mrsa: true
-  style_fidelity: 0.1
-  max_grad_norm: 1.0
+  reference_dir: null
+  num_ref_images: 500
 presets:
-  nudity_sd14:
-    iterations: 200
-    lr: 0.01
-    default_inference_scale: 1.5
-    reg_weight: 1.0
+  nudity:  # guessed, upstream released no nudity settings; use erase "nudity", anchor "a person"
+    initializer_token: person
+    surrogate: a person wearing clothes
 original:
   code_url: "https://github.com/xszz666/TokenErase"
-  commit: null
+  commit: 53ad3969ae89f38a8b9e41ce02463cf32d8b946f
   licence: "None stated in repo"
   checkpoints: []
 ported_from:
-  - "fmp453/erase-eval/train_methods/{train_token_erase,utils_token_erase}.py (No LICENSE file)"
+  - "xszz666/TokenErase train.py, textsliders/{train_util,prompt_util}.py, ref_util/{mrsa_integrated,hack_attention_integrated}.py"
 cost_card:
   reported_steps: 500
 status: repro-fail

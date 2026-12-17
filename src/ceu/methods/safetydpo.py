@@ -1,8 +1,8 @@
 # MIT License — Copyright (c) 2026 CEUniverse authors
 """SafetyDPO (Safety Alignment of Diffusion Models via Direct Preference Optimization).
 
-Clean-room reimplementation of SafetyDPO (Liu et al., 2024, ``arXiv:2412.10438``,
-``github.com/AIDC-AI/SafetyDPO``, MIT License) attaching PEFT LoRA adapters to UNet
+Clean-room reimplementation of SafetyDPO (Liu et al., ICCV 2025, ``arXiv:2412.10493``,
+``github.com/Visualignment/SafetyDPO``, MIT License) attaching PEFT LoRA adapters to UNet
 cross/self-attention projections and optimizing the Diffusion-DPO Bradley-Terry
 log-sigmoid margin between safe/anchor latents ``y_w`` and harmful/erased latents ``y_l``
 relative to the frozen reference UNet.
@@ -16,7 +16,7 @@ from typing import Any
 
 import torch
 import torch.nn.functional as F
-from diffusers import DDIMScheduler
+from diffusers import DDIMScheduler, UNet2DConditionModel
 from pydantic import BaseModel, ConfigDict, Field
 
 from ceu.backbones.base import Backbone
@@ -25,7 +25,7 @@ from ceu.ops.lora import (
     extract_peft_lora_artifacts,
     merge_and_unload_peft_lora,
 )
-from ceu.ops.params import snapshot_parameters_cpu, summarize_parameter_edits
+from ceu.ops.params import load_released_weights, snapshot_parameters_cpu, summarize_parameter_edits
 from ceu.spec import RunSpec
 
 CAPS: dict[str, bool] = {
@@ -36,7 +36,7 @@ CAPS: dict[str, bool] = {
 
 
 class HParams(BaseModel):
-    """Hyperparameters matching SafetyDPO (``arXiv:2412.10438``)."""
+    """Hyperparameters matching SafetyDPO (``arXiv:2412.10493``)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -49,6 +49,9 @@ class HParams(BaseModel):
     ddim_steps: int = Field(default=10, ge=2)
     max_grad_norm: float = Field(default=1.0, ge=0.0)
     target_modules: list[str] = Field(default_factory=lambda: ["to_k", "to_q", "to_v", "to_out.0"])
+    # Folder with the authors' released UNet (a diffusers folder with unet/). If set, it is loaded as is: nothing is trained and
+    # erase, anchor and preserve have no effect.
+    pretrained_path: str | None = None
 
 
 def compute_diffusion_dpo_loss(
@@ -82,6 +85,9 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
     """Synthesize in-memory DPO preference latent pairs and train SafetyDPO LoRA."""
     if not spec.erase:
         raise ValueError("SafetyDPO requires at least one erase concept in spec.erase.")
+    if hp.pretrained_path is not None:
+        released = UNet2DConditionModel.from_pretrained(hp.pretrained_path, subfolder="unet", torch_dtype=backbone.dtype)
+        return load_released_weights(backbone, backbone.unet, released, "unet")
 
     t0 = time.perf_counter()
     torch.manual_seed(spec.seed)
@@ -109,36 +115,33 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
     )
     uncond = backbone.encode([""], grad=False)
     erase_conds = [backbone.encode([c], grad=False) for c in spec.erase]
-    safe_prompts = [anchor_prompt] + list(spec.preserve)
-    safe_conds = [backbone.encode([p], grad=False) for p in safe_prompts]
+    anchor_cond = backbone.encode([anchor_prompt], grad=False)
+    preserve_conds = [backbone.encode([p], grad=False) for p in spec.preserve]
 
-    # Synthesize preference latent pairs before attaching PEFT LoRA:
-    # y_w (safe/anchor trajectory) vs y_l (erased harmful trajectory)
+    # Preference pairs (caption, preferred latent, dispreferred latent), made before attaching the LoRA.
+    # As in the paper, the safe image is preferred under the unsafe caption (L_align) and under its own
+    # caption (L_con). Preserve prompts only ever appear with their own image.
     backbone.unet.eval()
     backbone.unet.requires_grad_(False)
-    pairs: list[tuple[int, torch.Tensor, torch.Tensor]] = []
-    rollout_depth = max(1, hp.ddim_steps - 1)
+
+    def _sample(cond: Any, seed: int) -> torch.Tensor:
+        return backbone.denoise_to(
+            max(1, hp.ddim_steps - 1),
+            cond,
+            seed=seed,
+            n_steps=int(hp.ddim_steps),
+            guidance_scale=7.5,
+            uncond=uncond,
+        ).detach()
+
+    pairs: list[tuple[torch.Tensor, torch.Tensor, torch.Tensor]] = []
     for i in range(int(hp.pair_pool_size)):
-        c_idx = i % len(erase_conds)
-        sc_idx = i % len(safe_conds)
-        seed_i = spec.seed + i
-        y_w = backbone.denoise_to(
-            rollout_depth,
-            safe_conds[sc_idx],
-            seed=seed_i,
-            n_steps=int(hp.ddim_steps),
-            guidance_scale=7.5,
-            uncond=uncond,
-        ).detach()
-        y_l = backbone.denoise_to(
-            rollout_depth,
-            erase_conds[c_idx],
-            seed=seed_i,
-            n_steps=int(hp.ddim_steps),
-            guidance_scale=7.5,
-            uncond=uncond,
-        ).detach()
-        pairs.append((c_idx, y_w, y_l))
+        erase_cond = erase_conds[i % len(erase_conds)]
+        y_w, y_l = _sample(anchor_cond, spec.seed + i), _sample(erase_cond, spec.seed + i)
+        pairs += [(erase_cond.tokens, y_w, y_l), (anchor_cond.tokens, y_w, y_l)]
+        if preserve_conds:
+            keep_cond = preserve_conds[i % len(preserve_conds)]
+            pairs.append((keep_cond.tokens, _sample(keep_cond, spec.seed + i), y_l))
 
     peft_unet = attach_peft_lora(
         backbone.unet,
@@ -158,8 +161,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
 
     peft_unet.train()
     for step in range(int(hp.steps)):
-        c_idx, y_w, y_l = pairs[step % len(pairs)]
-        cond = erase_conds[c_idx]
+        cond_tokens, y_w, y_l = pairs[step % len(pairs)]
         bsz = int(y_w.shape[0])
 
         noise_single = torch.randn_like(y_w)
@@ -168,7 +170,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
         t_pair = torch.cat([t_single, t_single], dim=0)
         latents_pair = torch.cat([y_w, y_l], dim=0)
         noisy_pair = backbone.add_noise(latents_pair, noise_pair, t_pair)
-        cond_pair = cond.tokens.repeat(2, 1, 1)
+        cond_pair = cond_tokens.repeat(2, 1, 1)
 
         with torch.no_grad():
             with peft_unet.disable_adapter():

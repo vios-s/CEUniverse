@@ -9,7 +9,7 @@ import pytest
 import torch
 
 from ceu.backbones.base import load_backbone
-from ceu.methods import trce_stage1
+from ceu.methods_nc import trce_stage1
 from ceu.registry import load_registry
 from ceu.runner import run as run_spec
 from ceu.spec import BackboneRef, Done, RunSpec

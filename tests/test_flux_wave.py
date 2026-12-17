@@ -2,6 +2,7 @@
 """CPU tests for FluxBackbone and FLUX generalisation wave (UCE, RECE, SPEED, ESD, EraseFlow)."""
 from __future__ import annotations
 
+import importlib.util
 import json
 import shutil
 from pathlib import Path
@@ -173,6 +174,25 @@ def test_flux_finetune_methods_esd_and_eraseflow(tiny_flux_dir: Path, tmp_path: 
     assert (out_ef / "edited.safetensors").is_file()
     assert done_ef.metrics["n_merged_edited_keys"] > 0
 
+    # The FLUX evaluation keeps the LoRA separate: same output as the merged weights
+    path = Path(__file__).resolve().parents[1] / "scripts/eval/gpu_repro_flux.py"
+    mod_spec = importlib.util.spec_from_file_location("gpu_repro_flux", path)
+    runner = importlib.util.module_from_spec(mod_spec)
+    mod_spec.loader.exec_module(runner)
+    ref = BackboneRef(id="tiny-flux", path=tiny_flux_dir, dtype="float32")
+    base, merged, lora = (load_backbone(ref, device="cpu") for _ in range(3))
+    merged.load_delta(out_ef, strict_base=True)
+    runner.attach_lora(lora.transformer, out_ef / "lora_adapter")
+    shape, img_ids = base.default_packed_latent_shape(1)
+    x = torch.randn(shape)
+    outs = []
+    for bb in (base, merged, lora):
+        cond = bb.encode(["cat"])
+        cond.extras["img_ids"] = img_ids
+        outs.append(bb.predict(x, torch.tensor([500.0]), cond, guidance=3.5))
+    assert torch.allclose(outs[1], outs[2], atol=1e-5)
+    assert not torch.allclose(outs[0], outs[2], atol=1e-7)
+
 
 def test_flux_dynamic_shifting_scheduler_across_flow_methods(tiny_flux_dir: Path, tmp_path: Path) -> None:
     dyn_dir = tmp_path / "tiny_flux_dynamic_shift"
@@ -211,11 +231,7 @@ def test_flux_dynamic_shifting_scheduler_across_flow_methods(tiny_flux_dir: Path
                 "late_substeps": 1,
             },
         ),
-        (
-            "eraseanything",
-            {"lora_rank": 2, "lora_alpha": 2, "iterations": 1, "sampling_steps": 4, "adv_steps": 0},
-        ),
-        ("mosaic", {"lora_rank": 2, "lora_alpha": 2, "steps": 2, "sampling_steps": 4}),
+        ("eraseanything", {"lora_rank": 2, "iterations": 2, "num_images": 1}),
     ]
     for method_id, hparams in method_cases:
         out_dir = tmp_path / f"run_dyn_{method_id}"
@@ -225,6 +241,7 @@ def test_flux_dynamic_shifting_scheduler_across_flow_methods(tiny_flux_dir: Path
                 "backbone": {"id": "tiny-flux-dyn", "path": str(dyn_dir), "dtype": "float32"},
                 "erase": ["cat"],
                 "anchor": "dog",
+                **({"preserve": ["tree"]} if method_id == "eraseanything" else {}),
                 "seed": 123,
                 "device": "cpu",
                 "out_dir": str(out_dir),
@@ -236,46 +253,22 @@ def test_flux_dynamic_shifting_scheduler_across_flow_methods(tiny_flux_dir: Path
         assert (out_dir / "edited.safetensors").is_file()
 
 
-def test_flux_gradient_checkpointing_with_attention_capture(tiny_flux_dir: Path, tmp_path: Path) -> None:
-    for method_id, hparams, extra in [
-        (
-            "eraseanything",
-            {
-                "lora_rank": 2,
-                "lora_alpha": 2,
-                "iterations": 2,
-                "sampling_steps": 4,
-                "adv_steps": 0,
-                "gradient_checkpointing": True,
-            },
-            {"preserve": ["a scenic landscape"]},
-        ),
-        (
-            "mosaic",
-            {
-                "lora_rank": 2,
-                "lora_alpha": 2,
-                "steps": 2,
-                "sampling_steps": 4,
-                "gradient_checkpointing": True,
-            },
-            {"preserve": ["a scenic landscape"]},
-        ),
-    ]:
-        out_dir = tmp_path / f"run_gc_{method_id}"
-        spec = RunSpec.model_validate(
-            {
-                "method": method_id,
-                "backbone": {"id": "tiny-flux", "path": str(tiny_flux_dir), "dtype": "float32"},
-                "erase": ["cat"],
-                "anchor": "dog",
-                "seed": 124,
-                "device": "cpu",
-                "out_dir": str(out_dir),
-                "hparams": hparams,
-                **extra,
-            }
-        )
-        done = run_spec(spec)
-        assert done.status == "ok"
-        assert (out_dir / "edited.safetensors").is_file()
+def test_flux_schedule_and_training_size_match_flux_pipeline() -> None:
+    from ceu.backbones.flux_mmdit import set_flux_scheduler_timesteps
+
+    sched = FlowMatchEulerDiscreteScheduler(
+        num_train_timesteps=1000, shift=3.0, use_dynamic_shifting=True,
+        base_image_seq_len=256, max_image_seq_len=4096, base_shift=0.5, max_shift=1.15,
+    )
+    set_flux_scheduler_timesteps(sched, 20, "cpu", image_seq_len=4096)
+    # FluxPipeline starts from sigmas 1 .. 1/20; the shift exp(1.15) maps 0.05 to 0.1425
+    assert float(sched.sigmas[-2]) == pytest.approx(0.1425, abs=1e-3)
+    assert float(sched.sigmas[0]) == pytest.approx(1.0)
+
+
+def test_uce_flux_uses_one_token_per_prompt() -> None:
+    from ceu.methods.uce import last_subject_token
+
+    tokens = torch.arange(5.0)[:, None]
+    assert last_subject_token(tokens, torch.tensor([1, 1, 1, 0, 0])).item() == 1.0
+    assert last_subject_token(tokens, torch.tensor([1, 0, 0, 0, 0])).item() == 4.0  # empty prompt

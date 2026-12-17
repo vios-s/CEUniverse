@@ -22,7 +22,7 @@ from diffusers import DDIMScheduler
 from pydantic import BaseModel, Field
 
 from ceu.backbones.base import Backbone
-from ceu.methods.eap import sample_until_step
+from ceu.methods.eap import rollout_steps, sample_until_step
 from ceu.ops.attention import capture_differentiable_attention
 from ceu.ops.params import snapshot_parameters_cpu, summarize_parameter_edits
 from ceu.ops.targets import negative_guidance_target
@@ -44,7 +44,7 @@ class HParams(BaseModel):
     advrs_iters: int = Field(default=50, ge=1)
     advrs_lr: float = Field(default=0.1, gt=0.0)
     advrs_weight_decay: float = Field(default=0.1, ge=0.0)
-    num_advrs_prompts: int = Field(default=4, ge=1)
+    num_advrs_prompts: int = Field(default=16, ge=1)
     concept_reg_weight: float = Field(default=0.1, ge=0.0)
     mask_thres: float = Field(default=0.1, ge=0.0, le=1.0)
     ddim_steps: int = Field(default=50, ge=2)
@@ -302,7 +302,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
                     start_code,
                     emb_0,
                     emb_p,
-                    until=t_enc,
+                    until=rollout_steps(t_enc, hp.ddim_steps),
                     ddim_steps=hp.ddim_steps,
                     guidance_scale=hp.start_guidance,
                 )

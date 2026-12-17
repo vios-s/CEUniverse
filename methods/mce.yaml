@@ -1,50 +1,55 @@
 id: mce
-name: "MCE (Minimalist Concept Erasure via Pruning Masks)"
+name: "MCE (Minimalist Concept Erasure)"
 paper:
   arxiv: "2507.13386"
   venue: "ICML 2025"
-  tables_used: ["Table 1", "Table 2"]
+  tables_used: ["Table 1", "Table 2", "Table 6"]
 family: inference_hook
-mechanism: Learnable Hard-Concrete / Sigmoid neuron pruning forward hooks across UNet FFN and output projections with global/local binarization
+mechanism: Hard-concrete gates on the FFN neurons and context AdaLN outputs of the FLUX double-stream blocks, trained on the final latents only with the gradient taken through every sampler step, then cut where the gate parameter is not above 0
 backbones:
-  sd14: primary
-  flux1_dev: planned
+  flux1_schnell: primary
 accepts:
   multi_erase: true
   preserve: true
   anchor: true
 output_kind: hook_config
 hparam_defaults:
-  target_suffixes: ["ff.net.2", "attn2.to_out.0"]
-  masking: hard_discrete
+  templates: ["{}"]
+  size: 40
+  flowedit_model: black-forest-labs/FLUX.1-dev
+  filter_ratio: 0.9
+  clip_pretrained: datacomp_xl_s13b_b90k
+  epochs: 5
+  accumulate: 4
+  num_steps: 5
+  resolution: 1024
+  beta: 0.1
+  ff_lr: 0.5
+  norm_lr: 0.5
   init_lambda: 3.0
-  steps: 50
-  lr: 0.5
-  beta_retain: 0.1
-  reg_alpha: 0.4
-  epsilon_noise: 0.0
-  binarize: true
-  binarize_scope: global
-  keep_ratio: 0.95
-  ddim_steps: 20
-  start_guidance: 3.0
-  negative_guidance: 1.0
-  resolution: null
+  masking_eps: 0.5
+  stop_at: null
+  pretrained_path: null
 presets:
-  nudity_sd14:
-    steps: 50
-    lr: 0.5
-    beta_retain: 0.1
-    reg_alpha: 0.4
-    keep_ratio: 0.95
-    resolution: 512
+  # Table 6 of the paper: as configs/flux.yaml, but beta 0.01
+  paper_table6:
+    beta: 0.01
+  # Read from the checkpoint path in scripts/flux_inference.py:
+  # model_flux_concept_nude couple_eps_0.5_beta_0.001_sample_20_epochs_6_lr_0.00.80.8/epoch_1_step_24
+  nudity_schnell:
+    size: 20
+    epochs: 6
+    beta: 0.001
+    ff_lr: 0.8
+    norm_lr: 0.8
+    stop_at: [1, 24]
 original:
   code_url: "https://github.com/YaNgZhAnG-V5/minimalist_concept_erasure"
-  commit: null
-  licence: "None stated in repo"
-  checkpoints: []
+  commit: "d178324"
+  licence: "None stated in repo; permission from the authors is pending"
+  checkpoints: ["models/flux/{attn,ff,norm}.pt (FLUX masks, concept not stated)"]
 ported_from:
-  - "fmp453/erase-eval/train_methods/mce_models/hooks/ (No LICENSE file)"
+  - "YaNgZhAnG-V5/minimalist_concept_erasure @ d178324: scripts/train.py, src/diffsolver/{hooks,data,utils}, configs/flux.yaml"
 cost_card:
   reported_steps: 400
 status: repro-fail

@@ -1,11 +1,11 @@
 id: emcid
-name: "EMCID (Editing Multimodal Concepts in Diffusion Models)"
+name: "EMCID (Editing Massive Concepts in Text-to-Image Diffusion Models)"
 paper:
   arxiv: "2403.13807"
-  venue: "ICLR 2024"
-  tables_used: ["Table 1", "Table 2"]
+  venue: "arXiv 2024"
+  tables_used: ["Table 5", "Table 8"]
 family: closed_form
-mechanism: Two-stage CLIP text_encoder MLP fc2 editor combining target activation optimization z* and float64 residual-distributed normal equations with preserve covariance
+mechanism: Per-concept target state optimised with a noise and text loss, then a closed-form update of the CLIP text encoder mlp.fc2 layers regularised by caption statistics
 backbones:
   sd14: primary
   sdxl: planned
@@ -15,27 +15,31 @@ accepts:
   anchor: true
 output_kind: delta
 hparam_defaults:
-  edit_layers: [6, 7, 8, 9, 10]
-  z_layer: 10
-  v_num_grad_steps: 20
-  v_lr: 0.5
-  v_weight_decay: 0.5
-  clamp_norm_factor: 4.0
-  mom2_weight: 100.0
-  templates: ["{}", "a photo of {}", "an image of {}"]
+  edit_layers: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+  v_num_grad_steps: 200
+  v_lr: 0.2
+  v_weight_decay: 5.0e-4
+  clamp_norm_factor: 1.5
+  text_loss_weight: 0.01
+  use_noise_loss: true
+  sample_steps: 50
+  mom2_weight: 4000.0
+  edit_weight: 0.5
+  templates: ["An image of {}", "A photo of {}", "{}"]
 presets:
-  default_sd14:
-    edit_layers: [6, 7, 8, 9, 10]
-    z_layer: 10
-    v_num_grad_steps: 20
-    mom2_weight: 100.0
+  iceb_objects:
+    edit_weight: 0.6
+  artist_style:
+    edit_layers: [7, 8, 9, 10]
+    v_num_grad_steps: 100
+    templates: ["painting by {}", "artwork by {}", "style of {}"]
 original:
   code_url: "https://github.com/SilentView/EMCID"
   commit: "10a392a"
   licence: "MIT"
   checkpoints: []
 ported_from:
-  - "Clean-room reimplementation of EMCID (ICLR 2024, arXiv:2403.13807, MIT)"
+  - "SilentView/EMCID (MIT)"
 cost_card:
-  reported_time_s: 3.0
-status: repro-fail
+  reported_time_s: 92.0
+status: repro-pass

@@ -1,1 +1,1 @@
-# Non-commercial method adaptations (S-Lab-1.0 / NTU non-commercial) isolated from MIT CEUniverse core.
+# Non-commercial method adaptations (NTUITIVE non-commercial, and TRCE, which depends on MACE's prompt templates) isolated from MIT CEUniverse core.

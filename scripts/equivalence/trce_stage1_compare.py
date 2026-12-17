@@ -18,7 +18,7 @@ sys.path.insert(0, str(REPO_ROOT / "tests"))
 
 from ceu.backbones.base import load_backbone  # noqa: E402
 from ceu.manifest import component_hashes, versions  # noqa: E402
-from ceu.methods import trce_stage1  # noqa: E402
+from ceu.methods_nc import trce_stage1  # noqa: E402
 from ceu.runner import run as run_spec  # noqa: E402
 from ceu.spec import BackboneRef, RunSpec  # noqa: E402
 from reference.trce_stage1_reference import trce_stage1_reference_edit  # noqa: E402

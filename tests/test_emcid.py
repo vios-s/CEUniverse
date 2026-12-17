@@ -40,8 +40,8 @@ def test_emcid_runner_and_delta_roundtrip(tiny_dir: Path, tmp_path: Path) -> Non
             "out_dir": str(out_dir),
             "hparams": {
                 "edit_layers": [0, 1],
-                "z_layer": 1,
-                "v_num_grad_steps": 5,
+                "v_num_grad_steps": 3,
+                "sample_steps": 2,
                 "mom2_weight": 10.0,
             },
         }
