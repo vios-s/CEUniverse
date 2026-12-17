@@ -8,7 +8,6 @@ family: finetune
 mechanism: Bi-level first-order meta-unlearning combining ESD unlearning with simulated harmful relearning trajectory gradients across hrm/tgt/irt pools to harden unlearned weights
 backbones:
   sd14: primary
-  sdxl: planned
 accepts:
   multi_erase: true
   preserve: true

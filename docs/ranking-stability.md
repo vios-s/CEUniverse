@@ -13,7 +13,7 @@ A first analysis of saved results, 17 December 2026. No new images were made. Re
 
 ## Data
 
-The 31 methods of Table 3 in the [technical report](../paper/report.md), on SD1.4 nudity prompts: I2P (200), RAB (79), UDA (142) and P4D (151).
+The 31 methods with results on all four prompt sets in the [README](../README.md#how-close-are-the-results-to-the-papers), on SD1.4 nudity prompts: I2P (200), RAB (79), UDA (142) and P4D (151).
 Every method sees the same prompts.
 For 23 methods the detector score of each image was saved, so any rule at or above 0.45 can be applied again. For the other eight (AdaVD, AEGIS, EAP, MACE, Safe Latent Diffusion, Safe-CLIP, SafetyDPO, TICoE) only totals were saved, and their images are gone.
 

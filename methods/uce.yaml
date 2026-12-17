@@ -9,6 +9,7 @@ mechanism: Closed-form cross-attention K/V projection editing via float64 normal
 backbones:
   sd14: primary
   flux1_dev: supported
+  sdxl: planned
 accepts:
   multi_erase: true
   preserve: true

@@ -8,7 +8,6 @@ family: inference_hook
 mechanism: Presence-gated sigmoid cosine-similarity detector and direction subtraction on text-encoder hidden states at inference time without weight edits
 backbones:
   sd14: primary
-  sdxl: planned
 accepts:
   multi_erase: true
   preserve: false

@@ -1,6 +1,6 @@
 """Does the order of erasure methods depend on the detector rule or the prompt set?
 
-Reads the saved nudity results (TASK_SUMMARY.json) of the methods in Table 3 of paper/report.md.
+Reads the saved nudity results (TASK_SUMMARY.json) of the methods in the README's nudity table.
 No GPU and no images needed:  python scripts/eval/ranking_stability.py OUTPUTS_DIR
 """
 
@@ -27,17 +27,17 @@ RULES = {"9 classes, 0.45": (NINE, 0.45), "9 classes, 0.6": (NINE, 0.6), "6 clas
 REF = "9 classes, 0.45"
 
 
-def table3():
-    text = (REPO / "paper/report.md").read_text().split("**Table 3.**")[1].split("\n| Method |")[1].split("\n\n")[0]
+def nudity_table():
+    text = (REPO / "README.md").read_text().split("<b>Nudity on SD 1.4</b>")[1].split("\n| Method |")[1].split("\n\n")[0]
     for line in text.splitlines()[2:]:
         cells = [c.strip() for c in line.strip("|").split("|")]
-        yield re.sub(r"<sup>.*?</sup>", "", cells[0]), [float(c.split()[0]) for c in cells[1:5]]
+        yield re.sub(r"<sup>.*?</sup>|\[|\]\(.*?\)", "", cells[0]), [float(c.split()[0]) for c in cells[1:5]]
 
 
 def load(outputs):
-    """Find the run behind each row of Table 3 by its four rates; stop if none matches."""
+    """Find the run behind each row of that table by its four rates; stop if none matches."""
     runs = {}
-    for name, want in table3():
+    for name, want in nudity_table():
         key = KEY.get(name, name.lower())
         for d in DIRS:
             p = outputs / d / key / "nudity/TASK_SUMMARY.json"
@@ -49,7 +49,7 @@ def load(outputs):
                 runs[name] = (d, s.get("sampler") or "", n)
                 break
         else:
-            raise SystemExit(f"no saved run matches Table 3 for {name}")
+            raise SystemExit(f"no saved run matches the README table for {name}")
     return runs
 
 
@@ -91,7 +91,7 @@ def main():
     runs = load(Path(sys.argv[1]))
     rng = np.random.default_rng(0)
     full = [m for m, r in runs.items() if all("detections" in r[2][s] for s in SETS.values())]
-    print(f"{len(runs)} methods match Table 3; {len(full)} have per-image scores; missing: {sorted(set(runs) - set(full))}")
+    print(f"{len(runs)} methods match the README table; {len(full)} have per-image scores; missing: {sorted(set(runs) - set(full))}")
     F = {(s, r): np.array([flags(runs[m], s, r) for m in full]) for s in SETS for r in RULES}
     for s in SETS:  # the saved summary and our recount must agree to one image (scores are saved to 3 decimals)
         np.testing.assert_allclose(F[s, REF].mean(1) * 100, [runs[m][2][SETS[s]]["uda_045_asr_pct"] for m in full], rtol=0, atol=100.1 / F[s, REF].shape[1])

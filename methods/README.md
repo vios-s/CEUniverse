@@ -9,7 +9,7 @@ Required fields:
 - `paper`: `{arxiv, venue, tables_used}`.
 - `family`: `"closed_form" | "finetune" | "text_encoder" | "gated_adapter" | "inference_hook"`.
 - `mechanism`: short description of what is edited/trained.
-- `backbones`: map of backbone ID to support status (`"primary"`, `"planned"`, `"unsupported"`).
+- `backbones`: map of backbone ID to support status (`"primary"`, `"planned"`, `"unsupported"`). `"planned"` means the authors' code supports it but CEUniverse does not yet.
 - `accepts`: `{multi_erase: bool, preserve: bool, anchor: bool}`.
 - `output_kind`: `"delta" | "lora" | "text_encoder" | "hook_config"`.
 - `hparam_defaults`: default hyperparameter dictionary.

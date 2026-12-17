@@ -8,7 +8,6 @@ family: text_encoder
 mechanism: PEFT LoRA fine-tuning of CLIP text_encoder redirecting harmful concepts toward safe anchors via bidirectional cosine + InfoNCE losses while preserving neutral prompts
 backbones:
   sd14: primary
-  sdxl: planned
 accepts:
   multi_erase: true
   preserve: true

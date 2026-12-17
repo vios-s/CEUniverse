@@ -1,5 +1,5 @@
 # MIT License — Copyright (c) 2026 CEUniverse authors
-"""Build the documentation site from README.md, docs/ and paper/report.md.
+"""Build the documentation site from README.md and docs/.
 
     pip install zensical
     python scripts/build_site.py          # static site in build/site/site
@@ -72,7 +72,6 @@ def main() -> None:
 
     shutil.rmtree(OUT, ignore_errors=True)
     shutil.copytree(ROOT / "docs", OUT / "docs")
-    shutil.copytree(ROOT / "paper" / "figures", OUT / "docs" / "figures", ignore=shutil.ignore_patterns("*.pdf"))
 
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     intro, *rest = re.split(r"^## (?=\w)", readme, flags=re.M)
@@ -90,7 +89,6 @@ def main() -> None:
     logo = "# ![CEUniverse](assets/logo-light.svg#only-light){ width=460 } ![](assets/logo-dark.svg#only-dark){ width=460 }\n"
     buttons = "[Get started](getting-started.md){ .md-button .md-button--primary } [See the methods](methods.md){ .md-button }\n"
     pages["index.md"] = ("README.md", "\n".join(["---\ntitle: CEUniverse\nhide: [toc]\n---\n", logo, intro.split("\n---\n", 1)[1].strip() + "\n", buttons, *why]))
-    pages["report.md"] = ("paper/report.md", (ROOT / "paper/report.md").read_text(encoding="utf-8"))
     for f in sorted((ROOT / "docs").rglob("*.md")):
         rel = f.relative_to(ROOT / "docs").as_posix()
         pages[rel] = (f"docs/{rel}", f.read_text(encoding="utf-8"))
@@ -107,12 +105,10 @@ def main() -> None:
             path = posixpath.normpath(posixpath.join(posixpath.dirname(source), url))
             if not (ROOT / path).exists():
                 raise SystemExit(f"{source}: broken link {m[2]}")
-            site = {"paper/report.md": "report.md", "README.md": "index.md"}.get(path, path.removeprefix("docs/") if path.startswith("docs/") else None)
-            if path.startswith("paper/figures/"):
-                site = path.removeprefix("paper/")
+            site = {"README.md": anchors.get(frag, "index.md")}.get(path, path.removeprefix("docs/") if path.startswith("docs/") else None)
             if path == "docs/repro":
                 site = "methods.md"
-            if site is None or not (site in pages or site in tracked or site.startswith("figures/")):
+            if site is None or not (site in pages or site in tracked):
                 new = f"{GITHUB}/{'tree' if (ROOT / path).is_dir() else 'blob'}/main/{path}"
             else:
                 new = posixpath.relpath(site, posixpath.dirname(page) or ".")
@@ -136,7 +132,7 @@ def main() -> None:
             {"Adding a method": "adding_a_method.md"}, {"Architecture": "architecture.md"}, {"Licence and citation": "licence.md"},
         ]},
         {"Methods": [{"All methods": "methods.md"}, *reports]},
-        {"Results": [{"Result tables": "results.md"}, {"Ranking stability": "ranking-stability.md"}, {"Technical report": "report.md"}]},
+        {"Results": [{"Result tables": "results.md"}, {"Ranking stability": "ranking-stability.md"}]},
     ]
 
     def toml(v) -> str:

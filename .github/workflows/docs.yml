@@ -5,7 +5,7 @@ name: Documentation site
 on:
   push:
     branches: [main]
-    paths: [README.md, "docs/**", "paper/**", "methods/**", scripts/build_site.py, .github/workflows/docs.yml]
+    paths: [README.md, "docs/**", "methods/**", scripts/build_site.py, .github/workflows/docs.yml]
   workflow_dispatch:
 
 permissions:

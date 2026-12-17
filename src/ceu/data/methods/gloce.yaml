@@ -8,6 +8,7 @@ family: gated_adapter
 mechanism: Closed-form low-rank map of cross-attention outputs from the target to a mapping concept, behind a per-token logistic gate set from the target's and similar concepts' activations
 backbones:
   sd14: primary
+  sd3: planned
 accepts:
   multi_erase: true
   preserve: true

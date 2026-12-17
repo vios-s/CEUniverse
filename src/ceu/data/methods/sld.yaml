@@ -8,7 +8,6 @@ family: inference_hook
 mechanism: Inference-time classifier-free safety guidance with momentum against inappropriate concepts on UNet predictions (zero weight modifications)
 backbones:
   sd14: primary
-  sdxl: planned
   flux1_dev: planned
 accepts:
   multi_erase: true

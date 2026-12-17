@@ -8,8 +8,8 @@ family: inference_hook
 mechanism: A k-sparse autoencoder trained on text-encoder activations of a prompt file encodes the concept prompt, and its decoded features are added per token with negative strength to the conditional branch and with the opposite sign to the unconditional branch
 backbones:
   sd14: primary
-  sdxl: planned
   flux1_dev: planned
+  sdxl: planned
 accepts:
   multi_erase: true
   preserve: false

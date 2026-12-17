@@ -8,7 +8,6 @@ family: closed_form
 mechanism: Training-free Wanda activation-magnitude contrast across denoising timesteps identifying and zeroing concept-skilled neurons in UNet FFN second-layer weights
 backbones:
   sd14: primary
-  sdxl: planned
 accepts:
   multi_erase: true
   preserve: false

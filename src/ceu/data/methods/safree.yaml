@@ -9,6 +9,8 @@ mechanism: Training-free projection of trigger tokens out of the toxic text subs
 backbones:
   sd14: primary
   flux1_dev: planned
+  sdxl: planned
+  sd3: planned
 accepts:
   multi_erase: true
   preserve: false

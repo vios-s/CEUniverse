@@ -8,7 +8,6 @@ family: finetune
 mechanism: Continuous Convex Concept Manifold (CCCM) Dirichlet prompt-bank sampling paired with Hierarchical Visual Representation Learning (HVRL) multi-scale fusion against negative-guidance teacher targets
 backbones:
   sd14: primary
-  sdxl: planned
 accepts:
   multi_erase: true
   preserve: false

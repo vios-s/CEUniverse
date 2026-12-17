@@ -9,6 +9,7 @@ mechanism: Negative-guidance DDIM trajectory student-teacher UNet fine-tuning (E
 backbones:
   sd14: primary
   flux1_dev: supported
+  sdxl: planned
 accepts:
   multi_erase: true
   preserve: false

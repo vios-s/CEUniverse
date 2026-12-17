@@ -8,6 +8,7 @@ family: inference_hook
 mechanism: Blends the velocity fields of several single-concept FLUX LoRAs during sampling, with masks from how much each LoRA changes the base velocity at every image token
 backbones:
   flux1_dev: primary
+  sd3: planned
 accepts:
   multi_erase: true
   preserve: true

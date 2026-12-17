@@ -9,6 +9,7 @@ mechanism: Rank-1 1D LoRA adapter across Transformer2DModel layers with Facilita
 backbones:
   sd14: primary
   flux1_dev: planned
+  sdxl: planned
 accepts:
   multi_erase: true
   preserve: false

@@ -8,7 +8,6 @@ family: inference_hook
 mechanism: Training-free inference-time latent trajectory steering pushing predicted noise away from negative concept trajectories using exponential discrepancy gradients
 backbones:
   sd14: primary
-  sdxl: planned
   flux1_dev: planned
 accepts:
   multi_erase: true

@@ -8,6 +8,8 @@ family: inference_hook
 mechanism: Hard-concrete gates on the FFN neurons and context AdaLN outputs of the FLUX double-stream blocks, trained on the final latents only with the gradient taken through every sampler step, then cut where the gate parameter is not above 0
 backbones:
   flux1_schnell: primary
+  sdxl: planned
+  sd3: planned
 accepts:
   multi_erase: true
   preserve: true

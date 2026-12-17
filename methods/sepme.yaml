@@ -8,7 +8,6 @@ family: finetune
 mechanism: Separable nullspace-projected cross-attention attn2.{to_k,to_v} weight increments computed via float64 SVD optimizing directional cosine suppression with L1 sparsity
 backbones:
   sd14: primary
-  sdxl: planned
 accepts:
   multi_erase: true
   preserve: true
