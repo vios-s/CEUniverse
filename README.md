@@ -308,6 +308,8 @@ The attack commands work with Stable Diffusion only, not FLUX. The two white-box
 - [Third-party sources](THIRD_PARTY.md): where each method comes from, and its licence
 - [GPU cluster jobs](jobs/README.md): Kubernetes templates
 
+To read all of this as a website with search, run `pip install zensical` and `python scripts/build_site.py --serve`, then open <http://localhost:8000>.
+
 To report a problem, [open an issue](https://github.com/vios-s/CEUniverse/issues) with your run's `spec.json` and `run.log`. Check both for private paths first.
 
 ## Licence

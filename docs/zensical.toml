@@ -1,0 +1,44 @@
+# Settings of the documentation site. scripts/build_site.py fills in nav and builds it.
+[project]
+site_name = "CEUniverse"
+site_url = "https://vios-s.github.io/CEUniverse/"
+site_description = "46 concept-erasure methods for text-to-image diffusion models behind one interface"
+copyright = "Copyright &copy; 2026 CEUniverse authors"
+repo_url = "https://github.com/vios-s/CEUniverse"
+repo_name = "vios-s/CEUniverse"
+nav = []
+extra_css = ["assets/site.css"]
+
+[project.theme]
+language = "en"
+logo = "assets/logo-mark.svg"
+favicon = "assets/logo-mark.svg"
+features = [
+  "content.code.copy", "navigation.footer", "navigation.instant", "navigation.path", "navigation.sections",
+  "navigation.tabs", "navigation.top", "search.highlight",
+]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to light mode"
+
+[project.markdown_extensions]
+admonition = {}
+attr_list = {}
+md_in_html = {}
+footnotes = {}
+tables = {}
+toc.permalink = true
+pymdownx.highlight.pygments_lang_class = true
+pymdownx.inlinehilite = {}
+pymdownx.superfences.custom_fences = [
+  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+]
