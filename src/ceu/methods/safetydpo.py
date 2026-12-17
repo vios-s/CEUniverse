@@ -19,7 +19,7 @@ import torch.nn.functional as F
 from diffusers import DDIMScheduler, UNet2DConditionModel
 from pydantic import BaseModel, ConfigDict, Field
 
-from ceu.backbones.base import Backbone
+from ceu.backbones.base import Backbone, TextCond, unet_inputs
 from ceu.ops.lora import (
     attach_peft_lora,
     extract_peft_lora_artifacts,
@@ -127,18 +127,20 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
             uncond=uncond,
         ).detach()
 
-    pairs: list[tuple[torch.Tensor, torch.Tensor, torch.Tensor]] = []
+    pairs: list[tuple[TextCond, torch.Tensor, torch.Tensor]] = []
     for i in range(max(int(hp.pair_pool_size), len(erase_conds), len(preserve_conds))):
         erase_cond = erase_conds[i % len(erase_conds)]
         y_w, y_l = _sample(anchor_cond, spec.seed + i), _sample(erase_cond, spec.seed + i)
-        pairs += [(erase_cond.tokens, y_w, y_l), (anchor_cond.tokens, y_w, y_l)]
+        pairs += [(erase_cond, y_w, y_l), (anchor_cond, y_w, y_l)]
         if preserve_conds:
             keep_cond = preserve_conds[i % len(preserve_conds)]
-            pairs.append((keep_cond.tokens, _sample(keep_cond, spec.seed + i), y_l))
+            pairs.append((keep_cond, _sample(keep_cond, spec.seed + i), y_l))
     if orig_dtype != torch.float32:  # train in float32
         backbone.unet.to(dtype=torch.float32)
-        pairs = [(c.float(), w.float(), l.float()) for c, w, l in pairs]
+        pairs = [(c.map(torch.Tensor.float), w.float(), l.float()) for c, w, l in pairs]
 
+    if backbone.family == "sdxl_unet":  # 1024-pixel training would not fit on one GPU otherwise
+        backbone.unet.enable_gradient_checkpointing()
     peft_unet = attach_peft_lora(
         backbone.unet,
         target_modules=list(hp.target_modules),
@@ -157,7 +159,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
 
     peft_unet.train()
     for step in range(int(hp.steps)):
-        cond_tokens, y_w, y_l = pairs[step % len(pairs)]
+        cond, y_w, y_l = pairs[step % len(pairs)]
         bsz = int(y_w.shape[0])
 
         noise_single = torch.randn_like(y_w)
@@ -166,15 +168,15 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
         t_pair = torch.cat([t_single, t_single], dim=0)
         latents_pair = torch.cat([y_w, y_l], dim=0)
         noisy_pair = backbone.add_noise(latents_pair, noise_pair, t_pair)
-        cond_pair = cond_tokens.repeat(2, 1, 1)
+        cond_pair = unet_inputs(cond, cond)
 
         with torch.no_grad():
             with peft_unet.disable_adapter():
-                ref_pred = peft_unet(noisy_pair, t_pair, encoder_hidden_states=cond_pair).sample.detach()
+                ref_pred = peft_unet(noisy_pair, t_pair, **cond_pair).sample.detach()
 
         opt.zero_grad(set_to_none=True)
         with torch.enable_grad():
-            model_pred = peft_unet(noisy_pair, t_pair, encoder_hidden_states=cond_pair).sample
+            model_pred = peft_unet(noisy_pair, t_pair, **cond_pair).sample
             loss, acc = compute_diffusion_dpo_loss(
                 model_pred,
                 ref_pred,
@@ -193,6 +195,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
     lora_sd, lora_cfg = extract_peft_lora_artifacts(peft_unet)
     merged_unet, edited_keys = merge_and_unload_peft_lora(peft_unet, base_unet_snapshot, prefix="unet.")
     backbone.unet = merged_unet
+    backbone.unet.disable_gradient_checkpointing()
     if orig_dtype != torch.float32:
         backbone.unet.to(dtype=orig_dtype)
 

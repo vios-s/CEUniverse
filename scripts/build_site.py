@@ -31,6 +31,7 @@ FAMILIES = {
     "inference_hook": "Inference-time hooks",
     "text_encoder": "Text-encoder edits",
 }
+REPO_ONLY = ["ranking-stability.md"]  # pages of docs/ that stay out of the website
 # README sections (## headings) that become pages of their own
 README_PAGES = {
     "getting-started.md": ("Getting started", ["Install", "Quick start"]),
@@ -42,6 +43,11 @@ README_PAGES = {
 
 def slug(title: str) -> str:
     return re.sub(r"[^\w\- ]", "", title.lower()).replace(" ", "-")
+
+
+def read(path: Path) -> str:
+    """Read a page without the parts that are marked as not for the website."""
+    return re.sub(r"<!-- repo-only -->.*?<!-- /repo-only -->\n?", "", path.read_text(encoding="utf-8"), flags=re.S)
 
 
 def outside_code(text: str, fn) -> str:
@@ -71,9 +77,9 @@ def main() -> None:
     args = ap.parse_args()
 
     shutil.rmtree(OUT, ignore_errors=True)
-    shutil.copytree(ROOT / "docs", OUT / "docs")
+    shutil.copytree(ROOT / "docs", OUT / "docs", ignore=shutil.ignore_patterns(*REPO_ONLY))
 
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    readme = read(ROOT / "README.md")
     intro, *rest = re.split(r"^## (?=\w)", readme, flags=re.M)
     sections = {s.split("\n", 1)[0].strip(): re.sub(r"<!--.*?-->", "", s.split("\n", 1)[1]).strip() + "\n" for s in rest}
 
@@ -89,11 +95,10 @@ def main() -> None:
     logo = "# ![CEUniverse](assets/logo-light.svg#only-light){ width=460 } ![](assets/logo-dark.svg#only-dark){ width=460 }\n"
     buttons = "[Get started](getting-started.md){ .md-button .md-button--primary } [See the methods](methods.md){ .md-button }\n"
     pages["index.md"] = ("README.md", "\n".join(["---\ntitle: CEUniverse\nhide: [toc]\n---\n", logo, intro.split("\n---\n", 1)[1].strip() + "\n", buttons, *why]))
-    for f in sorted((ROOT / "docs").rglob("*.md")):
-        rel = f.relative_to(ROOT / "docs").as_posix()
-        pages[rel] = (f"docs/{rel}", f.read_text(encoding="utf-8"))
+    tracked = {p.relative_to(OUT / "docs").as_posix() for p in (OUT / "docs").rglob("*") if p.is_file()}
+    for rel in sorted(t for t in tracked if t.endswith(".md")):
+        pages[rel] = (f"docs/{rel}", read(ROOT / "docs" / rel))
 
-    tracked = {p.relative_to(ROOT / "docs").as_posix() for p in (ROOT / "docs").rglob("*") if p.is_file()}
     for page, (source, text) in pages.items():
         def link(m: re.Match) -> str:
             url, _, frag = m[2].partition("#")
@@ -132,7 +137,7 @@ def main() -> None:
             {"Adding a method": "adding_a_method.md"}, {"Architecture": "architecture.md"}, {"Licence and citation": "licence.md"},
         ]},
         {"Methods": [{"All methods": "methods.md"}, *reports]},
-        {"Results": [{"Result tables": "results.md"}, {"Ranking stability": "ranking-stability.md"}]},
+        {"Results": "results.md"},
     ]
 
     def toml(v) -> str:

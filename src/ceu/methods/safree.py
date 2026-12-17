@@ -11,6 +11,9 @@ Three inference-time pieces, as in the official code (``github.com/jaehong31/SAF
 * the toxic concepts replace the empty negative prompt at every step (the paper
   does not mention this; the official code does it).
 
+On SDXL the official code differs: the subspace and the projection use the second text encoder only, the projected
+prompt is used at every step, and the toxic concepts are passed as the pipeline's negative prompt.
+
 The paper's latent re-attention (Eq. 7-8) is not included: the released code never
 activates it.
 """
@@ -93,12 +96,55 @@ def remove_safree_hooks(backbone: Backbone) -> int:
     for handle in handles:
         handle.remove()
     backbone._safree_handles = []
+    if handles and backbone.family == "sdxl_unet":
+        backbone.default_negative_prompt = None
     return len(handles)
+
+
+def _masked_ids(ids: torch.Tensor, n: int) -> torch.Tensor:
+    """``n`` copies of one tokenised prompt, each with another of its ``n`` tokens replaced by token 0."""
+    masked = ids[None, : n + 2].repeat(n, 1)
+    masked[torch.arange(n), torch.arange(n) + 1] = 0
+    return masked
+
+
+def _install_sdxl(backbone: Any, cfg: dict[str, Any], tensors: dict[str, torch.Tensor]) -> None:
+    p_c = tensors["P_C"].to(device=backbone.device)
+    negative_ids = tensors["negative_ids"].to(device=backbone.device)
+    eos_id = int(backbone.tokenizer_2.eos_token_id)
+    busy = False
+
+    def text_hook(module: Any, args: tuple[Any, ...], kwargs: dict[str, Any], output: Any) -> Any:
+        nonlocal busy
+        if busy:
+            return output
+        ids = args[0] if args else kwargs["input_ids"]
+        hidden = output.hidden_states[-2].clone()
+        for b in range(ids.shape[0]):
+            n = int((ids[b] == eos_id).int().argmax()) - 1
+            # Fewer than two tokens cannot be compared, and the negative prompt itself stays as it is.
+            if n < 2 or torch.equal(ids[b], negative_ids):
+                continue
+            busy = True
+            try:
+                with torch.no_grad():
+                    pooled = module(input_ids=_masked_ids(ids[b], n)).text_embeds
+            finally:
+                busy = False
+            hidden[b], _ = safree_project(hidden[b], pooled, p_c, alpha=cfg["alpha"])
+        output.hidden_states = (*output.hidden_states[:-2], hidden, output.hidden_states[-1])
+        return output
+
+    backbone._safree_handles = [backbone.text_encoder_2.register_forward_hook(text_hook, with_kwargs=True)]
+    if cfg["concepts_as_negative_prompt"]:
+        backbone.default_negative_prompt = ", ".join(cfg["concepts"])
 
 
 def install_safree_hooks(backbone: Backbone, cfg: dict[str, Any], tensors: dict[str, torch.Tensor]) -> None:
     """Attach the text-encoder and UNet hooks described by ``hook_config``."""
     remove_safree_hooks(backbone)
+    if backbone.family == "sdxl_unet":
+        return _install_sdxl(backbone, cfg, tensors)
     p_c = tensors["P_C"].to(device=backbone.device)
     neg_cond = tensors["neg_cond"].to(device=backbone.device)
     eos_id = int(backbone.tokenizer.eos_token_id)
@@ -118,12 +164,10 @@ def install_safree_hooks(backbone: Backbone, cfg: dict[str, Any], tensors: dict[
                 continue
             if n < 2:
                 continue  # the trigger test compares tokens with each other
-            masked = ids[b : b + 1, : n + 2].repeat(n, 1)
-            masked[torch.arange(n), torch.arange(n) + 1] = 0
             state["busy"] = True
             try:
                 with torch.no_grad():
-                    pooled = module(input_ids=masked).pooler_output
+                    pooled = module(input_ids=_masked_ids(ids[b], n)).pooler_output
             finally:
                 state["busy"] = False
             original = hidden[b].clone()
@@ -169,20 +213,29 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
     backbone.text_encoder.eval()
 
     concepts = list(spec.erase)
-    ids = backbone.tokenizer(
-        concepts,
+    sdxl = backbone.family == "sdxl_unet"
+    negative = ", ".join(concepts)
+    tokenizer = backbone.tokenizer_2 if sdxl else backbone.tokenizer
+    ids = tokenizer(
+        [*concepts, negative],
         padding="max_length",
-        max_length=backbone.tokenizer.model_max_length,
+        max_length=tokenizer.model_max_length,
         truncation=True,
         return_tensors="pt",
     ).input_ids.to(backbone.device)
     with torch.no_grad():
-        concept_vectors = backbone.text_encoder(input_ids=ids).pooler_output
+        concept_vectors = (
+            backbone.text_encoder_2(input_ids=ids[:-1]).text_embeds
+            if sdxl
+            else backbone.text_encoder(input_ids=ids[:-1]).pooler_output
+        )
     cfg = {"method": "safree", "concepts": concepts, **hp.model_dump(), "layers": ["text_encoder", "unet"]}
-    tensors = {
-        "P_C": span_projector(concept_vectors).contiguous(),
-        "neg_cond": backbone.encode([", ".join(concepts)], grad=False).tokens.detach(),
-    }
+    tensors = {"P_C": span_projector(concept_vectors).contiguous()}
+    if sdxl:
+        cfg["layers"] = ["text_encoder_2"]
+        tensors["negative_ids"] = ids[-1].clone()
+    else:
+        tensors["neg_cond"] = backbone.encode([negative], grad=False).tokens.detach()
     install_safree_hooks(backbone, cfg, tensors)
 
     rank = int(torch.linalg.matrix_rank(concept_vectors.float()))
@@ -192,7 +245,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
         "hook_config": cfg,
         "hook_tensors": {k: v.cpu() for k, v in tensors.items()},
         "metrics": {
-            "n_hook_layers": 2,
+            "n_hook_layers": len(cfg["layers"]),
             "subspace_rank": rank,
             "wall_s": round(time.perf_counter() - t0, 4),
             **summarize_parameter_edits(base_snapshot_cpu, backbone, []),

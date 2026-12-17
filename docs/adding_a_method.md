@@ -8,7 +8,7 @@ package; you do not need to fork CEUniverse.
 from pydantic import BaseModel
 
 CAPS = {"multi_erase": True, "preserve": False, "anchor": False}  # RunSpec fields you accept
-FAMILIES = {"sd_unet"}                      # optional; also "flux_mmdit"
+FAMILIES = {"sd_unet"}                      # optional; also "sdxl_unet", "flux_mmdit"
 PRESETS = {"strong": {"scale": 0.0}}        # optional; selected with RunSpec "preset"
 
 

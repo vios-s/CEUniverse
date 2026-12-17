@@ -19,7 +19,7 @@ from ceu.spec import MethodEntry
 _LOG = logging.getLogger("ceu")
 
 PLUGIN_GROUP = "ceu.methods"
-_MANIFEST_FAMILIES = {"sd14": "sd_unet", "flux1_dev": "flux_mmdit"}
+_MANIFEST_FAMILIES = {"sd14": "sd_unet", "sdxl": "sdxl_unet", "flux1_dev": "flux_mmdit"}
 
 
 def default_registry_dir() -> Path:

@@ -56,7 +56,7 @@ def generate(
     *,
     steps: int = 50,
     guidance: float = 7.5,
-    size: int = 512,
+    size: int | None = None,
     batch_size: int = 8,
     shard: tuple[int, int] = (0, 1),
     prompt_file_sha256: str | None = None,
@@ -64,6 +64,7 @@ def generate(
 ) -> dict[str, Any]:
     """Generate images atomically into out_dir, grouping by guidance scale for batching."""
     out = Path(out_dir).resolve()
+    size = size or getattr(backbone, "default_size", 512)
     if len({it.id.replace("/", "_") for it in items}) != len(items):
         raise ValueError("prompt ids are not unique (case_number column): images are named after them")
 

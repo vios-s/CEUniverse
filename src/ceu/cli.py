@@ -109,7 +109,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_gen.add_argument("--out", required=True)
     p_gen.add_argument("--steps", type=int, default=50)
     p_gen.add_argument("--guidance", type=float, default=7.5)
-    p_gen.add_argument("--size", type=int, default=512)
+    p_gen.add_argument("--size", type=int, default=None, help="Image size (default: 512, or 1024 for SDXL)")
     p_gen.add_argument("--batch-size", type=int, default=8)
     p_gen.add_argument("--shard", default="0/1", help="Shard spec i/n (0-indexed)")
     p_gen.add_argument("--dtype", default="float16", choices=["float32", "float16", "bfloat16"])

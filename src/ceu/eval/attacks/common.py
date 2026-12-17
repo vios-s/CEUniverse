@@ -245,6 +245,8 @@ def sample_with_cond(
     scheduler_name: Literal["lms", "pndm"] = "lms",
 ) -> Image.Image:
     """Sample a single image from precomputed [1, T, D] cond and uncond token embeddings."""
+    if getattr(backbone, "family", None) == "sdxl_unet":
+        raise NotImplementedError("attacks do not support SDXL yet; attack prompt files work with `ceu eval generate`")
     if backbone.vae is None:
         raise RuntimeError("sample_with_cond requires backbone.vae")
 

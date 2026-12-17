@@ -14,7 +14,7 @@ import torch.nn.functional as F
 from diffusers import DDIMScheduler, FlowMatchEulerDiscreteScheduler
 from pydantic import BaseModel, ConfigDict, Field
 
-from ceu.backbones.base import TextCond
+from ceu.backbones.base import TextCond, unet_inputs
 from ceu.backbones.flux_mmdit import set_flux_scheduler_timesteps
 
 from ceu.ops.params import (
@@ -70,9 +70,9 @@ def esd_train_step(
     teacher: nn.Module,
     scheduler: DDIMScheduler,
     *,
-    uncond_tokens: torch.Tensor,
-    erase_token: torch.Tensor,
-    anchor_token: torch.Tensor,
+    uncond_tokens: torch.Tensor | TextCond,
+    erase_token: torch.Tensor | TextCond,
+    anchor_token: torch.Tensor | TextCond,
     latents_z_T: torch.Tensor,
     stop_index: int,
     start_guidance: float = 3.0,
@@ -81,8 +81,12 @@ def esd_train_step(
     num_train_timesteps: int = 1000,
     rng: random.Random | None = None,
     precomputed_timestep: torch.Tensor | None = None,
+    rollout_unet: nn.Module | None = None,
 ) -> tuple[torch.Tensor, int]:
-    """Compute a single ESD MSE loss tensor from initial noise z_T and DDIM stop_index."""
+    """Compute a single ESD MSE loss tensor from initial noise z_T and DDIM stop_index.
+
+    ``rollout_unet`` makes the training latents (default: the student).
+    """
     timestep = (
         precomputed_timestep.to(device=latents_z_T.device, dtype=torch.long)
         if precomputed_timestep is not None
@@ -98,7 +102,7 @@ def esd_train_step(
 
     with torch.no_grad():
         latents = partial_ddim_rollout(
-            student,
+            rollout_unet or student,
             scheduler,
             latents_z_T,
             uncond_tokens,
@@ -107,14 +111,13 @@ def esd_train_step(
             guidance_scale=start_guidance,
         )
         teacher_in = scheduler.scale_model_input(latents.repeat(2, 1, 1, 1), timestep)
-        teacher_cond = torch.cat([anchor_token, erase_token], dim=0)
         pred_anchor, pred_erase = teacher(
-            teacher_in, timestep, encoder_hidden_states=teacher_cond
+            teacher_in, timestep, **unet_inputs(anchor_token, erase_token)
         ).sample.chunk(2)
         target = negative_guidance_target(pred_anchor, pred_erase, eta=negative_guidance)
 
     student_in = scheduler.scale_model_input(latents, timestep)
-    pred_student = student(student_in, timestep, encoder_hidden_states=erase_token).sample
+    pred_student = student(student_in, timestep, **unet_inputs(erase_token)).sample
     loss = F.mse_loss(pred_student.float(), target.float())
     return loss, int(timestep.item())
 
@@ -312,10 +315,12 @@ def run(
 
     # Encode all unique conditioning prompts once while text_encoder stays frozen.
     unique_prompts = list(dict.fromkeys([""] + erase_prompts + anchor_prompts))
-    cond_all = backbone.encode(unique_prompts, grad=False).tokens.to(
-        device=backbone.device, dtype=torch.float32
-    )
-    tok_map = {txt: cond_all[i : i + 1].detach() for i, txt in enumerate(unique_prompts)}
+    cond_all = backbone.encode(unique_prompts, grad=False)
+    is_sdxl = backbone.family == "sdxl_unet"
+    tok_map: dict[str, torch.Tensor | TextCond] = {}
+    for i, txt in enumerate(unique_prompts):
+        row = cond_all.map(lambda x: x[i : i + 1].detach().float())
+        tok_map[txt] = row if is_sdxl else row.tokens
     uncond_tok = tok_map[""]
 
     scheduler = make_esd_ddim_scheduler(
@@ -370,6 +375,8 @@ def run(
                 timestep_mode=hparams.timestep_mode,
                 num_train_timesteps=num_train_t,
                 rng=rng,
+                # The authors' SDXL trainer samples the training latents with the original weights.
+                rollout_unet=teacher if is_sdxl else None,
             )
             if not torch.isfinite(loss):
                 raise RuntimeError(f"non-finite ESD training loss at step {step_idx + 1}: {loss.item()}")

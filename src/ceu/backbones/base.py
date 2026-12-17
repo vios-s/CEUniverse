@@ -7,7 +7,7 @@ import warnings
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal, Protocol
+from typing import Any, Callable, Literal, Protocol
 
 import torch
 from PIL import Image
@@ -33,6 +33,34 @@ class TextCond:
     mask: torch.Tensor
     eot_index: torch.Tensor
     extras: dict[str, Any] = field(default_factory=dict)
+
+    def map(self, fn: Callable[[torch.Tensor], torch.Tensor]) -> TextCond:
+        """Apply ``fn`` to every tensor with a batch dimension, e.g. to slice, repeat or cast (UNet backbones only)."""
+        extras = {**self.extras, "time_ids": fn(self.extras["time_ids"])} if "time_ids" in self.extras else self.extras
+        return TextCond(
+            tokens=fn(self.tokens),
+            pooled=None if self.pooled is None else fn(self.pooled),
+            mask=fn(self.mask),
+            eot_index=fn(self.eot_index),
+            extras=extras,
+        )
+
+
+def unet_inputs(*conds: torch.Tensor | TextCond) -> dict[str, Any]:
+    """Keyword arguments of a UNet call for these conditions, stacked along the batch.
+
+    Plain token tensors are enough for SD 1.x and 2.x. SDXL also needs the pooled embedding and the image size, so it
+    takes ``TextCond``.
+    """
+    kwargs: dict[str, Any] = {
+        "encoder_hidden_states": torch.cat([c.tokens if isinstance(c, TextCond) else c for c in conds])
+    }
+    if all(isinstance(c, TextCond) and "time_ids" in c.extras for c in conds):
+        kwargs["added_cond_kwargs"] = {
+            "text_embeds": torch.cat([c.pooled for c in conds]),
+            "time_ids": torch.cat([c.extras["time_ids"] for c in conds]),
+        }
+    return kwargs
 
 
 class Backbone(Protocol):
@@ -139,6 +167,7 @@ def load_delta_into(
 
 PIPELINE_FAMILIES: dict[str, BackboneFamily] = {
     "StableDiffusionPipeline": "sd_unet",
+    "StableDiffusionXLPipeline": "sdxl_unet",
     "FluxPipeline": "flux_mmdit",
 }
 
@@ -160,10 +189,11 @@ def load_backbone(ref: BackboneRef, device: str | torch.device = "cpu") -> Backb
     family = backbone_family(model_dir)
     dtype = DTYPE_MAP[ref.dtype]
 
-    if family == "sd_unet":
+    if family in ("sd_unet", "sdxl_unet"):
         from ceu.backbones.sd_unet import SDUNetBackbone
+        from ceu.backbones.sdxl_unet import SDXLUNetBackbone
 
-        bb = SDUNetBackbone()
+        bb = SDUNetBackbone() if family == "sd_unet" else SDXLUNetBackbone()
         bb.load(model_dir, dtype=dtype, device=device)
         return bb
     from ceu.backbones.flux_mmdit import FluxBackbone

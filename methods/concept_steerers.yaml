@@ -9,7 +9,7 @@ mechanism: A k-sparse autoencoder trained on text-encoder activations of a promp
 backbones:
   sd14: primary
   flux1_dev: planned
-  sdxl: planned
+  sdxl: supported
 accepts:
   multi_erase: true
   preserve: false
@@ -31,6 +31,9 @@ hparam_defaults:
 presets:
   nudity_attack_sd14:
     strength: -0.7
+  sdxl:
+    layer: 10
+    layer_2: 28
 original:
   code_url: "https://github.com/kim-dahye/steerers"
   commit: 52442c4f2ad1fe1f8cdca96714a376e18d424b98

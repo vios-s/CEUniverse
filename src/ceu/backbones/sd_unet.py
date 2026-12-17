@@ -22,7 +22,7 @@ from safetensors.torch import save_file
 from transformers import CLIPTextModel, CLIPTokenizer
 from transformers.masking_utils import create_causal_mask
 
-from ceu.backbones.base import BackboneFamily, ParamRole, TargetSpace, TextCond, load_delta_into
+from ceu.backbones.base import BackboneFamily, ParamRole, TargetSpace, TextCond, load_delta_into, unet_inputs
 from ceu.manifest import component_hashes
 
 
@@ -102,6 +102,8 @@ class SDUNetBackbone:
     family: BackboneFamily = "sd_unet"
     target_space: TargetSpace
     denoiser_prefix: str = "unet."
+    default_size: int = 512
+    default_negative_prompt: str | None = None  # used by sample() where no negative prompt is given
 
     @property
     def denoiser(self) -> UNet2DConditionModel:
@@ -133,7 +135,7 @@ class SDUNetBackbone:
         self.unet = UNet2DConditionModel.from_pretrained(
             str(src), subfolder="unet", dtype=dtype, local_files_only=True
         ).to(self.device)
-        self.scheduler = PNDMScheduler.from_pretrained(str(src), subfolder="scheduler", local_files_only=True)
+        self.scheduler = self._load_scheduler(src)
         if "clip_sample" not in self.scheduler.config:
             # DDIM and DDPM would otherwise default to clipping, which is for pixels, not latents.
             self.scheduler.register_to_config(clip_sample=False)
@@ -156,6 +158,9 @@ class SDUNetBackbone:
             self.vae = None
 
         self._base_hashes = component_hashes(src)
+
+    def _load_scheduler(self, src: Path) -> Any:
+        return PNDMScheduler.from_pretrained(str(src), subfolder="scheduler", local_files_only=True)
 
     def encode(self, prompts: list[str], grad: bool = False) -> TextCond:
         tok = self.tokenizer(
@@ -279,7 +284,7 @@ class SDUNetBackbone:
     def predict(
         self, x_t: torch.Tensor, t: torch.Tensor, cond: TextCond, guidance: float | torch.Tensor | None = None
     ) -> torch.Tensor:
-        return self.unet(x_t, t, encoder_hidden_states=cond.tokens).sample
+        return self.unet(x_t, t, **unet_inputs(cond)).sample
 
     def predict_cfg(
         self, x_t: torch.Tensor, t: torch.Tensor, cond: TextCond, uncond: TextCond, scale: float
@@ -287,8 +292,8 @@ class SDUNetBackbone:
         x_in = torch.cat([x_t, x_t], dim=0)
         bs = x_t.shape[0]
         t_in = t.expand(bs).repeat(2) if t.ndim >= 1 else t
-        c_in = torch.cat([c.tokens.expand(bs, -1, -1) for c in (uncond, cond)], dim=0)
-        noise_uncond, noise_cond = self.unet(x_in, t_in, encoder_hidden_states=c_in).sample.chunk(2)
+        c_in = unet_inputs(*(c.map(lambda x: x.expand(bs, *x.shape[1:])) for c in (uncond, cond)))
+        noise_uncond, noise_cond = self.unet(x_in, t_in, **c_in).sample.chunk(2)
         return noise_uncond + scale * (noise_cond - noise_uncond)
 
     def add_noise(self, x0: torch.Tensor, noise: torch.Tensor, t: torch.Tensor) -> torch.Tensor:
@@ -344,6 +349,18 @@ class SDUNetBackbone:
         finally:
             self.unet.set_attn_processor(orig_procs)
 
+    def _pipeline(self) -> Any:
+        return StableDiffusionPipeline(
+            vae=self.vae,
+            text_encoder=self.text_encoder,
+            tokenizer=self.tokenizer,
+            unet=self.unet,
+            scheduler=self.scheduler,
+            safety_checker=None,
+            feature_extractor=None,
+            requires_safety_checker=False,
+        )
+
     @torch.no_grad()
     def sample(
         self,
@@ -351,7 +368,7 @@ class SDUNetBackbone:
         seeds: list[int],
         steps: int = 50,
         guidance_scale: float = 7.5,
-        size: int = 512,
+        size: int | None = None,
         negative_prompt: list[str] | None = None,
         batch_size: int = 1,
     ) -> list[Image.Image]:
@@ -364,16 +381,11 @@ class SDUNetBackbone:
         if batch_size < 1:
             raise ValueError("batch_size must be >= 1")
 
-        pipe = StableDiffusionPipeline(
-            vae=self.vae,
-            text_encoder=self.text_encoder,
-            tokenizer=self.tokenizer,
-            unet=self.unet,
-            scheduler=self.scheduler,
-            safety_checker=None,
-            feature_extractor=None,
-            requires_safety_checker=False,
-        )
+        size = size or self.default_size
+        if self.default_negative_prompt is not None:
+            negative_prompt = [n or self.default_negative_prompt for n in negative_prompt or [""] * len(prompts)]
+
+        pipe = self._pipeline()
         pipe.set_progress_bar_config(disable=True)
 
         images: list[Image.Image] = []

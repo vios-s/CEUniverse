@@ -9,7 +9,7 @@ mechanism: Negative-guidance DDIM trajectory student-teacher UNet fine-tuning (E
 backbones:
   sd14: primary
   flux1_dev: supported
-  sdxl: planned
+  sdxl: supported
 accepts:
   multi_erase: true
   preserve: false
@@ -93,6 +93,15 @@ presets:
     lr: 1.0e-5
     negative_guidance: 1.0
     start_guidance: 3.0
+    sampling_steps: 50
+    timestep_mode: ddim_exact
+    gradient_checkpointing: true
+  sdxl:
+    variant: esd-x
+    iterations: 200
+    lr: 2.0e-5  # the authors' 2e-4 damages every image, see docs/results.md
+    negative_guidance: 1.0
+    start_guidance: 2.0
     sampling_steps: 50
     timestep_mode: ddim_exact
     gradient_checkpointing: true

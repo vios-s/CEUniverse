@@ -8,7 +8,7 @@ family: finetune
 mechanism: PEFT LoRA fine-tuning optimizing Bradley-Terry log-sigmoid preference margin between safe anchor trajectories and harmful trajectories against frozen reference UNet
 backbones:
   sd14: primary
-  sdxl: planned
+  sdxl: supported
 accepts:
   multi_erase: true
   preserve: true
@@ -32,6 +32,10 @@ presets:
     steps: 60
     lr: 0.0001
     beta_dpo: 2500.0
+  sdxl:
+    steps: 2000
+    lr: 1.0e-5
+    beta_dpo: 5000.0
 original:
   code_url: "https://github.com/Visualignment/SafetyDPO"
   commit: "5f71f8d"

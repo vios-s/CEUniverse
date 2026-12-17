@@ -47,6 +47,13 @@ def _prepare_contexts(
     cond = backbone.encode(unique_texts, grad=False)
     idx_map = {t: i for i, t in enumerate(unique_texts)}
 
+    if backbone.family == "sdxl_unet":  # one row per prompt, as in the authors' current script
+        last = [last_subject_token(cond.tokens[i], cond.mask[i]).to(torch.float64) for i in range(len(unique_texts))]
+        return (
+            [(last[idx_map[o]], last[idx_map[n]]) for o, n in zip(old_texts, new_texts)],
+            [last[idx_map[t]] for t in preserve_texts],
+        )
+
     erase_pairs: list[tuple[torch.Tensor, torch.Tensor]] = []
     for old_t, new_t in zip(old_texts, new_texts):
         io, inew = idx_map[old_t], idx_map[new_t]
@@ -65,7 +72,7 @@ def _prepare_contexts(
 
 
 def last_subject_token(tokens: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
-    """Return the ``[1, D]`` T5 embedding just before ``</s>`` (the last padding token for an empty prompt)."""
+    """Return the ``[1, D]`` embedding just before the end token. An empty prompt gives BOS (CLIP) or the last padding token (T5)."""
     return tokens[int(mask.sum().item()) - 2][None]
 
 

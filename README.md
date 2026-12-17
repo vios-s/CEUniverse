@@ -279,14 +279,12 @@ Lower is better for the removed concept, except in EMCID's first two rows. Value
 | FLUX.1-dev | Experimental: 7 methods run. `eraseanything` behaves like the authors' released weights, `mosaic` agrees with its paper on one concept pair, and `esd` erases nudity clearly. `uce`, `eraseflow`, `rece` and `speed` change little. |
 | FLUX.1-schnell | `mce` only, not reproduced |
 | Stable Diffusion 2.1-base | Experimental: 6 methods tested, see the [results](docs/results.md#sd21-base-results-experimental) |
-| SDXL, SD3 | Not supported yet |
+| Stable Diffusion XL base 1.0 | Experimental: 7 methods run: `uce`, `esd`, `spm`, `safetydpo`, `emcid`, `safree`, `concept_steerers`. Checked on one concept by looking at images, not against the papers, see the [results](docs/results.md#sdxl-results-experimental). |
+| SD3 | Not supported yet |
 
-**Why no SDXL or SD3?** The framework has no loader for them yet. SDXL has two text encoders and extra size inputs, and each method also has to be told which layers to edit, so every method needs its own port and check. The authors' public code already covers these models for some of our methods, which makes them the best place to start:
+**SDXL.** Point `backbone.path` at a local SDXL folder and use the `sdxl` preset where a method has one. Other methods stop with an error, because each one has to be told which layers and text encoders to edit. The authors of `mce` support SDXL-Turbo, which is not ported. The optimised and replayed attacks do not support SDXL yet.
 
-- **SDXL:** `uce`, `esd`, `emcid`, `mce`, `safetydpo`, `safree`, `concept_steerers`, and a training script for `spm`
-- **SD3:** `ace`, `gloce`, `mce`, `mosaic`, `safree`
-
-Contributions are welcome.
+**SD3.** There is no loader for it. The authors' public code covers SD3 for `ace`, `gloce`, `mce`, `mosaic` and `safree`, which makes them the best place to start. Contributions are welcome.
 
 ### All methods
 
@@ -452,8 +450,10 @@ The attack commands work with Stable Diffusion only, not FLUX. The two white-box
 - [Example configs](configs/README.md): ready-made run files
 - [Reproduction reports](docs/repro): one report per method
 - [Architecture](docs/architecture.md): how a run works, shared parts, and how methods are checked
-- [Results](docs/results.md): full tables for SD 1.4, SD 2.1-base and FLUX.1-dev
+- [Results](docs/results.md): full tables for SD 1.4, SD 2.1-base and FLUX.1-dev, and a first check on SDXL
+<!-- repo-only -->
 - [Ranking stability](docs/ranking-stability.md): do other detector rules or prompts change the order of the methods?
+<!-- /repo-only -->
 - [Third-party sources](THIRD_PARTY.md): where each method comes from, and its licence
 - [GPU cluster jobs](jobs/README.md): Kubernetes templates
 

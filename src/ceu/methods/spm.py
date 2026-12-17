@@ -11,15 +11,17 @@ import logging
 import math
 import random
 import time
+from dataclasses import replace
 from typing import Any, Literal
 
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from diffusers import DDIMScheduler, PNDMScheduler
+from diffusers.pipelines.stable_diffusion.pipeline_stable_diffusion import rescale_noise_cfg
 from pydantic import BaseModel, Field
 
-from ceu.backbones.base import Backbone, TextCond
+from ceu.backbones.base import Backbone, TextCond, unet_inputs
 from ceu.ops.lora import (
     attach_peft_lora,
     extract_peft_lora_artifacts,
@@ -108,16 +110,18 @@ def _predict_noise_cfg(
     scheduler: Any,
     timestep: torch.Tensor | int,
     latents: torch.Tensor,
-    uncond_emb: torch.Tensor,
-    cond_emb: torch.Tensor,
+    uncond_emb: torch.Tensor | TextCond,
+    cond_emb: torch.Tensor | TextCond,
     guidance_scale: float,
 ) -> torch.Tensor:
     latent_in = torch.cat([latents, latents], dim=0)
     latent_in = scheduler.scale_model_input(latent_in, timestep)
-    enc = torch.cat([uncond_emb, cond_emb], dim=0)
-    pred = unet(latent_in, timestep, encoder_hidden_states=enc).sample
-    eps_u, eps_c = pred.chunk(2, dim=0)
-    return cfg_combine(eps_u, eps_c, guidance_scale)
+    enc = unet_inputs(uncond_emb, cond_emb)
+    eps_u, eps_c = unet(latent_in, timestep, **enc).sample.chunk(2, dim=0)
+    eps = cfg_combine(eps_u, eps_c, guidance_scale)
+    if "added_cond_kwargs" in enc:  # SDXL, as in the authors' predict_noise_xl
+        eps = rescale_noise_cfg(eps, eps_c, guidance_rescale=0.7)
+    return eps
 
 
 def sample_la_anchors(
@@ -212,6 +216,8 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
     random.seed(spec.seed)
     gen = torch.Generator(device=backbone.device).manual_seed(spec.seed)
 
+    if backbone.family == "sdxl_unet":  # 1024-pixel training would not fit on one GPU otherwise
+        backbone.unet.enable_gradient_checkpointing()
     target_modules = find_spm_target_modules(backbone.unet)
     base_snapshot_cpu = snapshot_parameters_cpu(backbone)
 
@@ -257,11 +263,14 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
     # Encode prompts upfront once (text encoder stays frozen)
     with torch.no_grad():
         uncond_tc: TextCond = backbone.encode([""])
-        pair_embeds: list[tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]] = []
+        pair_embeds: list[tuple[TextCond, TextCond, TextCond, TextCond]] = []
         for erase_p, neutral_p in zip(spec.erase, anchors_list):
-            t_emb = backbone.encode([erase_p]).tokens
-            n_emb = uncond_tc.tokens if neutral_p == "" else backbone.encode([neutral_p]).tokens
-            pair_embeds.append((t_emb, t_emb, n_emb, uncond_tc.tokens))
+            t_emb = backbone.encode([erase_p])
+            n_emb = uncond_tc if neutral_p == "" else backbone.encode([neutral_p])
+            pair_embeds.append((t_emb, t_emb, n_emb, uncond_tc))
+        if hp.resolution is not None and backbone.family == "sdxl_unet":
+            for cond in {id(c): c for pair in pair_embeds for c in pair}.values():
+                cond.extras["time_ids"] = backbone.time_ids(1, hp.resolution)
 
     lat_h, lat_w = _latent_hw(backbone, hp.resolution)
     in_channels = int(getattr(backbone.unet.config, "in_channels", 4))
@@ -281,13 +290,12 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
     for step in range(hp.iterations):
         optimizer.zero_grad(set_to_none=True)
         pair_idx = int(torch.randint(0, len(pair_embeds), (1,), generator=gen, device=backbone.device).item())
-        emb_target, emb_pos, emb_neutral, emb_uncond = pair_embeds[pair_idx]
+        emb_target, _, _, emb_uncond = pair_embeds[pair_idx]
 
         # Batch repeat if batch_size > 1
-        emb_target_b = emb_target.repeat(hp.batch_size, 1, 1)
-        emb_pos_b = emb_pos.repeat(hp.batch_size, 1, 1)
-        emb_neutral_b = emb_neutral.repeat(hp.batch_size, 1, 1)
-        emb_uncond_b = emb_uncond.repeat(hp.batch_size, 1, 1)
+        emb_target_b, emb_pos_b, emb_neutral_b, emb_uncond_b = (
+            c.map(lambda x: x.repeat_interleave(hp.batch_size, dim=0)) for c in pair_embeds[pair_idx]
+        )
 
         with torch.no_grad():
             scheduler.set_timesteps(hp.max_denoising_steps, device=backbone.device)
@@ -354,12 +362,24 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
         anchor_latents_ori = None
         if hp.action == "erase_with_la":
             anchor_uncond, anchor_cond = sample_la_anchors(
-                emb_target,
-                emb_uncond,
+                emb_target.tokens,
+                emb_uncond.tokens,
                 hp.sampling_batch_size,
                 generator=gen,
                 max_tries=hp.max_rejection_tries,
             )
+            if emb_target.pooled is not None:  # SDXL: the pooled embedding gets its own random anchors
+                pooled = sample_la_anchors(
+                    emb_target.pooled,
+                    emb_uncond.pooled,
+                    hp.sampling_batch_size,
+                    generator=gen,
+                    max_tries=hp.max_rejection_tries,
+                )
+                base = emb_target.map(lambda x: x.repeat_interleave(hp.sampling_batch_size, dim=0))
+                anchor_uncond, anchor_cond = (
+                    replace(base, tokens=t, pooled=p) for t, p in zip((anchor_uncond, anchor_cond), pooled)
+                )
             repeat = hp.sampling_batch_size // hp.batch_size
             latents_rep = latents.repeat(repeat, 1, 1, 1)
             anchor_latents = _predict_noise_cfg(
@@ -404,6 +424,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
     lora_state_dict, lora_config = extract_peft_lora_artifacts(peft_unet)
     merged_unet, edited_keys = merge_and_unload_peft_lora(peft_unet, base_snapshot_cpu, prefix="unet.")
     backbone.unet = merged_unet
+    backbone.unet.disable_gradient_checkpointing()
     edit_stats = summarize_parameter_edits(base_snapshot_cpu, backbone, edited_keys)
     wall_s = time.perf_counter() - t0
 

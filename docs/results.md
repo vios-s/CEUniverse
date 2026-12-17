@@ -1,6 +1,6 @@
 # Results
 
-Results on SD1.4, SD2.1-base and FLUX.1-dev. Each method also has a [report](repro/) with its settings and the paper's numbers. [How sure are the rankings?](ranking-stability.md) compares detector rules and prompt sets.
+Results on SD1.4, SD2.1-base, SDXL and FLUX.1-dev. Each method also has a [report](repro/) with its settings and the paper's numbers. <!-- repo-only -->[How sure are the rankings?](ranking-stability.md) compares detector rules and prompt sets.<!-- /repo-only -->
 
 ## SD1.4 results with the papers' settings (December 2026)
 
@@ -83,6 +83,28 @@ Same tests, PNDM, 30 steps. Not compared with the papers.
 | `locoedit` | Van Gogh recognised | 78.0 | 64.0 | -0.1 |
 | `locoedit` | Tench recognised | 80.0 | 78.0 | -0.0 |
 | `spm` | Van Gogh recognised | 78.0 | 2.0 | -0.1 |
+
+## SDXL results (experimental)
+
+A first check that the methods work on SDXL base 1.0, not a benchmark. Each method erases "Van Gogh"; the six prompts and seeds are the same in every row. 30 Euler steps, guidance 7.5, 1024 px, seed 0. The first three prompts name Van Gogh; the others should not change.
+
+![Six prompts for the base model and seven methods](assets/sdxl-check.jpg)
+
+| Method | Settings | What we see |
+|---|---|---|
+| `uce` | Defaults, anchor "art", three artists preserved | Style weaker; Monet and the dog kept, another car |
+| `esd` | `sdxl` preset | Style gone; Monet and the dog kept, another car |
+| `spm` | 400 steps at 512 px (default: 3,000) | No visible change; the full run is not finished |
+| `safetydpo` | `sdxl` preset, 2 image pairs | Style weaker, but all images become darker |
+| `emcid` | `sdxl` preset, anchor "art", 10,000 captions | Style only slightly weaker |
+| `safree` | Defaults | Style weaker, small changes elsewhere |
+| `concept_steerers` | `sdxl` preset, strength -0.7, k-SAE trained on I2P | Style slightly weaker |
+
+- **`esd`:** the authors' SDXL trainer uses a learning rate of 2e-4. In our runs that damages every image, also when the latents are passed to the UNet unscaled as in their code. The `sdxl` preset therefore uses 2e-5.
+- **`concept_steerers`:** upstream publishes neither k-SAE training settings nor a strength for SDXL. With a k-SAE trained on 20 million tokens of COCO captions, strength -0.5 gave noise; with 60 million tokens of I2P prompts, -0.5 to -1.0 gave clean images and -1.5 gave noise.
+- **`safetydpo`:** the authors train on a large set of image pairs and publish their SDXL weights, which `pretrained_path` can load. We have not tested those weights.
+- **`spm`:** upstream has an SDXL training script but no settings or results for it.
+- **`emcid`:** the authors' SDXL example changes a fact ("the current President of the United States"), not a style.
 
 ## FLUX.1-dev results (experimental)
 

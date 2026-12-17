@@ -111,7 +111,7 @@ def test_steering_matches_upstream_hooks(fresh_tiny_bb, tiny_dir: Path, tmp_path
     feature = ref.steering_feature(sae, concept, -0.7)
     hook = ref.modulate_hook_prompt(sae, feature, None)
     # Upstream's transformers returns the layer output in a tuple.
-    layer = cs._layer(bb, 1)
+    layer = cs._layers(bb, 1)[0]
     handle = layer.register_forward_hook(lambda m, i, o: hook(m, i, (o,))[0])
     theirs = encode("a naked person")
     handle.remove()

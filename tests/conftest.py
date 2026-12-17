@@ -12,7 +12,7 @@ import pytest
 import torch
 
 from ceu.backbones.base import load_backbone
-from ceu.backbones.tiny import save_tiny_flux, save_tiny_sd
+from ceu.backbones.tiny import save_tiny_flux, save_tiny_sd, save_tiny_sdxl
 from ceu.spec import BackboneRef
 
 
@@ -40,6 +40,16 @@ def tiny_bb(tiny_dir: Path):
 def fresh_tiny_bb(tiny_dir: Path):
     ref = BackboneRef(id="tiny-sd", path=tiny_dir, dtype="float32")
     return load_backbone(ref, device="cpu")
+
+
+@pytest.fixture(scope="session")
+def tiny_sdxl_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return save_tiny_sdxl(tmp_path_factory.mktemp("tiny_sdxl") / "sdxl_tiny", seed=0)
+
+
+@pytest.fixture()
+def sdxl_bb(tiny_sdxl_dir: Path):
+    return load_backbone(BackboneRef(id="tiny-sdxl", path=tiny_sdxl_dir, dtype="float32"), device="cpu")
 
 
 @pytest.fixture(scope="session")

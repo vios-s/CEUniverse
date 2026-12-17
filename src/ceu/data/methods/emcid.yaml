@@ -8,7 +8,7 @@ family: closed_form
 mechanism: Per-concept target state optimised with a noise and text loss, then a closed-form update of the CLIP text encoder mlp.fc2 layers regularised by caption statistics
 backbones:
   sd14: primary
-  sdxl: planned
+  sdxl: supported
 accepts:
   multi_erase: true
   preserve: true
@@ -33,6 +33,17 @@ presets:
     edit_layers: [7, 8, 9, 10]
     v_num_grad_steps: 100
     templates: ["painting by {}", "artwork by {}", "style of {}"]
+  sdxl:
+    edit_layers: [8, 9, 10]
+    edit_layers_2: [26, 27, 28, 29, 30]
+    v_num_grad_steps: 100
+    v_lr: 0.1
+    v_weight_decay: 8.0e-3
+    clamp_norm_factor: 1.2
+    text_loss_weight: 0.005
+    mom2_weight: 6000.0
+    mom2_weight_2: 10000.0
+    templates: ["An image of {}"]
 original:
   code_url: "https://github.com/SilentView/EMCID"
   commit: "10a392a"

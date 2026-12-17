@@ -10,6 +10,9 @@ Ported from the authors' code for Kim and Ghadiyaram, arXiv:2501.19066:
 A k-SAE is trained on the residual stream of one text-encoder layer over a prompt file (I2P upstream). To steer,
 the concept prompt is encoded by the k-SAE without top-k, decoded without the bias, scaled by ``strength`` and added
 token by token to that layer's output; the unconditional branch gets the opposite sign. No weight is edited.
+
+SDXL follows ``collect_features/collect_i2p_sdxl.py`` and the split in ``utils/hooks.py``: one k-SAE on the joined outputs of
+layer 10 of the first and layer 28 of the second text encoder. Upstream publishes no k-SAE training or generation settings for it.
 """
 from __future__ import annotations
 
@@ -48,7 +51,8 @@ class HParams(BaseModel):
     sae_checkpoint_path: str | None = None
     # Otherwise the k-SAE is trained on these prompts: a CSV file with a "prompt" column (I2P upstream), or a list.
     train_prompts: str | list[str] | None = None
-    layer: int = Field(default=9, ge=0)  # zero-based text-encoder layer
+    layer: int = Field(default=9, ge=0)  # zero-based text-encoder layer; upstream uses 10 for SDXL
+    layer_2: int = Field(default=28, ge=0)  # SDXL only: layer of the second text encoder
     expansion_factor: int = Field(default=4, ge=1)
     k: int = Field(default=32, ge=1)
     auxk: int = Field(default=256, ge=1)
@@ -185,29 +189,37 @@ def load_sae(path: str, d_model: int) -> SparseAutoencoder:
     return sae
 
 
-def _layer(backbone: Backbone, idx: int) -> nn.Module:
-    return getattr(backbone.text_encoder, "text_model", backbone.text_encoder).encoder.layers[idx]
+def _layers(backbone: Backbone, *indices: int) -> list[nn.Module]:
+    """The steered layer of each text encoder."""
+    return [getattr(te, "text_model", te).encoder.layers[i] for te, i in zip(backbone.text_encoders(), indices)]
 
 
 def _hidden(output: Any) -> torch.Tensor:
     return output[0] if isinstance(output, tuple) else output  # older transformers return a tuple
 
 
-def collect_activations(backbone: Backbone, prompts: list[str], layer: int) -> torch.Tensor:
-    """Return the layer's output for every prompt, all token positions: ``[len(prompts), L, D]`` in float32."""
-    chunks: list[torch.Tensor] = []
-    handle = _layer(backbone, layer).register_forward_hook(lambda _m, _i, out: chunks.append(_hidden(out).float()))
+def collect_activations(backbone: Backbone, prompts: list[str], *layers: int) -> torch.Tensor:
+    """Return the joined layer outputs for every prompt, all token positions: ``[len(prompts), L, D]`` in float32."""
+    modules = _layers(backbone, *layers)
+    chunks: list[list[torch.Tensor]] = [[] for _ in modules]
+    handles = [
+        m.register_forward_hook(lambda _m, _i, out, c=c: c.append(_hidden(out).float())) for m, c in zip(modules, chunks)
+    ]
     try:
         for start in range(0, len(prompts), 64):
             backbone.encode(prompts[start : start + 64], grad=False)
     finally:
-        handle.remove()
-    return torch.cat(chunks)
+        for handle in handles:
+            handle.remove()
+    return torch.cat([torch.cat(c) for c in chunks], dim=-1)
 
 
 def remove_steering_hooks(backbone: Backbone) -> None:
-    for handle in getattr(backbone, "_concept_steerers_handles", ()):
+    handles = getattr(backbone, "_concept_steerers_handles", ())
+    for handle in handles:
         handle.remove()
+    if handles and backbone.family == "sdxl_unet":
+        backbone.default_negative_prompt = None
     backbone._concept_steerers_handles = ()
 
 
@@ -220,6 +232,17 @@ def attach(backbone: Backbone, cfg: dict[str, Any], tensors: dict[str, torch.Ten
     remove_steering_hooks(backbone)
     shift = float(cfg["strength"]) * tensors["steering_feature"].to(backbone.device)
     eos_id = int(backbone.tokenizer.eos_token_id)
+    encoders = backbone.text_encoders()
+    shifts = shift.split([te.config.hidden_size for te in encoders], dim=-1)
+    handles: list[Any] = []
+    for encoder, layer, part in zip(encoders, _layers(backbone, int(cfg["layer"]), int(cfg.get("layer_2", 0))), shifts):
+        handles += _steer_encoder(encoder, layer, part, eos_id)
+    backbone._concept_steerers_handles = tuple(handles)
+    if backbone.family == "sdxl_unet":
+        backbone.default_negative_prompt = ""  # SDXL would use zeros instead of encoding the empty prompt
+
+
+def _steer_encoder(encoder: nn.Module, layer: nn.Module, shift: torch.Tensor, eos_id: int) -> tuple[Any, Any]:
     state: dict[str, torch.Tensor] = {}
 
     def read_prompt(_module: nn.Module, args: tuple[Any, ...], kwargs: dict[str, Any]) -> None:
@@ -232,10 +255,9 @@ def attach(backbone: Backbone, cfg: dict[str, Any], tensors: dict[str, torch.Ten
         hidden = hidden + (state.pop("sign", 1.0) * shift).to(hidden.dtype)
         return (hidden, *output[1:]) if isinstance(output, tuple) else hidden
 
-    backbone._concept_steerers_handles = (
-        backbone.text_encoder.register_forward_pre_hook(read_prompt, with_kwargs=True),
-        _layer(backbone, int(cfg["layer"])).register_forward_hook(steer),
-    )
+    # First, because transformers records hidden_states, which SDXL uses, with hooks of its own.
+    steering = layer.register_forward_hook(steer, prepend=True)
+    return encoder.register_forward_pre_hook(read_prompt, with_kwargs=True), steering
 
 
 def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) -> dict[str, Any]:
@@ -243,7 +265,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
     t0 = time.perf_counter()
     remove_steering_hooks(backbone)
     concept = ", ".join(spec.erase)  # upstream's concept is one comma-separated prompt
-    concept_acts = collect_activations(backbone, [concept], hp.layer)[0]
+    concept_acts = collect_activations(backbone, [concept], hp.layer, hp.layer_2)[0]
 
     metrics: dict[str, float] = {}
     if hp.sae_checkpoint_path is not None:
@@ -254,7 +276,7 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
             if isinstance(hp.train_prompts, str)
             else hp.train_prompts
         )
-        acts = collect_activations(backbone, prompts, hp.layer).flatten(0, 1)
+        acts = collect_activations(backbone, prompts, hp.layer, hp.layer_2).flatten(0, 1)
         logger.info("Training the k-SAE on %d tokens of %d prompts", len(acts), len(prompts))
         sae, metrics = train_sae(acts, hp, logger)
     else:
@@ -263,6 +285,8 @@ def run(backbone: Backbone, spec: RunSpec, hp: HParams, logger: logging.Logger) 
     with torch.no_grad():
         feature = sae.encode_without_topk(concept_acts) @ sae.decoder.weight.T  # [L, d_model]
     cfg = {"concept": concept, "layer": hp.layer, "strength": hp.strength}
+    if backbone.family == "sdxl_unet":
+        cfg["layer_2"] = hp.layer_2
     tensors = {"steering_feature": feature, **{f"sae.{k}": v for k, v in sae.state_dict().items()}}
     attach(backbone, cfg, tensors)
     return {

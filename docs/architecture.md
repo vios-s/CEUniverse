@@ -58,9 +58,11 @@ A folder with `DONE.json` is therefore complete. If a run fails, the `.partial` 
 | `text_attn` | All cross-attention weights | The text side of the attention blocks |
 | `non_text` | Everything except cross-attention | Everything except the text side |
 | `all` | The whole UNet | The whole transformer |
-| `text_encoder` | CLIP text encoder | CLIP and T5 |
+| `text_encoder` | CLIP text encoder (both on SDXL) | CLIP and T5 |
 
-SD 1.4 is the tested base model. SD 1.5 has the same architecture. SD 2.x and FLUX.1-dev are experimental, see [Results](results.md).
+SD 1.4 is the tested base model. SD 1.5 has the same architecture. SD 2.x, SDXL and FLUX.1-dev are experimental, see [Results](results.md).
+
+SDXL needs a pooled text embedding and the image size in every UNet call. They travel with the prompt in `TextCond`; a method that calls the UNet itself passes `**unet_inputs(cond)` instead of `encoder_hidden_states`.
 
 ## How methods are checked
 

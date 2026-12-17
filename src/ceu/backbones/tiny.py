@@ -8,11 +8,13 @@ from pathlib import Path
 import torch
 from diffusers import (
     AutoencoderKL,
+    EulerDiscreteScheduler,
     FlowMatchEulerDiscreteScheduler,
     FluxPipeline,
     FluxTransformer2DModel,
     PNDMScheduler,
     StableDiffusionPipeline,
+    StableDiffusionXLPipeline,
     UNet2DConditionModel,
 )
 from tokenizers import Tokenizer
@@ -22,6 +24,7 @@ from tokenizers.processors import TemplateProcessing
 from transformers import (
     CLIPTextConfig,
     CLIPTextModel,
+    CLIPTextModelWithProjection,
     CLIPTokenizer,
     PreTrainedTokenizerFast,
     T5Config,
@@ -142,6 +145,80 @@ def make_tiny_sd(out_dir: str | Path, seed: int = 0) -> SDUNetBackbone:
     bb = load_backbone(ref, device="cpu")
     assert isinstance(bb, SDUNetBackbone)
     return bb
+
+
+def save_tiny_sdxl(out_dir: str | Path, seed: int = 0) -> Path:
+    """Create a complete, offline diffusers-layout tiny SDXL directory."""
+    dest = Path(out_dir)
+    if (dest / "model_index.json").is_file():
+        return dest
+
+    torch.manual_seed(seed)
+    tok = _build_offline_clip_tokenizer()
+    tok_2 = _build_offline_clip_tokenizer()
+    tok_2.pad_token = "!</w>"  # SDXL's second tokenizer pads with another token than the first
+
+    def text_config(hidden: int, layers: int) -> CLIPTextConfig:
+        return CLIPTextConfig(
+            hidden_size=hidden,
+            intermediate_size=37,
+            num_attention_heads=4,
+            num_hidden_layers=layers,
+            vocab_size=len(tok),
+            max_position_embeddings=77,
+            projection_dim=hidden,
+            bos_token_id=tok.bos_token_id,
+            eos_token_id=tok.eos_token_id,
+            pad_token_id=tok.pad_token_id,
+        )
+
+    unet = UNet2DConditionModel(
+        sample_size=8,
+        in_channels=4,
+        out_channels=4,
+        layers_per_block=1,
+        block_out_channels=(32, 64),
+        cross_attention_dim=32 + 48,
+        attention_head_dim=(2, 4),
+        transformer_layers_per_block=(1, 2),
+        use_linear_projection=True,
+        addition_embed_type="text_time",
+        addition_time_embed_dim=8,
+        projection_class_embeddings_input_dim=6 * 8 + 48,
+        down_block_types=("DownBlock2D", "CrossAttnDownBlock2D"),
+        up_block_types=("CrossAttnUpBlock2D", "UpBlock2D"),
+        norm_num_groups=8,
+    )
+    vae = AutoencoderKL(
+        in_channels=3,
+        out_channels=3,
+        latent_channels=4,
+        block_out_channels=(8, 16),
+        down_block_types=("DownEncoderBlock2D", "DownEncoderBlock2D"),
+        up_block_types=("UpDecoderBlock2D", "UpDecoderBlock2D"),
+        layers_per_block=1,
+        norm_num_groups=8,
+        sample_size=16,
+        scaling_factor=0.13025,
+    )
+    pipe = StableDiffusionXLPipeline(
+        vae=vae,
+        text_encoder=CLIPTextModel(text_config(32, 3)),
+        text_encoder_2=CLIPTextModelWithProjection(text_config(48, 4)),
+        tokenizer=tok,
+        tokenizer_2=tok_2,
+        unet=unet,
+        scheduler=EulerDiscreteScheduler(
+            beta_start=0.00085, beta_end=0.012, beta_schedule="scaled_linear", steps_offset=1, timestep_spacing="leading"
+        ),
+        add_watermarker=False,
+    )
+    tmp = dest.with_name(dest.name + ".partial")
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.parent.mkdir(parents=True, exist_ok=True)
+    pipe.save_pretrained(tmp)
+    tmp.rename(dest)
+    return dest
 
 
 def save_tiny_flux(out_dir: str | Path, seed: int = 0) -> Path:

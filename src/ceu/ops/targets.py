@@ -9,6 +9,8 @@ import torch
 import torch.nn as nn
 from diffusers import DDIMScheduler
 
+from ceu.backbones.base import TextCond, unet_inputs
+
 
 def cfg_combine(
     pred_uncond: torch.Tensor, pred_cond: torch.Tensor, guidance_scale: float
@@ -43,8 +45,8 @@ def partial_ddim_rollout(
     unet: nn.Module,
     scheduler: DDIMScheduler,
     latents: torch.Tensor,
-    uncond_tokens: torch.Tensor,
-    cond_tokens: torch.Tensor,
+    uncond_tokens: torch.Tensor | TextCond,
+    cond_tokens: torch.Tensor | TextCond,
     stop_index: int,
     guidance_scale: float = 3.0,
 ) -> torch.Tensor:
@@ -57,13 +59,11 @@ def partial_ddim_rollout(
     was_training = unet.training
     unet.eval()
     try:
-        cond_batch = torch.cat([uncond_tokens, cond_tokens], dim=0)
+        cond_batch = unet_inputs(uncond_tokens, cond_tokens)
         cur = latents
         for timestep in scheduler.timesteps[:stop_index]:
             latent_in = scheduler.scale_model_input(cur.repeat(2, 1, 1, 1), timestep)
-            noise_uncond, noise_cond = unet(
-                latent_in, timestep, encoder_hidden_states=cond_batch
-            ).sample.chunk(2)
+            noise_uncond, noise_cond = unet(latent_in, timestep, **cond_batch).sample.chunk(2)
             noise = cfg_combine(noise_uncond, noise_cond, guidance_scale)
             cur = scheduler.step(noise, timestep, cur, eta=0.0).prev_sample
         return cur
