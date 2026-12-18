@@ -162,3 +162,6 @@ def test_run_changes_the_image_and_reloads(family, tiny_dir, tiny_sdxl_dir, tmp_
     again = load_backbone(ref_, device="cpu")
     attach_saved_artifact(again, tmp_path / "out")
     np.testing.assert_array_equal(np.asarray(again.sample(*args, steps=3, size=32)[0]), np.asarray(edited))
+    half = load_backbone(ref_.model_copy(update={"dtype": "float16"}), device="cpu")  # as the GPU evaluation loads it
+    attach_saved_artifact(half, tmp_path / "out")
+    half.sample(*args, steps=3, size=32)

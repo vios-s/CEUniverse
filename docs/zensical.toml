@@ -2,7 +2,7 @@
 [project]
 site_name = "CEUniverse"
 site_url = "https://vios-s.github.io/CEUniverse/"
-site_description = "46 concept-erasure methods for text-to-image diffusion models behind one interface"
+site_description = "52 concept-erasure methods for text-to-image diffusion models behind one interface"
 copyright = "Copyright &copy; 2026 CEUniverse authors"
 repo_url = "https://github.com/vios-s/CEUniverse"
 repo_name = "vios-s/CEUniverse"

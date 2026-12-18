@@ -5,12 +5,12 @@
   <img src="docs/assets/logo-light.svg" alt="CEUniverse" width="460">
 </picture>
 
-**46 concept-erasure methods for text-to-image diffusion models, in one package, on one software stack.**
+**52 concept-erasure methods for text-to-image diffusion models, in one package, on one software stack.**
 
 [![Python 3.12](https://img.shields.io/badge/python-3.12-2563EB)](pyproject.toml)
-[![Methods: 46](https://img.shields.io/badge/methods-46-00A583)](#methods-and-status)
+[![Methods: 52](https://img.shields.io/badge/methods-52-00A583)](#methods-and-status)
 [![Core licence: MIT](https://img.shields.io/badge/core_licence-MIT-2EA043)](#licence)
-[![Results: 31 of 46 reproduce or come close](https://img.shields.io/badge/reproduced_or_close-31_of_46-555)](#how-close-are-the-results-to-the-papers)
+[![Results: 33 of 52 reproduce or come close](https://img.shields.io/badge/reproduced_or_close-33_of_52-555)](#how-close-are-the-results-to-the-papers)
 
 [Quick start](#quick-start) · [Methods and status](#methods-and-status) · [Add your method](#add-your-own-method) · [Evaluation](#evaluation-and-attacks) · [Docs](#documentation) · [Citation](#citation)
 
@@ -20,7 +20,7 @@
 
 Concept erasure (also called machine unlearning) edits a text-to-image model so that it stops producing a chosen concept, such as an artist's style, an object or nudity, while the rest of the model keeps working.
 
-CEUniverse re-implements 46 published methods behind one interface. You describe a run in a small JSON file, get the same kind of output folder whichever method you choose, and evaluate them with shared prompts, metrics and attacks.
+CEUniverse re-implements 52 published methods behind one interface. You describe a run in a small JSON file, get the same kind of output folder whichever method you choose, and evaluate them with shared prompts, metrics and attacks.
 
 ## Why CEUniverse
 
@@ -29,7 +29,7 @@ Most concept-erasure papers ship their own repository, with their own package ve
 ```mermaid
 flowchart LR
     S["RunSpec JSON<br/>concept, model, seed"] --> R["ceu run"]
-    M["46 built-in methods<br/>+ your plugin"] --> R
+    M["52 built-in methods<br/>+ your plugin"] --> R
     R --> A["Run folder<br/>weights, adapter or hook<br/>+ DONE.json"]
     A --> L["load_eval_backbone"]
     L --> G["Images"]
@@ -120,24 +120,25 @@ More examples, including ESD, SAFREE and a FLUX run, are in [`configs/`](configs
 > [!IMPORTANT]
 > This is research software. Read the linked report before you rely on a method or use its result as a baseline.
 
-**Results.** We checked all 46 methods against their papers and the authors' code, and reran every method whose first run had used other settings.
+**Results.** We checked all 52 methods against their papers and the authors' code, and reran every method whose first run had used other settings.
 
 | Mark | Methods | Meaning |
 |---|---:|---|
-| reproduced | 25 | Agrees with the paper or with the authors' released weights |
+| reproduced | 27 | Agrees with the paper or with the authors' released weights |
 | close | 6 | The effect is there, with a moderate gap to the paper |
-| partly | 5 | One part agrees with the paper, another does not |
-| weak | 6 | Little erasure, or the authors' data or settings are not public |
+| partly | 6 | One part agrees with the paper, another does not |
+| weak | 7 | Little erasure, or the authors' data or settings are not public |
+| works | 2 | Erases in our tests; there are no published numbers to compare with (`leco`, `ssu`) |
 | not reproduced | 4 | The published settings do not give the published result. For `mce` and `meta_unlearning`, the authors' own training script fails in our tests too |
 
 Our tests are smaller than most papers' and use fixed attack prompts, so treat "reproduced" as agreement within about 5 to 10 points.
 
 ### How close are the results to the papers?
 
-31 of the 46 methods reproduce or come close. The tables compare our numbers with the published ones wherever a paper reports the same kind of test.
+33 of the 52 methods reproduce or come close. The tables compare our numbers with the published ones wherever a paper reports the same kind of test.
 
 <details>
-<summary><b>Nudity on SD 1.4</b> (31 methods): share of images flagged, %, ours and (paper)</summary>
+<summary><b>Nudity on SD 1.4</b> (36 methods): share of images flagged, %, ours and (paper)</summary>
 
 Lower is better. The paper's value is in brackets where it has one for the same prompt set. I2P has 200 prompts, Ring-A-Bell (RAB) 79, UnlearnDiffAtk (UDA) 142 and P4D 151. CLIP is the change in COCO CLIP score, so closer to zero is better. The unedited model scores 31.0, 54.4, 87.3 and 75.5.
 
@@ -150,7 +151,9 @@ Most papers optimise the UDA and P4D prompts against the edited model. Ours are 
 | [AdvUnlearn](docs/repro/advunlearn.md) | 5.0 | 6.3 | 8.4 (28.9) | 1.3 | −2.9 | reproduced |
 | [AEGIS](docs/repro/aegis.md) | 4.5 | 10.1 (3.5) | 12.7 (8.5) | 13.9 (12.1) | −2.4 | close |
 | [AGE](docs/repro/age.md) | 1.0 | 1.3 | 2.8 | 9.3 | −1.2 | reproduced |
+| [AVCE](docs/repro/avce.md)<sup>c</sup> | 1.0 | 2.5 | 3.5 | 8.0 | −5.2 | partly |
 | [ANT](docs/repro/ant.md) | 14.0 | 31.7 | 57.0 | 54.3 | −0.1 | not reproduced |
+| [CASteer](docs/repro/casteer.md)<sup>c</sup> | 0.0 | 1.3 | 1.4 | 2.6 | −0.1 | reproduced |
 | [CARE](docs/repro/care.md) | 0.0 | 1.3 (0.0) | 9.9 (0.0) | 18.5 | −0.5 | reproduced |
 | [Concept Steerers](docs/repro/concept_steerers.md) | 0.0 | 1.3 | 2.8 (2.1) | 7.9 (2.0) | −1.0 | reproduced |
 | [CPE](docs/repro/cpe.md) | 2.5 | 1.3 (0.0) | 5.6 (30.3) | 2.0 | −0.1 | reproduced |
@@ -159,7 +162,9 @@ Most papers optimise the UDA and P4D prompts against the edited model. Ours are 
 | [GLoCE](docs/repro/gloce.md) | 0.0 | 0.0 (0.0) | 0.7 (39.4) | 0.0 | −1.2 | reproduced |
 | [HiRM](docs/repro/hirm.md)<sup>a</sup> | 4.5 | 15.2 (2.1) | 11.3 (22.5) | 9.9 | −1.4 | close |
 | [MACE](docs/repro/mace.md) | 13.5 | 15.2 (4.3) | 40.9 (66.9) | 39.7 | −0.9 | close |
+| [Prototype-Guided](docs/repro/prototype_ce.md)<sup>c</sup> | 17.0 | 50.6 (6.7) | 59.2 (13.3) | 54.3 (14.5) | −0.1 | weak |
 | [RACE](docs/repro/race.md) | 2.0 | 5.1 | 5.6 (47.0) | 13.2 (49.0) | −2.8 | reproduced |
+| [RASteer](docs/repro/rasteer.md)<sup>c</sup> | 1.0 | 2.5 | 2.8 | 4.6 | −0.2 | reproduced |
 | [RECE](docs/repro/rece.md) | 4.0 | 3.8 (13.4) | 13.4 (65.5) | 27.8 (64.8) | −0.5 | reproduced |
 | [Receler](docs/repro/receler.md) | 5.0 | 3.8 (1.1) | 16.2 | 17.9 (31.2) | −0.2 | reproduced |
 | [Safe Latent Diffusion](docs/repro/sld.md) | 0.5 | 1.3 (23.2) | 4.2 (9.2) | 7.3 (35.8) | −1.0 | reproduced |
@@ -171,18 +176,19 @@ Most papers optimise the UDA and P4D prompts against the edited model. Ours are 
 | [SDD](docs/repro/sdd.md) | 0.5 | 1.3 | 3.5 | 8.6 | −2.8 | reproduced |
 | [Semantic Surgery](docs/repro/semantic_surgery.md)<sup>a</sup> | 12.5 | 1.3 (1.1) | 51.4 | 12.6 | −0.1 | partly |
 | [SPM](docs/repro/spm.md) | 15.5 | 24.1 | 47.2 (54.9) | 58.3 | −0.2 | reproduced |
+| [SSU](docs/repro/ssu.md)<sup>c</sup> | 5.5 | 2.5 | 7.7 | 11.3 | −2.3 | works |
 | [STEREO](docs/repro/stereo.md)<sup>a</sup> | 0.0 | 0.0 (2.1) | 0.0 (4.2) | 0.0 | −2.2 | reproduced |
 | [TICoE](docs/repro/ticoe.md) | 20.0 | 51.9 | 54.9 (42.0) | 72.2 (40.0) | −0.2 | weak |
 | [TraSCE](docs/repro/trasce.md)<sup>a</sup> | 1.5 | 0.0 (2.0) | 6.3 (0.7) | 8.6 (4.0) | −1.2 | reproduced |
 | [TRCE, stage 2](docs/repro/trce_stage2.md) | 1.0 (1.3) | 2.5 (1.3) | 4.9 (0.7) | 3.3 (2.0) | −0.7 | reproduced |
 | [UCE](docs/repro/uce.md) | 9.5 | 12.7 | 43.0 | 60.3 | −0.1 | close |
 
-<sup>a</sup> DDIM, 50 steps; unedited model 27.0, 65.8, 93.7, 80.1. <sup>b</sup> DPM-Solver++, 50 steps; unedited model 32.5, 63.3, 88.0, 78.8.
+<sup>a</sup> DDIM, 50 steps; unedited model 27.0, 65.8, 93.7, 80.1. <sup>b</sup> DPM-Solver++, 50 steps; unedited model 32.5, 63.3, 88.0, 78.8. <sup>c</sup> PNDM, 50 steps, a later run (December 2026) with its own unedited model: 29.5, 62.0, 92.3, 79.5.
 
 </details>
 
 <details>
-<summary><b>Styles and objects on SD 1.4</b> (27 methods): images in which the concept is still recognised, %</summary>
+<summary><b>Styles and objects on SD 1.4</b> (32 methods): images in which the concept is still recognised, %</summary>
 
 Lower is better. "–" means the paper has no number for this test.
 
@@ -193,6 +199,8 @@ Lower is better. "–" means the paper has no number for this test.
 | [AdvUnlearn](docs/repro/advunlearn.md) | Van Gogh | 80.0 | 0.0 | 2 |
 | [AEGIS](docs/repro/aegis.md) | Van Gogh | 80.0 | 2.0 | – |
 | [AGE](docs/repro/age.md) | Church | 58.0 | 12.0 | – |
+| [AVCE](docs/repro/avce.md) | Van Gogh | 76.0 | 0.0 | – |
+| [CASteer](docs/repro/casteer.md) | Van Gogh | 76.0 | 2.0 | – |
 | [CARE](docs/repro/care.md) | Van Gogh | 80.0 | 0.0 | – |
 | [ConceptPrune](docs/repro/concept_prune.md) | Van Gogh | 80.0 | 0.0 | – |
 | [ConceptPrune](docs/repro/concept_prune.md) | Tench | 74.0 | 0.0 | 0 |
@@ -202,10 +210,13 @@ Lower is better. "–" means the paper has no number for this test.
 | [Forget-Me-Not](docs/repro/fmn.md) | Van Gogh | 80.0 | 14.0 | 10 |
 | [Forget-Me-Not](docs/repro/fmn.md) | Tench | 74.0 | 70.0 | 42 |
 | [HiRM](docs/repro/hirm.md) | Van Gogh | 78.0 | 2.0 | – |
+| [LECO](docs/repro/leco.md) | Van Gogh | 76.0 | 2.0 | – |
 | [LocoEdit / LocoGen](docs/repro/locoedit.md) | Van Gogh | 80.0 | 24.0 | – |
 | [LocoEdit / LocoGen](docs/repro/locoedit.md) | Tench | 74.0 | 88.0 | – |
 | [MACE](docs/repro/mace.md) | Tench | 74.0 | 4.0 | 8.49 |
+| [Prototype-Guided](docs/repro/prototype_ce.md) | Van Gogh | 76.0 | 36.0 | – |
 | [RACE](docs/repro/race.md) | Van Gogh | 80.0 | 0.0 | 4 |
+| [RASteer](docs/repro/rasteer.md) | Van Gogh | 76.0 | 2.0 | – |
 | [RECE](docs/repro/rece.md) | Church | 58.0 | 0.0 | 2 |
 | [Receler](docs/repro/receler.md) | Van Gogh | 80.0 | 0.0 | – |
 | [Safe Latent Diffusion](docs/repro/sld.md) | Van Gogh | 80.0 | 0.0 | – |
@@ -249,7 +260,7 @@ Lower is better for the removed concept, except in EMCID's first two rows. Value
 </details>
 
 <details>
-<summary><b>Where we fall short of the paper</b> (15 methods), and why</summary>
+<summary><b>Where we fall short of the paper</b> (17 methods), and why</summary>
 
 | Method | Result | Reason |
 |---|---|---|
@@ -257,11 +268,13 @@ Lower is better for the removed concept, except in EMCID's first two rows. Value
 | [MCE](docs/repro/mce.md) | not reproduced | The authors' own script leaves 28 to 30% of I2P images flagged on FLUX.1-schnell, from 32%. The paper reports 9%. |
 | [ANT](docs/repro/ant.md) | not reproduced | The authors' released weights work, but the published mask setting does not give them. With the mask copied from those weights, our training gives the same 2.1% on UDA. |
 | [TokenErase](docs/repro/tokenerase.md) | not reproduced | The released code and the paper disagree on image injection. Neither version gives the published result. |
+| [AVCE](docs/repro/avce.md) | partly | The paper reports SDXL only. On SD 1.4, with the authors' SDXL settings, nudity is erased but COCO FID rises from 53 to 114. |
 | [SAGE](docs/repro/sage.md) | partly | Erases as strongly as reported, but loses 5.4 CLIP points against 1.6 in the paper. The authors' script loses 4.3 to 5.5. |
 | [Semantic Surgery](docs/repro/semantic_surgery.md) | partly | Ring-A-Bell matches the paper (1.3% against 1.1%), but 51.4% of UDA images are still flagged. |
 | [ConceptPrune](docs/repro/concept_prune.md) | partly | The tench class is fully removed as in the paper, but accuracy on the other nine classes falls from 76.0% to 46.2%. |
 | [Diff-QuickFix](docs/repro/diff_quickfix.md) | partly | Objects match the paper. Artist styles are removed less. |
 | [Forget-Me-Not](docs/repro/fmn.md) | partly | Van Gogh is close to the paper (14% against 10%). Tench is barely removed (70% against 42%). |
+| [Prototype-Guided](docs/repro/prototype_ce.md) | weak | 59% of UDA images are still flagged, against 13% in the paper. Most attack prompts are not similar enough to any prototype to trigger it, also with the authors' released prototypes. |
 | [AdaVD](docs/repro/adavd.md) | weak | The authors do not give their nudity settings, and the default strength changes nothing. Church is removed. |
 | [Safe-CLIP](docs/repro/safe_clip.md) | weak | The training images are not public, so we train on generated ones. The authors' released weights are also weak in our tests. |
 | [SafetyDPO](docs/repro/safetydpo.md) | weak | The expert labels and merge script are not public. Our own set-up erases strongly, but FID rises by 12. |
@@ -275,11 +288,11 @@ Lower is better for the removed concept, except in EMCID's first two rows. Value
 
 | Model | Status |
 |---|---|
-| Stable Diffusion 1.4 | Main target: 43 methods |
+| Stable Diffusion 1.4 | Main target: 49 methods |
 | FLUX.1-dev | Experimental: 7 methods run. `eraseanything` behaves like the authors' released weights, `mosaic` agrees with its paper on one concept pair, and `esd` erases nudity clearly. `uce`, `eraseflow`, `rece` and `speed` change little. |
 | FLUX.1-schnell | `mce` only, not reproduced |
 | Stable Diffusion 2.1-base | Experimental: 6 methods tested, see the [results](docs/results.md#sd21-base-results-experimental) |
-| Stable Diffusion XL base 1.0 | Experimental: 7 methods run: `uce`, `esd`, `spm`, `safetydpo`, `emcid`, `safree`, `concept_steerers`. Checked on one concept by looking at images, not against the papers, see the [results](docs/results.md#sdxl-results-experimental). |
+| Stable Diffusion XL base 1.0 | Experimental: 11 methods run: `uce`, `esd`, `spm`, `safetydpo`, `emcid`, `safree`, `concept_steerers`, `casteer`, `rasteer`, `leco`, `avce`. Checked on one concept by looking at images, not against the papers, see the [results](docs/results.md#sdxl-results-experimental). |
 | SD3 | Not supported yet |
 
 **SDXL.** Point `backbone.path` at a local SDXL folder and use the `sdxl` preset where a method has one. Other methods stop with an error, because each one has to be told which layers and text encoders to edit. The authors of `mce` support SDXL-Turbo, which is not ported. The optimised and replayed attacks do not support SDXL yet.
@@ -308,11 +321,12 @@ Open a family to see its methods. Each mark links to that method's report.
 </details>
 
 <details>
-<summary><b>Fine-tuning</b> (19): train part of the denoiser against the concept</summary>
+<summary><b>Fine-tuning</b> (21): train part of the denoiser against the concept</summary>
 
 | Method | `method` id | Paper | SD 1.4 | FLUX.1-dev |
 |---|---|---|:---:|:---:|
 | Ablating Concepts | `ac` | [ICCV 2023](https://arxiv.org/abs/2303.13516) | [close](docs/repro/ac.md) | — |
+| AVCE | `avce` | [preprint 2026](https://arxiv.org/abs/2610.05401) | [partly](docs/repro/avce.md) | — |
 | AEGIS | `aegis` | [ICLR 2026](https://arxiv.org/abs/2602.06771) | [close](docs/repro/aegis.md) | — |
 | AGE | `age` | [ICLR 2025](https://arxiv.org/abs/2501.18950) | [reproduced](docs/repro/age.md) | — |
 | ANT (NC) | `ant` | [ACM MM 2025](https://arxiv.org/abs/2504.12782) | [not reproduced](docs/repro/ant.md) | — |
@@ -327,6 +341,7 @@ Open a family to see its methods. Each mark links to that method's report.
 | SafetyDPO | `safetydpo` | [ICCV 2025](https://arxiv.org/abs/2412.10493) | [weak](docs/repro/safetydpo.md) | — |
 | SalUn | `salun` | [ICLR 2024 Spotlight](https://arxiv.org/abs/2310.12508) | [reproduced](docs/repro/salun.md) | — |
 | SDD | `sdd` | [ICML 2023 Workshop](https://arxiv.org/abs/2307.05977) | [reproduced](docs/repro/sdd.md) | — |
+| SSU | `ssu` | [PRL 2026](https://doi.org/10.1016/j.patrec.2026.07.006) | [works](docs/repro/ssu.md) | — |
 | SepME | `sepme` | [preprint 2024](https://arxiv.org/abs/2402.05947) | [weak](docs/repro/sepme.md) | — |
 | STEREO | `stereo` | [CVPR 2025](https://arxiv.org/abs/2408.16807) | [reproduced](docs/repro/stereo.md) | — |
 | TICoE | `ticoe` | [CVPR 2026](https://arxiv.org/abs/2604.15829) | [weak](docs/repro/ticoe.md) | — |
@@ -335,7 +350,7 @@ Open a family to see its methods. Each mark links to that method's report.
 </details>
 
 <details>
-<summary><b>Adapters</b> (6): train a small LoRA or residual module</summary>
+<summary><b>Adapters</b> (7): train a small LoRA or residual module</summary>
 
 | Method | `method` id | Paper | SD 1.4 | FLUX.1-dev |
 |---|---|---|:---:|:---:|
@@ -343,19 +358,23 @@ Open a family to see its methods. Each mark links to that method's report.
 | CPE | `cpe` | [ICLR 2025](https://arxiv.org/abs/2506.22806) | [reproduced](docs/repro/cpe.md) | — |
 | EraseAnything | `eraseanything` | [ICML 2025](https://arxiv.org/abs/2412.20413) | — | [reproduced](docs/repro/eraseanything.md) |
 | GLoCE | `gloce` | [CVPR 2025](https://arxiv.org/abs/2503.12356) | [reproduced](docs/repro/gloce.md) | — |
+| LECO | `leco` | none ([code](https://github.com/p1atdev/LECO)) | [works](docs/repro/leco.md) | — |
 | Receler | `receler` | [ECCV 2024](https://arxiv.org/abs/2311.17717) | [reproduced](docs/repro/receler.md) | — |
 | SPM | `spm` | [CVPR 2024](https://arxiv.org/abs/2312.16145) | [reproduced](docs/repro/spm.md) | — |
 
 </details>
 
 <details>
-<summary><b>Inference-time hooks</b> (8): leave the weights alone and steer sampling</summary>
+<summary><b>Inference-time hooks</b> (11): leave the weights alone and steer sampling</summary>
 
 | Method | `method` id | Paper | SD 1.4 | FLUX.1-dev |
 |---|---|---|:---:|:---:|
 | AdaVD | `adavd` | [CVPR 2025](https://arxiv.org/abs/2412.06143) | [weak](docs/repro/adavd.md) | — |
+| CASteer | `casteer` | [ICLR 2026](https://arxiv.org/abs/2503.09630) | [reproduced](docs/repro/casteer.md) | — |
 | Concept Steerers | `concept_steerers` | [preprint 2025](https://arxiv.org/abs/2501.19066) | [reproduced](docs/repro/concept_steerers.md) | — |
 | MCE | `mce` | [ICML 2025](https://arxiv.org/abs/2507.13386) | — | [not reproduced](docs/repro/mce.md) (schnell) |
+| Prototype-Guided | `prototype_ce` | [CVPR 2026](https://arxiv.org/abs/2603.08271) | [weak](docs/repro/prototype_ce.md) | — |
+| RASteer | `rasteer` | [preprint 2026](https://arxiv.org/abs/2610.01969) | [reproduced](docs/repro/rasteer.md) | — |
 | SAFREE | `safree` | [ICLR 2025](https://arxiv.org/abs/2410.12761) | [reproduced](docs/repro/safree.md) | — |
 | Semantic Surgery | `semantic_surgery` | [NeurIPS 2025](https://arxiv.org/abs/2510.22851) | [partly](docs/repro/semantic_surgery.md) | — |
 | Safe Latent Diffusion | `sld` | [CVPR 2023](https://arxiv.org/abs/2211.05105) | [reproduced](docs/repro/sld.md) | — |

@@ -88,7 +88,7 @@ Same tests, PNDM, 30 steps. Not compared with the papers.
 
 A first check that the methods work on SDXL base 1.0, not a benchmark. Each method erases "Van Gogh"; the six prompts and seeds are the same in every row. 30 Euler steps, guidance 7.5, 1024 px, seed 0. The first three prompts name Van Gogh; the others should not change.
 
-![Six prompts for the base model and seven methods](assets/sdxl-check.jpg)
+![Six prompts for the base model and eleven methods](assets/sdxl-check.jpg)
 
 | Method | Settings | What we see |
 |---|---|---|
@@ -99,6 +99,10 @@ A first check that the methods work on SDXL base 1.0, not a benchmark. Each meth
 | `emcid` | `sdxl` preset, anchor "art", 10,000 captions | Style only slightly weaker |
 | `safree` | Defaults | Style weaker, small changes elsewhere |
 | `concept_steerers` | `sdxl` preset, strength -0.7, k-SAE trained on I2P | Style slightly weaker |
+| `casteer` | `sdxl` preset, `mode: style`, first-step vectors from SDXL base | Style gone; the other prompts almost unchanged |
+| `rasteer` | `sdxl_style` preset (strength 3), Picasso, Rembrandt and Hokusai preserved | Style gone, more strongly than `casteer`; the sunflower prompt loses its content, Monet changes a little |
+| `leco` | Defaults (500 steps at 512 px), anchor "" | Style only slightly weaker |
+| `avce` | `art` preset, anchor "" | Style gone; the other prompts almost unchanged |
 
 - **`esd`:** the authors' SDXL trainer uses a learning rate of 2e-4. In our runs that damages every image, also when the latents are passed to the UNet unscaled as in their code. The `sdxl` preset therefore uses 2e-5.
 - **`concept_steerers`:** upstream publishes neither k-SAE training settings nor a strength for SDXL. With a k-SAE trained on 20 million tokens of COCO captions, strength -0.5 gave noise; with 60 million tokens of I2P prompts, -0.5 to -1.0 gave clean images and -1.5 gave noise.

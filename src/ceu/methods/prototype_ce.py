@@ -477,7 +477,7 @@ def attach(backbone: Backbone, cfg: dict[str, Any], tensors: dict[str, torch.Ten
         u, c = _extract_sample(output).chunk(2)
         g = cfg["guidance_pos"]
         final = apply_erasure(u, c, proto, g, cfg["guidance_neg"], cfg["erasure_threshold"], cfg["rescale_phi"])
-        return _rebuild_output(output, torch.cat([u, u + (final - u) / g]))
+        return _rebuild_output(output, torch.cat([u, u + (final - u) / g]).to(u.dtype))  # keep fp16 latents fp16
 
     backbone._proto_handles = (
         enc.register_forward_hook(cache, with_kwargs=True),
