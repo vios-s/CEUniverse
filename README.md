@@ -56,7 +56,7 @@ cd CEUniverse
 pip install -e ".[eval]"
 ```
 
-Leave out `[eval]` if you do not need the NudeNet, CLIP-score and FID packages. Exact, hashed versions are in [`requirements/`](requirements): `cpu.lock`, and `cu126.lock` for CUDA 12.6.
+Leave out `[eval]` if you do not need the NudeNet, CLIP-score and FID packages. CEUniverse has no compiled code, so GPU support comes from PyTorch: on Linux the default `torch` from PyPI already includes CUDA. For another CUDA version, install `torch` and `torchvision` from <https://pytorch.org/get-started/locally/> first. Exact, hashed versions are in [`requirements/`](requirements): `cpu.lock`, and `cu126.lock` for CUDA 12.6.
 
 ## Quick start
 

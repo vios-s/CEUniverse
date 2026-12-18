@@ -5,10 +5,12 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ceuniverse"
 version = "0.1.0"
-description = "46 concept-erasure methods for text-to-image diffusion models behind one interface, with shared evaluation and attacks."
+description = "52 concept-erasure methods for text-to-image diffusion models behind one interface, with shared evaluation and attacks."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
-license = "MIT"
+# MIT for the core; src/ceu/methods_nc is non-commercial (see THIRD_PARTY.md).
+license = "MIT AND LicenseRef-CEUniverse-NonCommercial"
+license-files = ["LICENSE", "src/ceu/methods_nc/LICENSE-NONCOMMERCIAL.md", "THIRD_PARTY.md"]
 authors = [
   { name = "CEUniverse Authors" },
 ]
@@ -22,20 +24,21 @@ keywords = [
 ]
 classifiers = [
   "Development Status :: 4 - Beta",
+  "Operating System :: OS Independent",
   "Intended Audience :: Science/Research",
   "Programming Language :: Python :: 3.12",
   "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 dependencies = [
-  "torch==2.14.1",
-  "torchvision==0.29.1",
-  "diffusers==0.43.0",
-  "transformers==5.26.0",
+  "torch>=2.6,<3",
+  "torchvision>=0.21,<1",
+  "diffusers>=0.43,<0.44",
+  "transformers>=5.26,<6",
   "huggingface-hub>=2.4.0,<3.0",
-  "peft==0.22.0",
-  "accelerate==1.16.0",
-  "safetensors==0.8.0",
-  "pydantic==2.14.4",
+  "peft>=0.22,<1",
+  "accelerate>=1.16,<2",
+  "safetensors>=0.8,<1",
+  "pydantic>=2.14,<3",
   "pyyaml>=6.0",
   "numpy>=1.26",
   "pillow>=10.0",
@@ -47,20 +50,20 @@ dependencies = [
 
 [project.optional-dependencies]
 eval = [
-  "nudenet==3.4.2",
-  "onnxruntime==1.32.0",
-  "torchmetrics==1.9.0",
-  "clean-fid==0.1.35",
-  "open-clip-torch==4.2.2",
+  "nudenet==3.4.2",  # the detector version changes nudity scores
+  "onnxruntime>=1.32,<2",
+  "torchmetrics>=1.9,<2",
+  "clean-fid==0.1.35",  # FID values depend on it
+  "open-clip-torch>=4.2.1,<5",
 ]
 dev = [
-  "pytest==9.2.0",
+  "pytest>=9.2",
 ]
 
 [project.urls]
 Homepage = "https://github.com/vios-s/CEUniverse"
 Repository = "https://github.com/vios-s/CEUniverse"
-Documentation = "https://github.com/vios-s/CEUniverse/tree/main/docs"
+Documentation = "https://vios-s.github.io/CEUniverse/"
 
 [project.scripts]
 ceu = "ceu.cli:main"
