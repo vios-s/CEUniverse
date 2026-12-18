@@ -28,6 +28,13 @@ DTYPE_MAP: dict[str, torch.dtype] = {
 
 @dataclass
 class TextCond:
+    """Encoded prompts, as the denoiser consumes them.
+
+    ``tokens`` are the per-token embeddings (batch, tokens, dim), ``pooled`` the pooled embedding (SDXL and FLUX,
+    else None), ``mask`` the attention mask and ``eot_index`` the position of each prompt's end-of-text token.
+    ``extras`` holds what else a family needs, such as SDXL's ``time_ids``.
+    """
+
     tokens: torch.Tensor
     pooled: torch.Tensor | None
     mask: torch.Tensor
@@ -64,38 +71,57 @@ def unet_inputs(*conds: torch.Tensor | TextCond) -> dict[str, Any]:
 
 
 class Backbone(Protocol):
+    """What every model family (SD1.x/2.x, SDXL, FLUX) provides to methods. Get one with ``load_backbone``.
+
+    ``family`` names the architecture and ``target_space`` what the denoiser predicts.
+    """
+
     family: BackboneFamily
     target_space: TargetSpace
 
-    def load(self, source: str | Path, dtype: torch.dtype, device: str | torch.device) -> None: ...
+    def load(self, source: str | Path, dtype: torch.dtype, device: str | torch.device) -> None:
+        """Load the diffusers pipeline at ``source`` in ``dtype`` on ``device``."""
 
-    def encode(self, prompts: list[str], grad: bool = False) -> TextCond: ...
+    def encode(self, prompts: list[str], grad: bool = False) -> TextCond:
+        """Encode prompts with the text encoder(s); ``grad=True`` keeps the graph for training the encoder."""
 
-    def token_embeddings(self, prompts: list[str]) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]: ...
+    def token_embeddings(self, prompts: list[str]) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Input token embeddings, token ids and attention mask, before the text encoder. Used by attacks that optimise embeddings."""
 
     def encode_from_embeddings(
         self, embeds: torch.Tensor, input_ids: torch.Tensor, attention_mask: torch.Tensor | None = None
-    ) -> TextCond: ...
+    ) -> TextCond:
+        """Finish encoding from (possibly edited) input embeddings, as returned by ``token_embeddings``."""
 
-    def text_encoders(self) -> list[torch.nn.Module]: ...
+    def text_encoders(self) -> list[torch.nn.Module]:
+        """The text encoder modules, for methods that edit or fine-tune them."""
 
-    def edit_targets(self, role: ParamRole) -> dict[str, torch.nn.Module]: ...
+    def edit_targets(self, role: ParamRole) -> dict[str, torch.nn.Module]:
+        """Modules for a role: ``text_kv`` (cross-attention key and value projections), ``text_attn`` (all cross-attention
+        layers), ``non_text`` (the other Linear and Conv layers), ``all`` (the whole denoiser) or ``text_encoder``."""
 
-    def parameters(self, role: ParamRole) -> dict[str, torch.nn.Parameter]: ...
+    def parameters(self, role: ParamRole) -> dict[str, torch.nn.Parameter]:
+        """Parameters for a role (see ``edit_targets``), keyed by the full names that ``save_delta`` records."""
 
-    def cross_attn_layers(self) -> list[torch.nn.Module]: ...
+    def cross_attn_layers(self) -> list[torch.nn.Module]:
+        """Cross-attention modules in a fixed order, the same as the authors' code of closed-form methods uses."""
 
     def predict(
         self, x_t: torch.Tensor, t: torch.Tensor, cond: TextCond, guidance: float | torch.Tensor | None = None
-    ) -> torch.Tensor: ...
+    ) -> torch.Tensor:
+        """The denoiser output for latents ``x_t`` at ``t`` (noise, v or flow, see ``target_space``). ``guidance`` is
+        FLUX's distilled guidance; other families ignore it."""
 
     def predict_cfg(
         self, x_t: torch.Tensor, t: torch.Tensor, cond: TextCond, uncond: TextCond, scale: float
-    ) -> torch.Tensor: ...
+    ) -> torch.Tensor:
+        """Classifier-free guided prediction: ``uncond + scale * (cond - uncond)``."""
 
-    def add_noise(self, x0: torch.Tensor, noise: torch.Tensor, t: torch.Tensor) -> torch.Tensor: ...
+    def add_noise(self, x0: torch.Tensor, noise: torch.Tensor, t: torch.Tensor) -> torch.Tensor:
+        """Noise clean latents ``x0`` to timestep ``t`` with the training noise schedule."""
 
-    def timesteps(self, n_steps: int) -> torch.Tensor: ...
+    def timesteps(self, n_steps: int) -> torch.Tensor:
+        """The sampler's timesteps for ``n_steps`` steps, from noisiest to cleanest."""
 
     def denoise_to(
         self,
@@ -105,9 +131,12 @@ class Backbone(Protocol):
         n_steps: int = 50,
         guidance_scale: float = 7.5,
         uncond: TextCond | None = None,
-    ) -> torch.Tensor: ...
+    ) -> torch.Tensor:
+        """Sample from seeded noise for the first ``t_index`` of ``n_steps`` DDIM steps and return those latents.
+        Training methods use it to reach an intermediate timestep."""
 
-    def capture_attention(self, layers: list[str] | None = None) -> AbstractContextManager[dict[str, torch.Tensor]]: ...
+    def capture_attention(self, layers: list[str] | None = None) -> AbstractContextManager[dict[str, torch.Tensor]]:
+        """Context manager that records cross-attention maps of ``layers`` (all if None) into the dict it yields."""
 
     def sample(
         self,
@@ -118,11 +147,14 @@ class Backbone(Protocol):
         size: int = 512,
         negative_prompt: list[str] | None = None,
         batch_size: int = 1,
-    ) -> list[Image.Image]: ...
+    ) -> list[Image.Image]:
+        """Generate one image per prompt, each from its own seed, with classifier-free guidance."""
 
-    def save_delta(self, path: str | Path, edited_names: list[str] | None = None) -> None: ...
+    def save_delta(self, path: str | Path, edited_names: list[str] | None = None) -> None:
+        """Save the named parameters (all if None) with the base model's hashes, so ``load_delta`` can check the base."""
 
-    def load_delta(self, path: str | Path, strict_base: bool = True) -> None: ...
+    def load_delta(self, path: str | Path, strict_base: bool = True) -> None:
+        """Load a saved delta into this model; ``strict_base`` refuses a delta made from another base model."""
 
 
 def check_base_hashes(expected: dict[str, str], actual: dict[str, str]) -> None:

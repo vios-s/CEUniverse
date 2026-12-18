@@ -14,25 +14,37 @@ class _StrictModel(BaseModel):
 
 
 class BackboneRef(_StrictModel):
-    id: str
-    path: Path
-    component_sha256: dict[str, str] = Field(default_factory=dict)
-    dtype: Literal["float32", "float16", "bfloat16"] = "float32"
+    """The base model a run edits."""
+
+    id: str = Field(description="Short label for the model, e.g. sd14, sdxl or flux1_dev.")
+    path: Path = Field(description="Local diffusers folder (with model_index.json).")
+    component_sha256: dict[str, str] = Field(
+        default_factory=dict, description="Expected hashes of the model files; filled in and checked by the runner."
+    )
+    dtype: Literal["float32", "float16", "bfloat16"] = Field("float32", description="Precision for training.")
 
 
 class RunSpec(_StrictModel):
-    schema_version: str = "1.0"
-    method: str
-    backbone: BackboneRef
-    erase: list[str]
-    anchor: str | list[str] = ""
-    preserve: list[str] = Field(default_factory=list)
+    """One erasure run: which method, on which model, for which concepts. Saved as JSON and run with ``ceu run``."""
+
+    schema_version: str = Field("1.0", description="Version of this format.")
+    method: str = Field(description="Method id, as listed by `ceu registry list`.")
+    backbone: BackboneRef = Field(description="The base model.")
+    erase: list[str] = Field(description="Concepts or prompts to erase, e.g. ['nudity'] or ['Van Gogh'].")
+    anchor: str | list[str] = Field(
+        "", description="What erased concepts map to, e.g. 'a painting'. Only for methods that accept an anchor."
+    )
+    preserve: list[str] = Field(
+        default_factory=list, description="Concepts to keep unchanged. Only for methods that accept them."
+    )
     prompt_files: list[str] = Field(default_factory=list, max_length=0)  # never used; saved spec.json files contain it
-    preset: str | None = None
-    hparams: dict[str, Any] = Field(default_factory=dict)
-    seed: int = 0
-    device: Literal["auto", "cpu", "cuda"] = "auto"
-    out_dir: Path
+    preset: str | None = Field(None, description="Named settings from the method's manifest, e.g. 'default'.")
+    hparams: dict[str, Any] = Field(
+        default_factory=dict, description="Method settings that override the preset; unknown names are rejected."
+    )
+    seed: int = Field(0, description="Random seed for training.")
+    device: Literal["auto", "cpu", "cuda"] = Field("auto", description="Where to train; auto picks cuda if available.")
+    out_dir: Path = Field(description="Folder for the result; written atomically with DONE.json, spec.json and run.log.")
 
     @field_validator("method")
     @classmethod

@@ -80,6 +80,8 @@ class ImagenetteClassifier:
         *,
         batch_size: int = 32,
     ) -> dict[str, Any]:
+        """Top-1 accuracy of the classifier against each image's Imagenette label, overall and per class."""
+
         if len(image_paths) != len(labels):
             raise ValueError(
                 f"image_paths length ({len(image_paths)}) != labels length ({len(labels)})"

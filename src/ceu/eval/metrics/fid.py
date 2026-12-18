@@ -102,10 +102,12 @@ def compute_stats(
 
 
 def list_images(folder: str | Path) -> list[Path]:
+    """PNG and JPEG files in ``folder``, sorted."""
     return sorted(p for p in Path(folder).iterdir() if p.suffix.lower() in (".png", ".jpg", ".jpeg"))
 
 
 def save_stats(path: str | Path, mu: np.ndarray, sigma: np.ndarray) -> Path:
+    """Save FID statistics as an .npz file and return its path."""
     dest = Path(path)
     dest.parent.mkdir(parents=True, exist_ok=True)
     np.savez(dest, mu=mu, sigma=sigma)
@@ -113,6 +115,7 @@ def save_stats(path: str | Path, mu: np.ndarray, sigma: np.ndarray) -> Path:
 
 
 def load_stats(path: str | Path) -> tuple[np.ndarray, np.ndarray]:
+    """Load FID statistics saved by ``save_stats``."""
     data = np.load(path)
     return data["mu"], data["sigma"]
 

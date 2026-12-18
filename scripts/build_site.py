@@ -21,6 +21,8 @@ from pathlib import Path
 
 import yaml
 
+import site_charts  # scripts/site_charts.py
+
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "build" / "site"
 GITHUB = "https://github.com/vios-s/CEUniverse"
@@ -120,6 +122,8 @@ def main() -> None:
             return f"{m[1]}({new}{'#' + frag if frag else ''})"
 
         text = outside_code(for_site(text), lambda t: re.sub(r"(\]) ?\(([^)\s]+)\)", link, t))
+        if page == "results.md":
+            text = site_charts.fill(text)
         dest = OUT / "docs" / page
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(text, encoding="utf-8")
@@ -138,6 +142,7 @@ def main() -> None:
         ]},
         {"Methods": [{"All methods": "methods.md"}, *reports]},
         {"Results": "results.md"},
+        {"Reference": [{"API": "api.md"}, {"Method settings": "method-settings.md"}]},
     ]
 
     def toml(v) -> str:

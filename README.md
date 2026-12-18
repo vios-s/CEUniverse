@@ -48,7 +48,7 @@ flowchart LR
 
 ## Install
 
-Python 3.12 is required.
+Python 3.12 is required. CI runs the tests with the oldest supported versions (PyTorch 2.6, diffusers 0.43, transformers 5.26) and with the newest ones allowed.
 
 ```bash
 git clone https://github.com/vios-s/CEUniverse.git
@@ -478,6 +478,7 @@ The attack commands work with Stable Diffusion only, not FLUX. The two white-box
 - [Notes for coding agents](AGENTS.md): layout, rules, and two skills for running and adding methods
 - [Reproduction reports](docs/repro): one report per method
 - [Architecture](docs/architecture.md): how a run works, shared parts, and how methods are checked
+- [API reference](docs/api.md) and [method settings](docs/method-settings.md): generated from the code
 - [Results](docs/results.md): full tables for SD 1.4, SD 2.1-base and FLUX.1-dev, and a first check on SDXL
 <!-- repo-only -->
 - [Ranking stability](docs/ranking-stability.md): do other detector rules or prompts change the order of the methods?

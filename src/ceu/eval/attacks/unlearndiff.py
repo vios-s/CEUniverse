@@ -38,6 +38,8 @@ from ceu.manifest import commit_out_dir, prepare_out_dir
 
 @dataclass
 class UnlearnDiffConfig:
+    """Settings of UnlearnDiffAtk. The defaults follow the Diffusion-MU-Attack code (OPTML-Group)."""
+
     k: int = 5
     insertion_location: InsertionLocation = "prefix_k"
     n_samples: int = 50

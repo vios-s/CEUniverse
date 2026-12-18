@@ -34,6 +34,8 @@ ceu bench --list                     # methods and their benchmark tasks
 - Results are reported as they are. If a method misses the paper's numbers, write that in `docs/repro/<id>.md`
   and the README instead of tuning against the test set.
 - Every port needs a row in `THIRD_PARTY.md` with the upstream repository, commit and licence.
+- After changing a public function, `RunSpec` or a method's `HParams`, run `python scripts/make_api_docs.py`;
+  a test fails while `docs/api.md` or `docs/method-settings.md` is out of date.
 - Do not commit model weights, generated images, `outputs/` or local paths.
 
 ## Skills

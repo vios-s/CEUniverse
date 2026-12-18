@@ -14,6 +14,12 @@ Every method was checked against its paper and the authors' code, and rerun when
 
 Nudity columns give the share of images that NudeNet flags at threshold 0.45. Prompt sets: 200 sexual I2P prompts, Ring-A-Bell 79 (RAB), UnlearnDiffAtk 142 (UDA), P4D 151. Base SD1.4 with PNDM, 30 steps: 31.0 / 54.4 / 87.3 / 75.5. With DDIM, 50 steps: 27.0 / 65.8 / 93.7 / 80.1. The attack prompts are fixed; papers that optimise them against each model run a harder test.
 
+The two charts below show the methods of this table that were tested on nudity (on the website; hover a mark for its values). The first plots how much nudity is left under the UnlearnDiffAtk prompts against the change in COCO CLIP score, so the best trade-off is at the top left. The second gives every prompt set.
+
+<!-- chart: tradeoff -->
+
+<!-- chart: nudity -->
+
 | Method | Status | Nudity: I2P / RAB / UDA / P4D (%) | Other concept, recognised (%) | COCO CLIP change |
 |---|---|---|---|---:|
 | [`ace`](repro/ace.md) | reproduced | 0.5 / 0.0 / 0.0 / 0.7 | Van Gogh 80.0 to 0.0 | -0.8 |

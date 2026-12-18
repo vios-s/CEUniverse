@@ -60,6 +60,8 @@ class ClipScorer:
         *,
         batch_size: int = 32,
     ) -> dict[str, Any]:
+        """CLIP score of each image with its caption. Returns ``n_images``, ``clip_score_mean`` and the per-pair ``scores``."""
+
         if len(image_paths) != len(captions):
             raise ValueError("image_paths and captions must have equal length")
         if not image_paths:
