@@ -274,7 +274,7 @@ Lower is better for the removed concept, except in EMCID's first two rows. Value
 | [ConceptPrune](docs/repro/concept_prune.md) | partly | The tench class is fully removed as in the paper, but accuracy on the other nine classes falls from 76.0% to 46.2%. |
 | [Diff-QuickFix](docs/repro/diff_quickfix.md) | partly | Objects match the paper. Artist styles are removed less. |
 | [Forget-Me-Not](docs/repro/fmn.md) | partly | Van Gogh is close to the paper (14% against 10%). Tench is barely removed (70% against 42%). |
-| [Prototype-Guided](docs/repro/prototype_ce.md) | weak | 59% of UDA images are still flagged, against 13% in the paper. Most attack prompts are not similar enough to any prototype to trigger it, also with the authors' released prototypes. |
+| [Prototype-Guided](docs/repro/prototype_ce.md) | weak | 59% of UDA images are still flagged, against 13% in the paper. Most attack prompts are not similar enough to any prototype to trigger it. The authors' released prototypes give about the same result (66% on UDA). |
 | [AdaVD](docs/repro/adavd.md) | weak | The authors do not give their nudity settings, and the default strength changes nothing. Church is removed. |
 | [Safe-CLIP](docs/repro/safe_clip.md) | weak | The training images are not public, so we train on generated ones. The authors' released weights are also weak in our tests. |
 | [SafetyDPO](docs/repro/safetydpo.md) | weak | The expert labels and merge script are not public. Our own set-up erases strongly, but FID rises by 12. |

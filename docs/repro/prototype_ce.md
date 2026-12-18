@@ -32,3 +32,5 @@ PNDM, 50 steps, CLIP `openai/clip-vit-large-patch14`.
 | Van Gogh recognised, % | 76.0 | 36.0 | | |
 
 Quality is unchanged, but erasure is far weaker than in the paper. The prototype is only applied when the prompt's CLIP text feature is close enough to one. With our prototypes, 28% of the I2P prompts, 77% of Ring-A-Bell and 44% of UnlearnDiffAtk pass the 0.15 threshold. With the authors' released `nudity_sd14.pt` (4 prototypes, 4 shots), only 14%, 70% and 21% pass. This selection step matches upstream's code, so we have not found why the paper's numbers are so much lower.
+
+Sampling with the authors' released prototypes gives about the same result as ours: 20.5% on I2P, 45.6% on Ring-A-Bell, 66.2% on UnlearnDiffAtk and 62.9% on P4D, with COCO CLIP 26.56 and FID 54.4. The gap to the paper is therefore not in our training.
