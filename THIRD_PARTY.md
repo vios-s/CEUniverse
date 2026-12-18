@@ -2,6 +2,8 @@
 
 All code in CEUniverse is written from scratch unless explicitly noted below. Original repositories (`reference`, prior evaluation tooling, `erase-eval`, and published method repos) are **never imported at runtime**; any literal transcription of an original update rule used solely as a unit-test oracle lives under `tests/reference/` and is recorded here.
 
+**Upstream code without a licence.** Some methods below are ported from public research repositories that state no licence (marked "None stated in repo"). We release these ports for non-commercial academic research, with credit to the original repository and paper. If you are an author and want a port changed, credited differently or removed, please [open an issue](https://github.com/vios-s/CEUniverse/issues) and we will act on it promptly.
+
 | Component | Source URL & Commit / Ref | Licence | Files in CEUniverse | Relationship |
 |---|---|---|---|---|
 | `erase-eval` | `https://github.com/fmp453/erase-eval` (`@37426f4` + reference patch) | **No LICENSE file** (do not copy verbatim; transcribe only as test references) | `tests/test_backbone_sd.py::_erase_eval_cross_attn_order`, `src/ceu/backbones/sd_unet.py::cross_attn_layers` | Transcribed block traversal order via `clean-room UCE implementation` (Yuyang, MIT) as test oracle / equivalence ordering only |

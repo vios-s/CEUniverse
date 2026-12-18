@@ -486,6 +486,7 @@ CEUniverse is released under the [MIT License](LICENSE). A few methods come from
 
 - **Non-commercial methods:** `ant`, `mace`, `trce_stage1` and `trce_stage2` are not covered by the MIT License. They are kept apart in [`src/ceu/methods_nc/`](src/ceu/methods_nc/LICENSE-NONCOMMERCIAL.md). Set `CEU_DISABLE_NC=1` to block them.
 - **Diff-QuickFix:** `diff_quickfix` is our own implementation, but the original code is under Adobe's non-commercial research licence. Check that licence before commercial use.
+- **Upstream code without a licence:** some methods are ported from public research code that states no licence. They are marked in [THIRD_PARTY.md](THIRD_PARTY.md). If you are an author of one and want it changed or removed, please open an issue.
 - **Models and datasets** keep their own licences. See [THIRD_PARTY.md](THIRD_PARTY.md) for details.
 
 ## Citation
