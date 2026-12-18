@@ -835,7 +835,7 @@ options:
 ```text
 usage: ceu bench [-h] [--methods METHODS] [--list] [--model-path MODEL_PATH] [--backbone-id BACKBONE_ID]
                  [--out-root OUT_ROOT] [--steps STEPS] [--sampler {pndm,ddim,dpm}] [--compute-base]
-                 [--skip-existing-dir] [--only-task ONLY_TASK] [--overrides OVERRIDES]
+                 [--skip-existing-dir] [--seed SEED] [--only-task ONLY_TASK] [--overrides OVERRIDES]
 
 Train each method on its paper-setting tasks and score it. Needs a GPU and the datasets in $CEU_DATA_DIR
 (see scripts/prepare_datasets.py). Run once with --compute-base first.
@@ -853,6 +853,7 @@ options:
   --sampler {pndm,ddim,dpm}
   --compute-base
   --skip-existing-dir
+  --seed SEED           training seed; evaluation prompts keep their own seeds
   --only-task ONLY_TASK
   --overrides OVERRIDES
                         JSON {method: {task: {"hparams", "erase_override", "anchor", "preserve"}}} replacing

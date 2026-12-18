@@ -371,6 +371,7 @@ def run_method_tier_a(
     steps: int,
     only_tasks: set[str] | None = None,
     overrides: dict[str, Any] | None = None,
+    seed: int = 42,
 ) -> dict[str, Any]:
     spec_cfg = TIER_A_SPECS[method_id]
     entry = reg[method_id]
@@ -404,7 +405,7 @@ def run_method_tier_a(
             "method": method_id,
             "backbone": {"id": BACKBONE_ID, "path": str(SD14_PATH), "dtype": "float32"},
             "erase": list(t_cfg.get("erase_override", t_def["erase"])),
-            "seed": 42,
+            "seed": seed,
             "device": "cuda",
             "out_dir": str(run_dir),
             "hparams": hp_dict,
@@ -506,6 +507,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--sampler", choices=("pndm", "ddim", "dpm"), default="pndm")
     parser.add_argument("--compute-base", action="store_true")
     parser.add_argument("--skip-existing-dir", action="store_true")
+    parser.add_argument("--seed", type=int, default=42, help="training seed; evaluation prompts keep their own seeds")
     parser.add_argument("--only-task", type=str, default=None)
     parser.add_argument(
         "--overrides",
@@ -566,6 +568,7 @@ def main(argv: list[str] | None = None) -> None:
                 steps=args.steps,
                 only_tasks=only_tasks,
                 overrides=overrides,
+                seed=args.seed,
             )
             done_keys = list(res["tasks"].keys()) if "tasks" in res else res.get("partial_tasks", [])
             print(f"DONE_TIER_A {m}: {done_keys}", flush=True)
