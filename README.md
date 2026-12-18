@@ -458,6 +458,14 @@ ceu eval clip --gen-dir outputs/uce_vangogh_images --out outputs/uce_vangogh_cli
 
 Run any command with `--help` for its options.
 
+To benchmark methods on the tasks from their papers (nudity, Van Gogh, Imagenette objects, plus COCO CLIP and FID), use `ceu bench`. It trains each method, generates the images and scores them against the unedited model. It needs a GPU and the datasets above.
+
+```bash
+ceu bench --list                                                      # methods and their tasks
+ceu bench --compute-base --model-path assets/models/sd14              # the unedited model, once
+ceu bench --methods uce,esd --model-path assets/models/sd14           # results in outputs/bench/<method>/
+```
+
 The attack commands work with Stable Diffusion only, not FLUX. The two white-box attacks optimise token embeddings, so they refuse methods that act through a hook on the text encoder (`safree`, `semantic_surgery`, `tokenerase`). Use `attack-replay` for those.
 
 > [!WARNING]
@@ -467,6 +475,7 @@ The attack commands work with Stable Diffusion only, not FLUX. The two white-box
 
 - [Adding a method](docs/adding_a_method.md): plugins and built-in methods
 - [Example configs](configs/README.md): ready-made run files
+- [Notes for coding agents](AGENTS.md): layout, rules, and two skills for running and adding methods
 - [Reproduction reports](docs/repro): one report per method
 - [Architecture](docs/architecture.md): how a run works, shared parts, and how methods are checked
 - [Results](docs/results.md): full tables for SD 1.4, SD 2.1-base and FLUX.1-dev, and a first check on SDXL

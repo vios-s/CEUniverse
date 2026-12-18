@@ -12,21 +12,15 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def _load_tier_a():
-    path = REPO_ROOT / "scripts" / "eval" / "paper_baselines_tier_a.py"
-    spec = importlib.util.spec_from_file_location("paper_baselines_tier_a", path)
-    assert spec is not None and spec.loader is not None
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    import ceu.bench.specs
+
+    return ceu.bench.specs
 
 
 def _load_gpu_repro_tier_a():
-    path = REPO_ROOT / "scripts" / "eval" / "gpu_repro_tier_a.py"
-    spec = importlib.util.spec_from_file_location("gpu_repro_tier_a", path)
-    assert spec is not None and spec.loader is not None
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    import ceu.bench.tier_a
+
+    return ceu.bench.tier_a
 
 
 def test_gpu_repro_tier_a_summary_assembly_from_cached_tasks(tmp_path: Path) -> None:
@@ -104,3 +98,11 @@ def test_baseline_folder_depends_on_the_sampler(monkeypatch) -> None:
     assert default == f"_base_{runner.BACKBONE_ID}"
     monkeypatch.setattr(runner, "SAMPLER", "ddim")
     assert len({default, runner.base_dir_name(30), runner.base_dir_name(50)}) == 3
+
+
+def test_bench_list_prints_every_method(capsys) -> None:
+    from ceu.cli import main
+
+    assert main(["bench", "--list"]) == 0
+    tasks = json.loads(capsys.readouterr().out)
+    assert tasks["uce"] and set(tasks) == set(_load_tier_a().TIER_A_SPECS)

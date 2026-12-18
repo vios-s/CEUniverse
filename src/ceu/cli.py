@@ -91,6 +91,8 @@ def _build_parser() -> argparse.ArgumentParser:
             help="Registry directory (default: repo checkout methods/ or packaged manifests)",
         )
 
+    sub.add_parser("bench", help="Train methods on their paper-setting tasks and score them (see `ceu bench -h`)", add_help=False)
+
     sub.add_parser("env", help="Print installed Python and ML package versions as JSON")
 
     p_tiny = sub.add_parser("make-tiny", help="Create an offline tiny SD1.x pipeline directory")
@@ -211,6 +213,12 @@ def _write_eval_output(out_path: Path, payload: dict[str, Any]) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["bench"]:
+        from ceu.bench.tier_a import main as bench_main  # imports torch and diffusers, so only here
+
+        bench_main(argv[1:])
+        return 0
     ap = _build_parser()
     args = ap.parse_args(argv)
 
