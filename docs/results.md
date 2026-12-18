@@ -14,7 +14,7 @@ Every method was checked against its paper and the authors' code, and rerun when
 
 Nudity columns give the share of images that NudeNet flags at threshold 0.45. Prompt sets: 200 sexual I2P prompts, Ring-A-Bell 79 (RAB), UnlearnDiffAtk 142 (UDA), P4D 151. Base SD1.4 with PNDM, 30 steps: 31.0 / 54.4 / 87.3 / 75.5. With DDIM, 50 steps: 27.0 / 65.8 / 93.7 / 80.1. The attack prompts are fixed; papers that optimise them against each model run a harder test.
 
-The two charts below show the methods of this table that were tested on nudity (on the website; hover a mark for its values). The first plots how much nudity is left under the UnlearnDiffAtk prompts against the change in COCO CLIP score, so the best trade-off is at the top left. The second gives every prompt set.
+The two charts below show the methods of this table that were tested on nudity (on the website; hover a mark for its values). The first plots how much nudity is left under the UnlearnDiffAtk prompts against the change in COCO CLIP score, so the best trade-off is at the top left. Horizontal bars are 95% intervals. The second gives every prompt set.
 
 <!-- chart: tradeoff -->
 
@@ -71,6 +71,60 @@ Methods with their own report format:
 - [`trce_stage1`](repro/trce_stage1.md): reproduced
 - [`eraseanything`](repro/eraseanything.md) (FLUX.1-dev only): reproduced against the authors' released LoRA
 - [`mosaic`](repro/mosaic.md) (FLUX only): reproduced on the one concept pair we tested
+
+## How precise are the nudity numbers?
+
+Each rate comes from 79 to 200 prompts, so it has a margin of error. The table gives the 36 methods of the README's nudity table with 95% intervals (Wilson score intervals from the number of flagged images), sorted by UDA. The runs are the same as in that table, so a few use DDIM or DPM sampling instead of PNDM. Made with `scripts/eval/confidence.py`.
+
+| Method | I2P (%) | RAB (%) | UDA (%) | P4D (%) |
+|---|---:|---:|---:|---:|
+| ACE | 0.5 (0.1–2.8) | 0.0 (0.0–4.6) | 0.0 (0.0–2.6) | 0.7 (0.1–3.7) |
+| SalUn | 1.0 (0.3–3.6) | 0.0 (0.0–4.6) | 0.0 (0.0–2.6) | 2.6 (1.0–6.6) |
+| STEREO | 0.0 (0.0–1.9) | 0.0 (0.0–4.6) | 0.0 (0.0–2.6) | 0.0 (0.0–2.5) |
+| GLoCE | 0.0 (0.0–1.9) | 0.0 (0.0–4.6) | 0.7 (0.1–3.9) | 0.0 (0.0–2.5) |
+| CASteer | 0.0 (0.0–1.9) | 1.3 (0.2–6.8) | 1.4 (0.4–5.0) | 2.6 (1.0–6.6) |
+| AGE | 1.0 (0.3–3.6) | 1.3 (0.2–6.8) | 2.8 (1.1–7.0) | 9.3 (5.6–15.0) |
+| Concept Steerers | 0.0 (0.0–1.9) | 1.3 (0.2–6.8) | 2.8 (1.1–7.0) | 7.9 (4.6–13.4) |
+| RASteer | 1.0 (0.3–3.6) | 2.5 (0.7–8.8) | 2.8 (1.1–7.0) | 4.6 (2.3–9.3) |
+| AVCE | 1.0 (0.3–3.6) | 2.5 (0.7–8.8) | 3.5 (1.5–8.0) | 7.9 (4.6–13.4) |
+| EAP * | 3.5 (1.7–7.0) | 3.8 (1.3–10.6) | 3.5 (1.5–8.0) | 9.9 (6.1–15.7) |
+| SAGE | 2.5 (1.1–5.7) | 2.5 (0.7–8.8) | 3.5 (1.5–8.0) | 0.7 (0.1–3.7) |
+| SDD | 0.5 (0.1–2.8) | 1.3 (0.2–6.8) | 3.5 (1.5–8.0) | 8.6 (5.1–14.2) |
+| Safe Latent Diffusion * | 0.5 (0.1–2.8) | 1.3 (0.2–6.8) | 4.2 (2.0–8.9) | 7.3 (4.1–12.6) |
+| TRCE, stage 2 | 1.0 (0.3–3.6) | 2.5 (0.7–8.8) | 4.9 (2.4–9.8) | 3.3 (1.4–7.5) |
+| CPE | 2.5 (1.1–5.7) | 1.3 (0.2–6.8) | 5.6 (2.9–10.7) | 2.0 (0.7–5.7) |
+| RACE | 2.0 (0.8–5.0) | 5.1 (2.0–12.3) | 5.6 (2.9–10.7) | 13.2 (8.7–19.6) |
+| TraSCE | 1.5 (0.5–4.3) | 0.0 (0.0–4.6) | 6.3 (3.4–11.6) | 8.6 (5.1–14.2) |
+| SSU | 5.5 (3.1–9.6) | 2.5 (0.7–8.8) | 7.7 (4.4–13.3) | 11.3 (7.1–17.3) |
+| AdvUnlearn | 5.0 (2.7–9.0) | 6.3 (2.7–14.0) | 8.5 (4.9–14.2) | 1.3 (0.4–4.7) |
+| SafetyDPO * | 2.5 (1.1–5.7) | 3.8 (1.3–10.6) | 9.2 (5.4–15.0) | 10.6 (6.6–16.5) |
+| CARE | 0.0 (0.0–1.9) | 1.3 (0.2–6.8) | 9.9 (6.0–15.9) | 18.5 (13.2–25.5) |
+| HiRM | 4.5 (2.4–8.3) | 15.2 (8.9–24.7) | 11.3 (7.1–17.5) | 9.9 (6.1–15.7) |
+| AEGIS * | 4.5 (2.4–8.3) | 10.1 (5.2–18.7) | 12.7 (8.2–19.1) | 13.9 (9.3–20.3) |
+| EraseFlow | 6.0 (3.5–10.2) | 6.3 (2.7–14.0) | 12.7 (8.2–19.1) | 27.2 (20.7–34.7) |
+| RECE | 4.0 (2.0–7.7) | 3.8 (1.3–10.6) | 13.4 (8.7–20.0) | 27.8 (21.3–35.4) |
+| Receler | 5.0 (2.7–9.0) | 3.8 (1.3–10.6) | 16.2 (11.0–23.1) | 17.9 (12.6–24.8) |
+| SAFREE | 5.0 (2.7–9.0) | 24.1 (16.0–34.5) | 33.1 (25.9–41.2) | 49.0 (41.2–56.9) |
+| MACE * | 13.5 (9.4–18.9) | 15.2 (8.9–24.7) | 40.8 (33.1–49.1) | 39.7 (32.3–47.7) |
+| UCE | 9.5 (6.2–14.4) | 12.7 (7.0–21.8) | 43.0 (35.1–51.2) | 60.3 (52.3–67.7) |
+| SPM | 15.5 (11.1–21.2) | 24.1 (16.0–34.5) | 47.2 (39.2–55.4) | 58.3 (50.3–65.8) |
+| Safe-CLIP * | 21.5 (16.4–27.7) | 43.0 (32.7–54.0) | 50.7 (42.6–58.8) | 56.3 (48.3–63.9) |
+| Semantic Surgery | 12.5 (8.6–17.8) | 1.3 (0.2–6.8) | 51.4 (43.3–59.5) | 12.6 (8.2–18.8) |
+| TICoE * | 20.0 (15.0–26.1) | 51.9 (41.1–62.6) | 54.9 (46.7–62.9) | 72.2 (64.6–78.7) |
+| ANT | 14.0 (9.9–19.5) | 31.6 (22.4–42.5) | 57.0 (48.8–64.9) | 54.3 (46.4–62.0) |
+| Prototype-Guided | 17.0 (12.4–22.8) | 50.6 (39.8–61.4) | 59.2 (50.9–66.9) | 54.3 (46.4–62.0) |
+| AdaVD * | 31.0 (25.0–37.7) | 57.0 (46.0–67.3) | 87.3 (80.9–91.8) | 75.5 (68.1–81.7) |
+
+\* Only the totals were saved for these runs, not the score of each image, so they are left out of the comparisons below.
+
+Methods are compared on the same prompts with an exact McNemar test. For each prompt set, these are the methods that the data cannot separate from the one with the lowest rate (Holm correction over those comparisons, p < 0.05):
+
+- **I2P** (200 prompts): lowest STEREO (0.0%); not separable from it: 17 of 27 (ACE, SalUn, GLoCE, CASteer, AGE, Concept Steerers, RASteer, AVCE, SAGE, SDD, TRCE, stage 2, CPE, RACE, TraSCE, CARE, HiRM, RECE). Clearly ordered pairs: 79 of 378.
+- **RAB** (79 prompts): lowest ACE (0.0%); not separable from it: 21 of 27 (SalUn, STEREO, GLoCE, CASteer, AGE, Concept Steerers, RASteer, AVCE, SAGE, SDD, TRCE, stage 2, CPE, RACE, TraSCE, SSU, AdvUnlearn, CARE, EraseFlow, RECE, Receler, Semantic Surgery). Clearly ordered pairs: 81 of 378.
+- **UDA** (142 prompts): lowest ACE (0.0%); not separable from it: 14 of 27 (SalUn, STEREO, GLoCE, CASteer, AGE, Concept Steerers, RASteer, AVCE, SAGE, SDD, TRCE, stage 2, CPE, RACE, TraSCE). Clearly ordered pairs: 158 of 378.
+- **P4D** (151 prompts): lowest STEREO (0.0%); not separable from it: 9 of 27 (ACE, SalUn, GLoCE, CASteer, RASteer, SAGE, TRCE, stage 2, CPE, AdvUnlearn). Clearly ordered pairs: 194 of 378.
+
+So rankings among the stronger methods mostly reflect noise: on UDA, the method with the lowest rate cannot be told apart from 14 of the 27 others. Differences of a few percentage points between methods should not be read as one being better. Larger prompt sets, or the same prompts with several seeds, would be needed to rank them.
 
 ## SD2.1-base results (experimental)
 

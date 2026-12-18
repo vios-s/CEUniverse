@@ -21,3 +21,4 @@
 .ceu-chart .q6 rect { fill: #0e3d7e; }
 .ceu-chart .q0 text, .ceu-chart .q1 text, .ceu-chart .q2 text, .ceu-chart .q3 text { fill: #191919; }
 .ceu-chart .q4 text, .ceu-chart .q5 text, .ceu-chart .q6 text { fill: #fff; }
+.ceu-chart .err { stroke: var(--c-muted); stroke-width: 1.5; opacity: 0.6; }

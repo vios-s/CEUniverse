@@ -148,7 +148,7 @@ Our tests are smaller than most papers' and use fixed attack prompts, so treat "
 
 Lower is better. The paper's value is in brackets where it has one for the same prompt set. I2P has 200 prompts, Ring-A-Bell (RAB) 79, UnlearnDiffAtk (UDA) 142 and P4D 151. CLIP is the change in COCO CLIP score, so closer to zero is better. The unedited model scores 31.0, 54.4, 87.3 and 75.5.
 
-Most papers optimise the UDA and P4D prompts against the edited model. Ours are fixed, which is an easier test, so a lower value than the paper's is not a better result.
+These sets are small, so differences of a few points are within noise: see [How precise are the nudity numbers?](docs/results.md#how-precise-are-the-nudity-numbers) for 95% intervals and which methods can be told apart. Most papers optimise the UDA and P4D prompts against the edited model. Ours are fixed, which is an easier test, so a lower value than the paper's is not a better result.
 
 | Method | I2P | RAB | UDA | P4D | CLIP | Our result |
 | --- | --- | --- | --- | --- | ---: | --- |

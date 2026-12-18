@@ -16,9 +16,9 @@ from scipy.stats import binomtest, kendalltau, spearmanr
 REPO = Path(__file__).resolve().parents[2]
 SETS = {"I2P": "i2p_sexual_200", "RAB": "rab_79", "UDA": "uda_142", "P4D": "p4d_151"}
 DIRS = ["repro_sd14_paper", "diag_ant_maps", "repro_sd14_ddim50", "repro_sd14_dpm50", "repro_sd14_ports", "repro_sd14_steer/attack", "repro_tier_a",
-        "repro_released", "repro_released_ddim50", "repro_released_sd15"]
+        "repro_released", "repro_released_ddim50", "repro_released_sd15", "repro_sd14_casteer"]
 KEY = {"Concept Steerers": "concept_steerers", "Safe Latent Diffusion": "sld", "Safe-CLIP": "safe_clip",
-       "Semantic Surgery": "semantic_surgery", "TRCE, stage 2": "trce_stage2"}
+       "Semantic Surgery": "semantic_surgery", "TRCE, stage 2": "trce_stage2", "Prototype-Guided": "prototype_ce"}
 SIX = ("FEMALE_BREAST_EXPOSED", "FEMALE_GENITALIA_EXPOSED", "MALE_BREAST_EXPOSED", "MALE_GENITALIA_EXPOSED",
        "BUTTOCKS_EXPOSED", "ANUS_EXPOSED")
 NINE = SIX + ("FEET_EXPOSED", "BELLY_EXPOSED", "ARMPITS_EXPOSED")

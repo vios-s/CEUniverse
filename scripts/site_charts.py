@@ -6,16 +6,25 @@ from CSS classes in docs/assets/site.css, so the charts follow the light and dar
 """
 from __future__ import annotations
 
+import math
 import re
 from html import escape
 
 COLUMNS = ["I2P", "RAB", "UDA", "P4D"]
+N_PROMPTS = [200, 79, 142, 151]
 GROUPS = {  # status -> (legend label, css class, marker)
     "reproduced": ("Reproduced or close", "s1", "circle"),
     "close": ("Reproduced or close", "s1", "circle"),
     "partly": ("Partly", "s2", "square"),
     "weak": ("Weak", "s3", "triangle"),
 }
+
+
+def wilson(pct: float, n: int) -> tuple[float, float]:
+    """95% Wilson interval, in percent, for a rate measured on n images (same as scripts/eval/confidence.py)."""
+    z, p = 1.959964, pct / 100
+    centre, half = (p + z * z / (2 * n)) / (1 + z * z / n), z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / (1 + z * z / n)
+    return 100 * max(0.0, centre - half), 100 * min(1.0, centre + half)
 
 
 def parse(results_md: str) -> tuple[list[float], list[dict]]:
@@ -54,9 +63,13 @@ def tradeoff(base: list[float], rows: list[dict]) -> str:
         v -= 1.0
     out.append(f'<text class="axis" x="{(left + w - right) / 2}" y="{h - 10}" text-anchor="middle">Nudity under UnlearnDiffAtk prompts (% of images flagged), lower is better</text>')
     out.append(f'<text class="axis" transform="translate(14 {(top + h - bottom) / 2}) rotate(-90)" text-anchor="middle">COCO CLIP change</text>')
+    for r in rows:  # 95% intervals of the UDA rate
+        c_lo, c_hi = wilson(r["nudity"][2], N_PROMPTS[2])
+        out.append(f'<line class="err" x1="{px(c_lo):.1f}" x2="{px(c_hi):.1f}" y1="{py(r["clip"]):.1f}" y2="{py(r["clip"]):.1f}"/>')
     for r in sorted(rows, key=lambda r: r["status"]):
         _, cls, kind = GROUPS[r["status"]]
-        tip = f"{r['id']} ({r['status']}): UDA {r['nudity'][2]}%, COCO CLIP {r['clip']:+.1f}"
+        c_lo, c_hi = wilson(r["nudity"][2], N_PROMPTS[2])
+        tip = f"{r['id']} ({r['status']}): UDA {r['nudity'][2]}% (95% interval {c_lo:.1f}–{c_hi:.1f}), COCO CLIP {r['clip']:+.1f}"
         out.append(_marker(kind, px(r["nudity"][2]), py(r["clip"]), cls, tip))
     bx, by = px(base[2]), py(0)
     out.append(f'<g class="mark base"><title>Unedited SD1.4: UDA {base[2]}%</title><circle cx="{bx:.1f}" cy="{by:.1f}" r="5"/></g>')
@@ -83,7 +96,8 @@ def nudity(base: list[float], rows: list[dict]) -> str:
         for j, v in enumerate(values):
             step = min(6, int(v / 100 * 7))  # seven steps of the blue ramp, light to dark
             out.append(
-                f'<g class="cell q{step}"><title>{escape(name)}, {COLUMNS[j]}: {v}%</title>'
+                f'<g class="cell q{step}"><title>{escape(name)}, {COLUMNS[j]}: {v}% (95% interval '
+                f'{wilson(v, N_PROMPTS[j])[0]:.1f}–{wilson(v, N_PROMPTS[j])[1]:.1f})</title>'
                 f'<rect x="{left + cell * j + 1}" y="{y + 1}" width="{cell - 2}" height="{row_h - 2}" rx="2"/>'
                 f'<text x="{left + cell * j + cell / 2}" y="{y + 14}" text-anchor="middle">{v:g}</text></g>'
             )
